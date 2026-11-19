@@ -10,6 +10,7 @@
 - [ ] Set `POLYFILE_DATA_DIR` to a writable, persistent location
 - [ ] Build/install production frontend assets (they are included in the wheel)
 - [ ] Run `polyfile collectstatic --noinput` and configure static files serving
+- [ ] Enable gzip at the reverse proxy (see [Compression](#compression))
 - [ ] Configure storage backends and media locations
 - [ ] Run the deletion worker as a background service
 - [ ] Set up HTTPS and secure cookies
@@ -60,6 +61,40 @@ uv run python manage.py migrate
 
 Do not use `site-packages` as `STATIC_ROOT` and do not run `collectstatic` into the
 installed package.
+
+## Compression
+
+Response compression belongs to the reverse proxy (nginx), not to Django. The built-in
+`GZipMiddleware` is deliberately not enabled: it would compress every response in the
+Python worker, including streamed `FileResponse` downloads (videos, images, archives),
+and nginx would pass the already-encoded response through instead of compressing it
+itself.
+
+Configure nginx to compress textual responses and to leave binary files untouched:
+
+```nginx
+gzip on;
+gzip_comp_level 5;
+gzip_min_length 256;
+gzip_vary on;
+gzip_proxied any;
+gzip_types
+    text/plain text/css text/xml
+    text/javascript application/javascript
+    application/json application/xml
+    image/svg+xml;
+```
+
+`application/json` is not in nginx's default `gzip_types` (only `text/html` is), so
+without it the API responses stay uncompressed. `gzip_vary on` keeps shared caches from
+serving a gzipped body to a client that did not ask for it, and `gzip_proxied any` covers
+deployments behind a CDN or another proxy. Do not add already-compressed types
+(`application/zip`, `image/*`, `video/*`, `application/pdf`): nginx leaves them as is.
+
+If the application is ever exposed without nginx (development `runserver`, internal
+clients), responses are simply uncompressed. Enable `GZipMiddleware` only for such
+setups: in production it moves the compression work from nginx into the Python workers,
+and it also compresses streamed file downloads that gzip cannot shrink.
 
 ## Frontend assets
 
