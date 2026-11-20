@@ -491,6 +491,7 @@ class ShareDetailApiTests(ShareBaseTest):
                         "type": FsNode.TypeChoices.FILE.value,
                     },
                 ],
+                "next_cursor": None,
             },
         )
 
@@ -570,6 +571,7 @@ class ShareDetailApiTests(ShareBaseTest):
                         "type": FsNode.TypeChoices.FILE.value,
                     },
                 ],
+                "next_cursor": None,
             },
         )
 

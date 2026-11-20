@@ -33,6 +33,13 @@ To ensure cross-platform compatibility (Windows, macOS, Linux, and Cloud Storage
 - **Database**: SQLite (development), PostgreSQL (production).
 - **API Location**: Main file management APIs are in `polyfile/apps/storage/api.py`; generic API components are in `polyfile/core/rest`.
 
+### Tech Stack Notes
+
+- **Documentation vs Application features:** `highlight.js` (and other dependencies in `sphinx-docs/`) are used ONLY for rendering project documentation (README, generated HTML). They are **NOT** exposed in the file manager UI. The presence of such libraries in `docs/` does **NOT** mean the application has that feature for end-users.
+- **Workers vs Celery:** Background tasks are implemented as Django management commands (`run_deletion_worker`, `run_archive_worker`, `purge_expired_trash`). There is **NO Celery** integration.
+- **Database:** Polyfile2 supports PostgreSQL (recommended for high-load installations) and SQLite (suitable for low-load / personal installations). The choice is determined via `django-environ` and `DATABASE_URL`.
+- **Theming:** Polyfile uses Bootstrap 5 and includes light/dark theme support. However, there is **NO dark theme out of the box** — this must be explicitly enabled/implemented by the user or contributor.
+
 ## 5. Development Standards
 - **Testing**:
     - **Backend**: Use `django.test` and `unittest`.
@@ -49,51 +56,109 @@ To ensure cross-platform compatibility (Windows, macOS, Linux, and Cloud Storage
 - **Coverage**:
     - **Backend**: Run `coverage run manage.py test` to ensure high test coverage.
     - **Frontend**: Run `npm run test:coverage` to ensure high test coverage.
+
+### 5.5 Feature Verification Protocol
+
+Before asserting that a feature exists or does not exist, verify it against the actual codebase.
+
+**Required evidence for feature claims:**
+- **Concrete file path + line number** where the feature is implemented or explicitly documented.
+- **Avoid extrapolation** from documentation dependencies. The presence of `highlight.js`, `sphinx-docs/`, or any library in `docs/` does NOT mean the application exposes that feature to end-users. Sphinx dependencies are for rendering project documentation, not for exposing functionality.
+- **Distinguish between "documentation features" and "application features":**
+  - **Documentation features** — tools used in `docs/` or `sphinx-docs/` for rendering the project's own documentation (Sphinx, highlight.js, MkDocs). These are NOT application features.
+  - **Application features** — functionality actually exposed to end-users through the UI, API, or native clients.
+- **Consult the [Feature Matrix](docs/docs/contributors/feature_matrix.md)** for a complete overview of all features (done, planned, not planned). Use this as the primary reference for feature existence and status.
+- **When uncertain, explicitly state** "Need to verify against codebase" rather than asserting a feature exists or doesn't.
+- **For competitor comparisons**, distinguish between:
+  - **Built-in** — included with purchase/installation.
+  - **Plugin/Extension** — requires additional setup or third-party software.
+  - **Enterprise-only** — requires a higher-tier license.
 - **Exception Handling**:
     - **Never** use a bare `except Exception:`.
     - Use specific exceptions: `PolyfileError`, `StorageBackendError`, or standard Django exceptions (e.g., `PermissionDenied`, `NotFoundError`).
     - Exceptions must provide clear, actionable messages.
 - **Code Style**: Follow standard PEP 8. Use type hints where possible, especially in `FsBackend` method signatures.
 - **Quotes**: Use double quotes (`"`) for strings as the project standard; we are gradually transitioning away from single quotes.
-- **Development Standards**:
-    - Use double quotes (`"`) for strings as the project standard; we are gradually transitioning away from single quotes.
 
-## 6. API & Integration
-- **UUID identity**: mutations address nodes by `FsNode.id` (UUID). Create via `parent_id + name`, rename via `PATCH /api/v1/fs-node/<uuid:node_id>/` with `{name}`, move via the same PATCH with `{parent_id}` (`null` = virtual root; exactly one of `name`/`parent_id` per request), delete via `DELETE /api/v1/fs-node/<uuid:node_id>/`, share via `POST /api/shares/` with `node_id`.
-- **Trash**: `DELETE /api/v1/fs-node/<uuid:node_id>/` moves the node to the trash (`200`); add `?permanent=true` for the old asynchronous deletion (`202` + `job_id`). Trash endpoints: `GET /api/v1/trash/` (only the objects the user deleted, newest first), `POST /api/v1/trash/<uuid>/restore` (`{"on_conflict": "fail"|"rename"}`, returns `notices`/`restored_entries`), `DELETE /api/v1/trash/<uuid>/`, `POST /api/v1/trash/empty`. Entries live for `POLYFILE_TRASH_TTL_DAYS` (default 30). See the "Trash" section in `LLMs.md` for the state model and invariants.
-- **Path-based reading**: browser URLs and read endpoints stay path-based: `/api/v1/fs-node/?path=...`, `/files/<path>`, `/s/<token>/<path>`. UUID lookup is also available: `GET /api/v1/fs-node/<uuid:node_id>/`. The dashboard SPA loads by UUID when it already knows the node (double-click preload, breadcrumb preload, server-embedded `initial-fs-node`) and falls back to the path lookup.
-- **Recursive Tree Format**: The API for listing nodes returns the node, its ancestors (root → parent, clipped at the share root for public shares) and its children:
-  ```json
-  {
-    "current": {
-      "id": "550e8400-e29b-41d4-a716-446655440000",
-      "parent_id": "6a2e8400-e29b-41d4-a716-446655440001",
-      "name": "string",
-      "type": "directory|file",
-      "created_at": "timestamp",
-      "modified_at": "timestamp",
-      "size": 0,
-      "mime_type": "string",
-      "md5": "string",
-      "file": "object_key",
-      "download_url": "string"
-    },
-    "ancestors": [
-      {"id": "b1c2...", "name": "parent-dir"}
-    ],
-    "children": [
-      { "id": "...", "parent_id": "...", "name": "...", "type": "..." }
-    ]
-  }
-  ```
-  The virtual root has `"id": null` and empty `ancestors`. There is no `path` field: the frontend derives the display path from `ancestors` + `current.name` (hiding the share root's name for public shares).
+## 6. Core Architecture & Logic
+
+### Versioning Context
+- Maintain the distinction between `polyfile` and `polyfile2` for versioning/migration purposes.
+
+### Signed Tokens
+- The system uses a signed token mechanism for sharing.
+- **Security**: Uses HMAC-SHA256 for signatures.
+- **Encoding**: Tokens are Base36 encoded.
+- **Scope**: Fully implemented for public share downloads. Implementation details (truncation, etc.) must remain consistent with the established spec in `docs/implementation_plan_signed_tokens.md`.
+
+### FsNode Identity & Mutations
+- **UUID Identity**: `FsNode.id` (UUID) is the canonical identifier for all mutations:
+    - **Create**: `parent_id` + `name`.
+    - **Rename**: `PATCH /api/v1/fs-node/<uuid:node_id>/` with `{name}`. Changes only the leaf name; UUID, parent, type, object key, and public share links remain unchanged.
+    - **Move**: `PATCH /api/v1/fs-node/<uuid:node_id>/` with `{parent_id}`. Changes only the parent; leaf name, UUID, type, object key, public shares, and the whole subtree stay unchanged. `modified_at` is not touched.
+    - **Delete**: `DELETE /api/v1/fs-node/<uuid:node_id>/`.
+    - **Share**: `POST /api/shares/` with `node_id`.
+- **Validations**:
+    - Active siblings must stay unique (`409 FsNodeExistsError` with `existing_node_id`).
+    - Trashed/tombstoned names do not block new names.
+    - Destination for moves must be an active owned directory on the same storage.
+    - Moving to current parent is a no-op.
+
+### Trash System
+Entries live for `POLYFILE_TRASH_TTL_DAYS` (default 30). `FsNode` tracks state via `trashed_at`, `trash_batch_id`, `trash_purge_after`, and `trash_retained_at`.
+- **States**:
+    - **Active**: All timestamps NULL. Visible in file manager.
+    - **Trashed**: `trashed_at` set. Visible only in trash. Subtree of one DELETE shares one `trash_batch_id`.
+    - **Retained Scaffolding**: `trash_retained_at` set. Directories kept only as a path to trashed descendants; invisible everywhere.
+- **Lifecycle**:
+    - `trash_fs_node`: Marks subtree with fresh batch, revokes shares, cancels `TempUpload`s, releases archive manifests. (Synchronous `200`).
+    - `restore_fs_node`: Returns node to exact path. Retained ancestors are un-hidden. Same-name active directory is **merged** (children re-parented, scaffolding deleted); same-name file forces a rename `name (N)`.
+    - `purge_trash_entry` / `empty_trash`: Purge entry's own batch only. Nested trash entries survive.
+    - `reap_trash_scaffolding`: Bottom-up deletion of retained directories with no children.
+- **API**:
+    - `DELETE /api/v1/fs-node/<uuid:node_id>/`: `200` trash; `?permanent=true` → `202 {job_id}`.
+    - `GET /api/v1/trash/`: `200 {"entries": [...]}` (newest first).
+    - `POST /api/v1/trash/<uuid>/restore`: `200 {node, restored_entries, notices}`.
+    - `DELETE /api/v1/trash/<uuid>/`: `202 {job_id, status}`.
+    - `POST /api/v1/trash/empty`: `202 {job_ids}`.
+
+### Recursive Deletion
+- **Mechanism**: Asynchronous background deletion using `FsNodeDeletionJob`.
+- **Process**: Jobs identify the subtree root by `root_node_uuid` + `root_node_name`.
+- **Worker**: `run_deletion_worker` processes deletions in batches using a leaf-first strategy.
+- **Algorithm**: `utils.mark_subtree_for_deletion` partitions the subtree into *doomed* (tombstoned), *protected* (trash entries of foreign batches, retained scaffolding, mid-purge rows), and *retained ancestors*.
+
+### Listing & Pagination
+- **Endpoints**: `GET /api/v1/fs-node/` (path or UUID) and `GET /api/shares/detail/<token><path>`.
+- **Parameters**: `limit` (200-1000), `sort` (`name`, `size`, `created_at`, `modified_at`), `order` (`asc`/`desc`), `cursor` (opaque).
+- **Canonical Order**: Directories first (rank), then sort key, then `LOWER(name)`, `name`, `id` tiebreakers.
+- **Response**: Includes `current`, `ancestors` (clipped at share root), one page of `children`, and `next_cursor`.
+
+### Upload Queue & Replacement
+- **UploadManager.js**: Sequential uploads, per-file states (`queued`, `creating`, `uploading`, `conflict`, `error`, `done`, `canceled`), byte-weighted progress.
+- **Replacement**: `POST /api/v1/fs-node/touch` with `replace: true` reuses existing file node (UUID/Shares) but replaces content.
+- **Conflict Handling**: `409 FsNodeExistsError` includes `existing_node_id` and `existing_type`.
+
+### 6.X Comparison Accuracy Guidelines
+
+When comparing Polyfile against competitors (Nextcloud, file.io, etc.), follow these rules:
+
+- **Never** claim a feature exists without citing the specific file path and line number where it is implemented or the specific documentation section that describes it.
+- **For "not implemented" features**, explicitly state whether they are **planned** (referencing `docs/docs/contributors/feature_matrix.md`) or **never planned**.
+- **For competitor features**, do not assume features are included without verification. Some features require additional server software (e.g., Collabora/OnlyOffice for document editing) and are not bundled with the core application.
+- **Do not conflate** technical stack features (Django, Mithril.js, Bootstrap 5, highlight.js) with user-facing features. The fact that a project uses a library does not mean it has a specific feature — you must verify the actual implementation.
+- **When comparing with Nextcloud**, explicitly distinguish between:
+  - **Nextcloud self-hosted** (open-source core) — what is included out-of-the-box.
+  - **Nextcloud Pro** (paid tier) — what is included with the paid license.
+  - **Nextcloud Office** (Collabora/OnlyOffice) — a separate server that must be deployed independently; it is **NOT** bundled with Nextcloud.
+- **Do not confuse** project-level tooling (Sphinx, highlight.js, MkDocs) with application-level features. Document the dependency location when mentioning such tools.
+- **Quotas and limits**: Only mention quotas/limits if they are actually implemented. The `DIRECTORY_ARCHIVE_MAX_FILES` (10,000) and `DIRECTORY_ARCHIVE_MAX_SIZE` (10 GB) limits apply to the directory archive worker, NOT to user quotas. The feature matrix mentions "Space limits per user, storage and group" as a **planned** feature — it is **NOT** currently implemented.
 
 ## 7. Frontend Component Standards
 - **Named Exports**: Always use named exports for components instead of default exports.
   - *Correct:* `export const FsNodeEmptyDirectoryView = () => { ... };`
   - *Incorrect:* `export default FsNodeEmptyDirectoryView;`
-- This ensures consistent naming across the application and improves IDE auto-import support and refactoring.
 - **Linting**: For all frontend changes, ensure code complies with ESLint rules. Run `npx eslint .` within the `frontend/` directory to check for errors before finalizing work.
 
 ## Architecture & Context
-The `LLMs.md` file serves as the primary reference for project architecture, core specifications, and key implementation details. Agents should consult `LLMs.md` before starting new tasks to ensure alignment with the project's design and to respect established constraints.
+The `LLMs.md` file was consolidated into this document to serve as the primary source of truth for project architecture, core specifications, and key implementation details.

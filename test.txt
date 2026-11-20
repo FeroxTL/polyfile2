@@ -1,0 +1,17 @@
+# Plan update: Adding `cached_path` for FsNode
+
+## Introduction
+
+### Why we're doing this
+
+### Goals of this update
+
+### Why only directories, not files?
+
+### Why not `path_depth` as the main method?
+
+---
+
+## Phase 1: Model and Migrations
+
+### 1.1 Update FsNode model

@@ -34,4 +34,4 @@
 - Review `LLMs.md` for project context and current goals
 - Review `AGENTS.md` for detailed guidelines
 - Check existing code for patterns
-- Consult roadmap for planned features
+- Consult the [Feature Matrix](feature_matrix.md) for planned features

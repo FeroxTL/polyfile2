@@ -37,7 +37,10 @@ from polyfile.apps.share.utils import (
 from polyfile.apps.storage import archive_delivery
 from polyfile.apps.storage.archive import create_archive_job
 from polyfile.apps.storage.models import FsNode, FsNodeArchiveJob
-from polyfile.apps.storage.schemas import ensure_absolute_path
+from polyfile.apps.storage.schemas import (
+    FsNodeListPaginationRequestSchema,
+    ensure_absolute_path,
+)
 from polyfile.apps.storage.services import serve_file
 from polyfile.apps.storage.utils import get_fs_node_with_children
 from polyfile.core import exceptions
@@ -76,19 +79,31 @@ class GetShareDetailApiView(AnonymousApiView):
             # `active` excludes revoked/expired shares and roots that are deleted,
             # trashed or retained as trash scaffolding.
             share = SharedNode.active.get(token=share_token)
-            node_path: PurePosixPath = ensure_absolute_path(path)
-            fs_node_with_children = get_fs_node_with_children(
-                user=share.owner, 
-                path=node_path,
-                parent_fs_node=share.root_fs_node,
-            )
-            # TODO: we already checked parent, can skip checking child
-            if fs_node_with_children.current and getattr(fs_node_with_children.current, 'deleted_at', None) is not None:
-                raise exceptions.NotFound(f"Share with token {share_token} does not exist.")
-            with SharedNodeTokenContext(share):
-                return http.JsonResponse(data=self.response_serializer.dump(fs_node_with_children))
         except SharedNode.DoesNotExist:
             raise exceptions.NotFound(f"Share with token {share_token} does not exist.")
+
+        try:
+            params = FsNodeListPaginationRequestSchema().load(request.GET)
+        except marshmallow.ValidationError as e:
+            raise exceptions.FieldValidationError(detail=e.messages)
+
+        node_path: PurePosixPath = ensure_absolute_path(path)
+        fs_node_with_children = get_fs_node_with_children(
+            user=share.owner,
+            path=node_path,
+            parent_fs_node=share.root_fs_node,
+            limit=params["limit"],
+            cursor=params["cursor"],
+            sort=params["sort"],
+            order=params["order"],
+            # Public pages have no user, so cursors are scoped to the share.
+            cursor_context=f"share:{share.token}",
+        )
+        # TODO: we already checked parent, can skip checking child
+        if fs_node_with_children.current and getattr(fs_node_with_children.current, 'deleted_at', None) is not None:
+            raise exceptions.NotFound(f"Share with token {share_token} does not exist.")
+        with SharedNodeTokenContext(share):
+            return http.JsonResponse(data=self.response_serializer.dump(fs_node_with_children))
 
 
 def _share_archive_urls(

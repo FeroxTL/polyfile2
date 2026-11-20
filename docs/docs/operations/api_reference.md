@@ -11,11 +11,17 @@ Base paths are wired in `polyfile/core/urls.py` and `polyfile/apps/storage/urls.
 ### List/get nodes
 `GET /api/v1/fs-node/` or `GET /api/v1/fs-node/<uuid:node_id>/`
 
-**Query params (path-based form only):**
-- `path` (optional, defaults to `/`) - Logical path to the node
+**Query params (both forms):**
+- `path` (optional, defaults to `/`, path-based form only) - Logical path to the node
+- `limit` (optional, default `200`, max `1000`) - Number of children per page
+- `sort` (optional, default `name`) - `name`, `size`, `created_at` or `modified_at`
+- `order` (optional, default `asc`) - `asc` or `desc`
+- `cursor` (optional) - Opaque cursor returned as `next_cursor` by the previous page
 
 **Behavior:**
-Returns the current node, its ancestors (breadcrumb chain, root first) and its children. UUID lookups are owner-scoped: a foreign, deleted or unknown UUID returns 404. For the virtual root (`path=/` or no `node_id`), `current.id` is `null` and `ancestors` is empty.
+Returns the current node, its ancestors (breadcrumb chain, root first) and one page of its children. UUID lookups are owner-scoped: a foreign, deleted or unknown UUID returns 404. For the virtual root (`path=/` or no `node_id`), `current.id` is `null` and `ancestors` is empty.
+
+Children are ordered server-side: directories always come first, then the selected `sort` field in the requested `order`, with deterministic tiebreakers (case-insensitive name, name, id). Pages are keyset-based: pass `next_cursor` back as `cursor` to fetch the next page; `next_cursor` is `null` on the last page. Cursors are bound to the user, the listed directory and the `sort`/`order` pair; a stale, foreign or malformed cursor returns `400`.
 
 **Response format:**
 ```json
@@ -44,7 +50,8 @@ Returns the current node, its ancestors (breadcrumb chain, root first) and its c
       "name": "subfolder",
       "type": "directory"
     }
-  ]
+  ],
+  "next_cursor": null
 }
 ```
 
@@ -236,7 +243,7 @@ Details in [Recursive deletion/background jobs](../system_core/recursive_deletio
 - `GET /api/shares/` - list the current user's shares (`status`, `page` query params).
 - `POST /api/shares/<uuid:share_token>/revoke` - revoke a share (soft delete).
 - `DELETE /api/shares/<uuid:share_token>/delete` - permanently delete a share.
-- `GET /api/shares/detail/<uuid:share_token>/<path>/` - public read inside a share; `ancestors` never climb above the share root and the share root's `parent_id` is hidden.
+- `GET /api/shares/detail/<uuid:share_token>/<path>/` - public read inside a share; `ancestors` never climb above the share root and the share root's `parent_id` is hidden. Accepts the same `limit`/`sort`/`order`/`cursor` params as `GET /api/v1/fs-node/`, returns `next_cursor`, and uses the same directory-first ordering. Cursors are scoped to the share token and the listed directory, so a cursor from another share returns `400`.
 
 See [Sharing & signed tokens](../system_core/sharing_signed_tokens.md) for the full model.
 

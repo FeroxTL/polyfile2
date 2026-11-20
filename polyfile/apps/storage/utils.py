@@ -15,6 +15,7 @@ from django_cte import CTE, with_cte
 
 from polyfile.apps.accounts.models import User
 from polyfile.apps.share.models import SharedNode
+from polyfile.apps.storage import pagination
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_subtree
 from polyfile.apps.storage.managers import (
     get_fs_node_ancestors,
@@ -58,33 +59,56 @@ class FsNodeWithChildren:
     current: FsNode | None
     children: Iterable[FsNode]
     ancestors: Iterable[FsNode] = ()
+    next_cursor: str | None = None
 
 
-def _sorted_fs_node_children(children: models.QuerySet) -> models.QuerySet:
-    """Apply the default listing order: directories first, then by name."""
-    return children.select_related("share").annotate(
-        sort_priority=models.Case(
-            # Directories go first
-            models.When(type=FsNode.TypeChoices.DIRECTORY, then=models.Value(1)),
-            default=models.Value(2),
-            output_field=models.IntegerField()
-        ),
-    ).order_by('sort_priority', 'name')
+def _paginate_children(
+        children: models.QuerySet,
+        *,
+        user: User,
+        fs_node: FsNode,
+        limit: int,
+        cursor: str | None,
+        sort: str,
+        order: str,
+        cursor_context: str | None,
+) -> tuple[list[FsNode], str | None]:
+    """Return one page of children and the cursor of the next page."""
+    context = cursor_context or f"user:{user.pk}"
+    return pagination.paginate_children(
+        children.select_related("share"),
+        limit=limit,
+        cursor=cursor,
+        sort=sort,
+        order=order,
+        context_key=f"{context}|node:{fs_node.pk or 'root'}",
+    )
 
 
 def get_fs_node_with_children(
         user: User,
         path: PurePosixPath,
         parent_fs_node: FsNode | None = None,
+        *,
+        limit: int = pagination.DEFAULT_LIMIT,
+        cursor: str | None = None,
+        sort: str = pagination.DEFAULT_SORT,
+        order: str = pagination.DEFAULT_ORDER,
+        cursor_context: str | None = None,
 ) -> FsNodeWithChildren:
     """
-    Retrieve FsNode (file/directory) by path and its children (if any).
+    Retrieve FsNode (file/directory) by path and one page of its children.
 
     :param user: directory owner.
     :param path: listed path.
     :param parent_fs_node: parent node.
+    :param limit: page size (1..MAX_LIMIT).
+    :param cursor: opaque cursor of the previous page.
+    :param sort: listing sort field.
+    :param order: listing sort direction.
+    :param cursor_context: cursor scope override; defaults to the owner ID.
     :raises HttpException: most of the errors.
-    :return FsNodeWithChildren: current FsNode and child FsNodes.
+    :return FsNodeWithChildren: current FsNode, child page and the next cursor.
     """
     try:
         fs_node: FsNode | None = get_fs_node_by_path_name(user=user, path=path, parent_fs_node=parent_fs_node)
@@ -129,27 +153,58 @@ def get_fs_node_with_children(
             assert fs_node.is_directory
             fs_node_children = FsNode.active.filter(owner=user, parent=fs_node)
 
+    children, next_cursor = _paginate_children(
+        fs_node_children,
+        user=user,
+        fs_node=fs_node,
+        limit=limit,
+        cursor=cursor,
+        sort=sort,
+        order=order,
+        cursor_context=cursor_context,
+    )
+
     return FsNodeWithChildren(
         current=fs_node,
-        children=_sorted_fs_node_children(fs_node_children),
+        children=children,
         ancestors=ancestors,
+        next_cursor=next_cursor,
     )
 
 
 def get_fs_node_with_children_by_id(
         user: User,
         node_id: uuid.UUID | None = None,
+        *,
+        limit: int = pagination.DEFAULT_LIMIT,
+        cursor: str | None = None,
+        sort: str = pagination.DEFAULT_SORT,
+        order: str = pagination.DEFAULT_ORDER,
+        cursor_context: str | None = None,
 ) -> FsNodeWithChildren:
     """
-    Retrieve FsNode (file/directory) by its UUID and its children (if any).
+    Retrieve FsNode (file/directory) by its UUID and one page of its children.
 
     :param user: directory owner.
     :param node_id: target node UUID; None means the virtual root.
+    :param limit: page size (1..MAX_LIMIT).
+    :param cursor: opaque cursor of the previous page.
+    :param sort: listing sort field.
+    :param order: listing sort direction.
+    :param cursor_context: cursor scope override; defaults to the owner ID.
     :raises HttpException: most of the errors.
-    :return FsNodeWithChildren: current FsNode, ancestors and child FsNodes.
+    :return FsNodeWithChildren: current FsNode, ancestors, child page and the next cursor.
     """
     if node_id is None:
-        return get_fs_node_with_children(user=user, path=PurePosixPath("/"))
+        return get_fs_node_with_children(
+            user=user,
+            path=PurePosixPath("/"),
+            limit=limit,
+            cursor=cursor,
+            sort=sort,
+            order=order,
+            cursor_context=cursor_context,
+        )
 
     try:
         fs_node = FsNode.active.get(id=node_id, owner=user)
@@ -165,10 +220,22 @@ def get_fs_node_with_children_by_id(
     else:
         fs_node_children = FsNode.active.filter(owner=user, parent=fs_node)
 
+    children, next_cursor = _paginate_children(
+        fs_node_children,
+        user=user,
+        fs_node=fs_node,
+        limit=limit,
+        cursor=cursor,
+        sort=sort,
+        order=order,
+        cursor_context=cursor_context,
+    )
+
     return FsNodeWithChildren(
         current=fs_node,
-        children=_sorted_fs_node_children(fs_node_children),
+        children=children,
         ancestors=ancestors,
+        next_cursor=next_cursor,
     )
 
 

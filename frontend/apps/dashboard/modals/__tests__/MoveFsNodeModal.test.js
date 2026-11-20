@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import m from "mithril";
 
 vi.mock("../../bootstrap/modal", () => ({
   Modal: {},
@@ -12,10 +13,12 @@ import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
 import {
   MoveFsNodeModal,
+  canAutoLoadDirectories,
   canMoveHere,
   getBreadcrumbItems,
   getDirectories,
   loadDirectory,
+  loadMoreDirectories,
   sendMoveFsNodeRequest,
 } from "../MoveFsNodeModal";
 
@@ -52,6 +55,8 @@ const createVnode = (fsNode = makeNode(), fsNodeList = makeList({
 beforeEach(() => {
   DashboardFsNodeList.current = { id: CURRENT_ID };
   DashboardFsNodeList.elements = [];
+  // Redraw scheduling is only meaningful for a mounted Mithril app.
+  vi.spyOn(m, "redraw").mockImplementation(() => null);
 });
 
 afterEach(() => {
@@ -126,6 +131,71 @@ describe("loadDirectory()", () => {
 
     expect(vnode.state.error).toBe(error);
     expect(vnode.state.loading).toBe(false);
+  });
+});
+
+describe("loadMoreDirectories()", () => {
+  const makePagedList = (overrides = {}) => ({
+    elements: [{ id: "1", name: "docs", type: "directory" }],
+    hasMore: true,
+    isLoadingMore: false,
+    loadMoreError: null,
+    loadMore: vi.fn().mockResolvedValue(),
+    ...overrides,
+  });
+
+  it("appends the next page of directories", async () => {
+    const fsNodeList = makePagedList();
+    const vnode = createVnode(makeNode(), fsNodeList);
+
+    await loadMoreDirectories(vnode);
+
+    expect(fsNodeList.loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when the listing is complete", async () => {
+    const fsNodeList = makePagedList({ hasMore: false });
+    const vnode = createVnode(makeNode(), fsNodeList);
+
+    await loadMoreDirectories(vnode);
+
+    expect(fsNodeList.loadMore).not.toHaveBeenCalled();
+  });
+
+  it("guards against parallel page requests", async () => {
+    const fsNodeList = makePagedList({ isLoadingMore: true });
+    const vnode = createVnode(makeNode(), fsNodeList);
+
+    await loadMoreDirectories(vnode);
+
+    expect(fsNodeList.loadMore).not.toHaveBeenCalled();
+  });
+});
+
+describe("canAutoLoadDirectories()", () => {
+  const makePagedList = (overrides = {}) => ({
+    elements: [{ id: "1", name: "docs", type: "directory" }],
+    hasMore: true,
+    isLoadingMore: false,
+    loadMoreError: null,
+    ...overrides,
+  });
+
+  it("allows loading while more pages exist below the cap", () => {
+    expect(canAutoLoadDirectories(makePagedList())).toBe(true);
+  });
+
+  it("stops on the last page, in-flight request, failure or cap", () => {
+    expect(canAutoLoadDirectories(makePagedList({ hasMore: false }))).toBe(false);
+    expect(canAutoLoadDirectories(makePagedList({ isLoadingMore: true }))).toBe(false);
+    expect(canAutoLoadDirectories(makePagedList({ loadMoreError: { code: 500 } }))).toBe(false);
+    expect(canAutoLoadDirectories(makePagedList({
+      elements: Array.from({ length: 2000 }, (_, index) => ({
+        id: String(index),
+        name: `${index}`,
+        type: "directory",
+      })),
+    }))).toBe(false);
   });
 });
 

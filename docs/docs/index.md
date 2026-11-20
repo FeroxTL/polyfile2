@@ -114,11 +114,11 @@ files. The full sequence, including the wheel-based installation, is in
 ### Contributing
 - [Development workflow](contributors/development_workflow.md) — commands, linting and project conventions.
 - [Testing](contributors/testing.md) — backend and frontend test suites.
-- [Roadmap](contributors/roadmap.md) — what is next and what is only planned.
+- [Feature Matrix](contributors/feature_matrix.md) — what is planned and what is next.
 
 ## Project status
 
 Polyfile is at an early stage. Version `0.1.0` established the core file tree and web UI; the upcoming `0.2.0`
 adds public sharing, signed download tokens and asynchronous recursive deletion. Expect rough edges and changing
 APIs — see the [Release notes](releases/index.md) for what has shipped and the
-[Roadmap](contributors/roadmap.md) for what comes next.
+[Feature Matrix](contributors/feature_matrix.md) for what comes next.

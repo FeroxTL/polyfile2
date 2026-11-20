@@ -10,6 +10,7 @@ from marshmallow.experimental.context import Context
 
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.utils import get_public_share_url
+from polyfile.apps.storage import pagination
 from polyfile.apps.storage.models import FsNode
 
 # Request is required to build absolute public share URLs.
@@ -61,14 +62,46 @@ class PathField(fields.Field[str]):
 # == FsNode list ==
 
 
-class FsNodeListRequestParams(typing.TypedDict):
+class FsNodeListPaginationRequestParams(typing.TypedDict):
+    """Pagination params shared by FsNode listings."""
+    limit: int
+    sort: str
+    order: str
+    cursor: str | None
+
+
+class FsNodeListPaginationRequestSchema(Schema):
+    """Pagination and sorting params for FsNode children listings."""
+    limit = fields.Int(
+        required=False,
+        load_default=pagination.DEFAULT_LIMIT,
+        validate=validate.Range(min=1, max=pagination.MAX_LIMIT),
+    )
+    sort = fields.Str(
+        required=False,
+        load_default=pagination.DEFAULT_SORT,
+        validate=validate.OneOf(pagination.SORT_CHOICES),
+    )
+    order = fields.Str(
+        required=False,
+        load_default=pagination.DEFAULT_ORDER,
+        validate=validate.OneOf(pagination.ORDER_CHOICES),
+    )
+    cursor = fields.Str(
+        required=False,
+        load_default=None,
+        allow_none=True,
+        validate=validate.Length(max=pagination.CURSOR_MAX_LENGTH),
+    )
+
+
+class FsNodeListRequestParams(FsNodeListPaginationRequestParams):
     """Return value of FsNodeListRequestSchema().dump()."""
     path: PurePosixPath
 
 
-class FsNodeListRequestSchema(Schema):
+class FsNodeListRequestSchema(FsNodeListPaginationRequestSchema):
     """File list filter params."""
-    # TODO: add sorting, add fields limit, add limit/offset
     path = PathField(required=False, load_default=PurePosixPath('/'))
 
 
@@ -148,6 +181,7 @@ class FsNodeListResponseSchema(Schema):
     current = fields.Nested(FsNodeCurrentWithShareSchema())
     ancestors = fields.Nested(FsNodeAncestorSchema(), many=True, dump_only=True)
     children = fields.Nested(FsNodeItemWithShareSchema(), many=True)
+    next_cursor = fields.Str(dump_only=True, allow_none=True)
 
 
 # == FsNode create ==

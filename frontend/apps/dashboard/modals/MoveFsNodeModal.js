@@ -1,6 +1,6 @@
 import m from "mithril";
 
-import { FsNodeList } from "@polyfile/core/services/FsNodeList";
+import { FsNodeList, AUTO_LOAD_MAX_ELEMENTS } from "@polyfile/core/services/FsNodeList";
 import Button from "@polyfile/core/ui-kit/button";
 import { Modal, closeModal } from "../bootstrap/modal";
 import { API_V1_FSNODE, API_V1_FSNODE_BY_ID } from "../constants/endpoints";
@@ -130,6 +130,132 @@ const sendMoveFsNodeRequest = (vnode) => {
   );
 };
 
+/**
+ * Whether the picker may pull another page automatically.
+ *
+ * @param {Object} fsNodeList - Picker listing.
+ * @returns {boolean} True when auto-loading may issue a request.
+ */
+const canAutoLoadDirectories = (fsNodeList) => Boolean(
+  fsNodeList.hasMore
+  && !fsNodeList.isLoadingMore
+  && !fsNodeList.loadMoreError
+  && fsNodeList.elements.length < AUTO_LOAD_MAX_ELEMENTS,
+);
+
+/**
+ * Load the next page of directories, if any.
+ *
+ * @param {Object} vnode - Modal vnode.
+ * @returns {Promise<void>}
+ */
+const loadMoreDirectories = (vnode) => {
+  const { fsNodeList } = vnode.state;
+  if (!fsNodeList.hasMore || fsNodeList.isLoadingMore || !fsNodeList.loadMore) {
+    return Promise.resolve();
+  }
+  const request = fsNodeList.loadMore();
+  m.redraw();
+  return request.then(() => m.redraw());
+};
+
+/**
+ * Keep loading pages while the sentinel stays on screen, up to the cap.
+ *
+ * @param {Object} vnode - Modal vnode.
+ * @returns {void}
+ */
+const autoLoadDirectories = (vnode) => {
+  const { fsNodeList } = vnode.state;
+  if (!vnode.state.loadMoreVisible || !canAutoLoadDirectories(fsNodeList)) {
+    return;
+  }
+  const previousLength = fsNodeList.elements.length;
+  loadMoreDirectories(vnode).then(() => {
+    if (
+      vnode.state.loadMoreVisible
+      && fsNodeList.elements.length > previousLength
+      && canAutoLoadDirectories(fsNodeList)
+    ) {
+      autoLoadDirectories(vnode);
+    }
+  });
+};
+
+/**
+ * Attach the sentinel that pulls the next page of directories.
+ *
+ * @param {Object} vnode - Modal vnode.
+ * @param {Element} element - Sentinel DOM node inside `.modal-body`.
+ * @returns {void}
+ */
+const observeLoadMore = (vnode, element) => {
+  if (typeof IntersectionObserver === "undefined") {
+    return;
+  }
+  if (!vnode.state.loadMoreObserver) {
+    vnode.state.loadMoreObserver = new IntersectionObserver((entries) => {
+      vnode.state.loadMoreVisible = entries.some((entry) => entry.isIntersecting);
+      if (vnode.state.loadMoreVisible) {
+        autoLoadDirectories(vnode);
+      }
+    }, { rootMargin: "200px" });
+  }
+  vnode.state.loadMoreObserver.observe(element);
+};
+
+/**
+ * Detach the load-more sentinel.
+ *
+ * @param {Object} vnode - Modal vnode.
+ * @param {Element} element - Sentinel DOM node.
+ * @returns {void}
+ */
+const unobserveLoadMore = (vnode, element) => {
+  if (vnode.state.loadMoreObserver) {
+    vnode.state.loadMoreObserver.unobserve(element);
+  }
+  vnode.state.loadMoreVisible = false;
+};
+
+/**
+ * Footer of the directory list: auto-load sentinel or the manual button.
+ *
+ * @param {Object} vnode - Modal vnode.
+ * @returns {Array|Object|null} Mithril children.
+ */
+const renderLoadMore = (vnode) => {
+  const { fsNodeList } = vnode.state;
+  if (!fsNodeList.hasMore) {
+    return null;
+  }
+
+  const manualOnly = fsNodeList.elements.length >= AUTO_LOAD_MAX_ELEMENTS;
+  const showButton = manualOnly
+    || Boolean(fsNodeList.loadMoreError)
+    || typeof IntersectionObserver === "undefined";
+
+  const children = [];
+  if (fsNodeList.isLoadingMore) {
+    children.push(m(".text-muted.my-2", "Loading…"));
+  }
+  if (showButton) {
+    // TODO: show `fsNodeList.loadMoreError` via Toasts once they are implemented.
+    children.push(m("div.text-center.my-2", m(Button, {
+      type: "button",
+      class: "btn-outline-secondary btn-sm",
+      disabled: fsNodeList.isLoadingMore,
+      onclick: () => loadMoreDirectories(vnode),
+    }, "Load more")));
+  } else {
+    children.push(m("div.text-center.my-2", {
+      oncreate: (sentinelVnode) => observeLoadMore(vnode, sentinelVnode.dom),
+      onremove: (sentinelVnode) => unobserveLoadMore(vnode, sentinelVnode.dom),
+    }, m("span.visually-hidden", "Loading more")));
+  }
+  return children;
+};
+
 const renderBreadcrumbs = (vnode) => {
   const items = getBreadcrumbItems(vnode.state.fsNodeList);
 
@@ -207,6 +333,13 @@ const MoveFsNodeModal = {
     loadDirectory(vnode, null);
   },
 
+  onremove(vnode) {
+    if (vnode.state.loadMoreObserver) {
+      vnode.state.loadMoreObserver.disconnect();
+      vnode.state.loadMoreObserver = null;
+    }
+  },
+
   view(vnode) {
     const { fsNode } = vnode.state;
     const canSubmit = canMoveHere(vnode);
@@ -241,7 +374,7 @@ const MoveFsNodeModal = {
               renderBreadcrumbs(vnode),
               vnode.state.loading
                 ? m(".text-muted", "Loading…")
-                : renderDirectories(vnode),
+                : [renderDirectories(vnode), renderLoadMore(vnode)],
             ]),
             renderFooter(vnode, canSubmit),
           ]),
@@ -253,9 +386,11 @@ const MoveFsNodeModal = {
 
 export {
   MoveFsNodeModal,
+  canAutoLoadDirectories,
   canMoveHere,
   getBreadcrumbItems,
   getDirectories,
   loadDirectory,
+  loadMoreDirectories,
   sendMoveFsNodeRequest,
 };

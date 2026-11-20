@@ -32,21 +32,39 @@ class FsNodeListApiView(BaseApiView):
 
     @staticmethod
     def get(request: RequestType, node_id: uuid.UUID | None = None) -> http.HttpResponse:
-        """Retrieve FsNode (file/directory) by UUID or path and its children (if any)."""
+        """Retrieve FsNode (file/directory) by UUID or path and one page of its children."""
         assert request.user.is_authenticated and isinstance(request.user, User)
+
+        # The UUID route addresses the node directly, so it does not accept `path`.
+        schema = (
+            schemas.FsNodeListPaginationRequestSchema()
+            if node_id is not None
+            else schemas.FsNodeListRequestSchema()
+        )
+        try:
+            params = schema.load(request.GET)
+        except marshmallow.ValidationError as e:
+            raise exceptions.FieldValidationError(detail=e.messages)
+
+        page_params = {
+            "limit": params["limit"],
+            "cursor": params["cursor"],
+            "sort": params["sort"],
+            "order": params["order"],
+        }
 
         if node_id is not None:
             fs_node_with_children = get_fs_node_with_children_by_id(
                 user=request.user,
                 node_id=node_id,
+                **page_params,
             )
         else:
-            try:
-                params = schemas.FsNodeListRequestSchema().load(request.GET)
-            except marshmallow.ValidationError as e:
-                raise exceptions.FieldValidationError(detail=e.messages)
-
-            fs_node_with_children = get_fs_node_with_children(user=request.user, path=params['path'])
+            fs_node_with_children = get_fs_node_with_children(
+                user=request.user,
+                path=params['path'],
+                **page_params,
+            )
 
         with schemas.ShareUrlRequestContext(request):
             data = schemas.FsNodeListResponseSchema().dump(fs_node_with_children)

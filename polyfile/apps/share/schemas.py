@@ -40,6 +40,7 @@ class ShareFsNodeListResponseSchema(Schema):
     current = fields.Nested(ShareFsNodeCurrentSchema())
     ancestors = fields.Nested(FsNodeAncestorSchema(), many=True, dump_only=True)
     children = fields.Nested(ShareFsNodeItemSchema(), many=True)
+    next_cursor = fields.Str(dump_only=True, allow_none=True)
 
 
 class ShareListItemRootFsNodeSchema(Schema):

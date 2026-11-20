@@ -6,7 +6,7 @@ It offers modular architecture for integrating various storage backends and mana
 ## Current status
 
 Early-stage proof of work. Nothing is stable yet; use at your own risk. See the
-[Roadmap](docs/docs/contributors/roadmap.md) for what is planned.
+[Feature Matrix](docs/docs/contributors/feature_matrix.md) for what is planned.
 
 ## Overview
 
@@ -101,14 +101,14 @@ media, and directory archives) is stored in `POLYFILE_DATA_DIR` (`./local` by de
 See the [documentation](docs/docs/index.md) for configuration, deployment, and packaging
 details.
 
-## Roadmap and release notes
+## Feature Matrix and release notes
 
-- [Roadmap](docs/docs/contributors/roadmap.md) — what is planned, including the next release.
+- [Feature Matrix](docs/docs/contributors/feature_matrix.md) — what is planned, including the next release.
 - [Release notes](docs/docs/releases/index.md) — the only history of changes, including the current release journal.
 
 ### How to keep them up to date
 
-- **Roadmap:** add only future work. Keep the next release short and move items out as soon
+- **Feature Matrix:** add only future work. Keep the next release short and move items out as soon
   as they ship. Do not keep lists of released versions here.
 - **Release journal:** while working, add every user-visible change to
   `docs/docs/releases/next.md` under `Added`, `Changed`, `Fixed` or `Security`. Keep the
@@ -116,7 +116,7 @@ details.
 - **At release:** rename `next.md` to `<version>.md`, set its status and date, finalize the
   upgrade notes, add the version to `docs/docs/releases/index.md` and `docs/mkdocs.yml`,
   create a fresh `next.md`, and update links to point at the new version page. Remove
-  shipped items from the roadmap, bump the version in `pyproject.toml`, tag the release, and
+  shipped items from the feature matrix, bump the version in `pyproject.toml`, tag the release, and
   publish the same notes as a GitHub Release.
-- Do not copy the roadmap or release history into the README — link to the single source.
+- Do not copy the feature matrix or release history into the README — link to the single source.
 

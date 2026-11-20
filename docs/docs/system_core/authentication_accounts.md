@@ -48,7 +48,7 @@ Many file operations require the user to have a configured storage:
 
 ## Administration
 
-The Django admin (`/admin/`) allows administrators to manage users, assign storages, and manage [FsNode](models_data_model.md), [shares](sharing_signed_tokens.md), and related objects. Storage settings/forms are available in admin as noted in the [Roadmap](../contributors/roadmap.md).
+The Django admin (`/admin/`) allows administrators to manage users, assign storages, and manage [FsNode](models_data_model.md), [shares](sharing_signed_tokens.md), and related objects. Storage settings/forms are available in admin as noted in the [Feature Matrix](../contributors/feature_matrix.md).
 
 ## Related docs
 - [Models & data model](models_data_model.md)

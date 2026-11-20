@@ -1,0 +1,108 @@
+---
+title: Feature Matrix
+---
+
+# Feature Matrix
+
+This page is the single source of truth for what the application does, what is planned, and what is not planned.
+Shipped changes are recorded in [Release notes](../releases/index.md).
+
+## Current status
+
+Early-stage proof of work. APIs, storage layout and configuration may change without
+notice. Do not use Polyfile as the only copy of important data.
+
+## Status definitions
+
+- **Done** — shipped in a released version.
+- **Planned** — committed or accepted work; see "Next release" and "Later" below.
+- **Ideas** — not committed and not scheduled; may change or never be implemented.
+- **N/A** — not applicable; Polyfile does not use this technology.
+
+## Next release — 0.2.0
+
+Items committed for the next release; they move to the [next release journal](../releases/next.md) as they are completed.
+
+| Area | Feature |
+| --- | --- |
+| Authentication | Temporary IP ban after repeated failed logins |
+| File management | Trash bin with scheduled cleanup |
+
+## All features
+
+| Area | Feature | Status | Notes |
+| --- | --- | --- | --- |
+| **Authentication** | Password-based login form | Done | Separate from Django admin login |
+| **Authentication** | API key authentication | Done | HMAC-SHA256 hashed keys, managed via `create_api_key` |
+| **Authentication** | Brute-force protection | Done | django-axes, IP + username lockouts |
+| **Authentication** | Temporary IP ban after repeated failed logins | Planned | |
+| **Authentication** | Password reset | Planned | |
+| **Authentication** | OAuth2 / custom auth | Ideas | |
+| **Storage** | Local filesystem backend (`FileSystemBackend`) | Done | Reference backend |
+| **Storage** | S3 / cloud backends | Planned | Via `django-storages` |
+| **Storage** | Proxy storage (read from backend) | Planned | |
+| **Storage** | Migration between backends | Planned | |
+| **File browsing** | List files and directories | Done | Path-based API, paginated, sortable |
+| **File browsing** | Directory archiving (download as zip) | Done | Async `run_archive_worker` |
+| **File browsing** | Image preview | Done | In-browser |
+| **File browsing** | Enhanced image zoom | Planned | |
+| **File management** | Create directories | Done | |
+| **File management** | Upload files | Done | Upload queue with progress monitor |
+| **File management** | Download files | Done | Public shares with signed tokens |
+| **File management** | Rename files and directories | Done | `PATCH /api/v1/fs-node/<uuid>/` |
+| **File management** | Move files and directories | Done | `PATCH /api/v1/fs-node/<uuid>/` with `parent_id` |
+| **File management** | Delete files and directories | Done | Trash system (30-day retention, configurable) |
+| **File management** | Permanent deletion | Done | `DELETE` with `?permanent=true` |
+| **File management** | Restore from trash | Done | Individual and bulk restore |
+| **File management** | Empty trash | Done | Individual and bulk purge |
+| **File management** | Recursive deletion | Done | Async `run_deletion_worker`, batch processing |
+| **File management** | Replace existing file | Done | `POST /api/v1/fs-node/touch` with `replace: true` |
+| **File management** | Conflict handling | Done | Replace, skip, or retry |
+| **File management** | Public shares | Done | Time-limited, revocable links |
+| **File management** | Public uploads | Planned | |
+| **File management** | Sharing between users | Planned | |
+| **File management** | Space limits per user / storage / group | Planned | Not currently implemented |
+| **File management** | Access tokens with per-node permissions | Planned | |
+| **File management** | User settings | Planned | |
+| **File management** | Toasts for completed actions | Planned | |
+| **File management** | Enhanced image previews and zoom | Planned | |
+| **File management** | Initial setup wizard | Planned | For first superuser and `FsStorage` |
+| **File management** | Continuous session renewal | Planned | |
+| **Search** | Search across file names and content | Planned | |
+| **SPA** | Web file manager | Done | Mithril.js SPA, Bootstrap 5 |
+| **SPA** | Right-click context menu | Planned | |
+| **SPA** | JavaScript cleanup and style pass | Planned | |
+| **SPA** | Internationalization | Planned | |
+| **Background tasks** | Django management commands | Done | `run_deletion_worker`, `run_archive_worker`, `purge_expired_trash` |
+| **Background tasks** | Celery integration | N/A | Not used; tasks use Django management commands |
+| **Background tasks** | Sending email | Planned | |
+| **Security** | Path traversal protection | Done | Validated against `FsStorage` root |
+| **Security** | IDOR protection | Done | `FsNode` access validated against owner |
+| **Security** | Input sanitization of file names | Done | Cross-platform safe regex |
+| **Security** | Signed download tokens | Done | HMAC-SHA256, Base36 encoded |
+| **Security** | Share access validation | Done | Expiration, revocation, deleted nodes |
+| **Security** | Brute-force protection | Done | django-axes, configurable |
+| **Documentation** | Project docs (MkDocs + Sphinx) | Done | `docs/` and `sphinx-docs/` |
+
+## Ideas / under consideration
+
+Not committed and not scheduled. These may change or never be implemented.
+
+- Plugin system
+- Photos and albums
+- Native desktop and mobile sync applications
+
+## Notes
+
+- **Quotas and limits:** The `DIRECTORY_ARCHIVE_MAX_FILES` (10,000) and `DIRECTORY_ARCHIVE_MAX_SIZE` (10 GB) limits apply to the directory archive worker, NOT to user quotas. User space limits are **planned** but not implemented.
+
+- **Nextcloud comparison:** When comparing with Nextcloud, distinguish between:
+  - **Nextcloud self-hosted** (open-source core) — out-of-the-box features.
+  - **Nextcloud Pro** (paid tier) — paid-only features.
+  - **Nextcloud Office** (Collabora/OnlyOffice) — separate server, NOT bundled.
+
+- **Documentation vs Application features:** Tools in `docs/` or `sphinx-docs/` (Sphinx, highlight.js) are for rendering project documentation only. They are **NOT** application features.
+
+- **Database:** Polyfile2 supports PostgreSQL (recommended for high-load installations) and SQLite (suitable for low-load / personal installations). The choice is determined via `django-environ` and `DATABASE_URL`.
+
+- **Theming:** Polyfile uses Bootstrap 5 with light/dark theme support. There is **NO dark theme out of the box** — it must be explicitly enabled/implemented.

@@ -18,7 +18,7 @@ nav:
       - Configuration for deployment: operations/configuration_for_deployment.md
       - Environment variables: operations/environment_variables.md
       - API reference: operations/api_reference.md
-  - Roadmap: contributors/roadmap.md
+  - Feature Matrix: contributors/feature_matrix.md
   - Release notes:
       - Overview: releases/index.md
       - 0.2.0 (unreleased): releases/next.md
