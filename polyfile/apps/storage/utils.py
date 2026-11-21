@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 
 import magic
 import marshmallow
+from django.core.exceptions import MultipleObjectsReturned
 from django.core.files import File
 from django.db import IntegrityError, models, transaction
 from django.db.models import Q
@@ -19,7 +20,7 @@ from polyfile.apps.storage import pagination
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_subtree
 from polyfile.apps.storage.managers import (
     get_fs_node_ancestors,
-    get_fs_node_by_path_name,
+    resolve_fs_node_path,
 )
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
 from polyfile.apps.storage.schemas import get_fs_node_name_validator
@@ -111,8 +112,12 @@ def get_fs_node_with_children(
     :return FsNodeWithChildren: current FsNode, child page and the next cursor.
     """
     try:
-        fs_node: FsNode | None = get_fs_node_by_path_name(user=user, path=path, parent_fs_node=parent_fs_node)
-    except FsNode.DoesNotExist:
+        fs_node, ancestors = resolve_fs_node_path(
+            user=user,
+            path=path,
+            parent_fs_node=parent_fs_node,
+        )
+    except (FsNode.DoesNotExist, MultipleObjectsReturned):
         raise exceptions.FsNodeNotFoundError(
             detail=f'Can not access "{path}" - no such file or directory',
         )
@@ -130,19 +135,11 @@ def get_fs_node_with_children(
         )
         # The virtual root has no identity: it does not exist in the database.
         fs_node.pk = None
-        ancestors: Iterable[FsNode] = []
+        ancestors = []
         # Return all root nodes
         fs_node_children = FsNode.active.filter(owner=user, parent__isnull=True)
     else:
-        stop_at = parent_fs_node.pk if parent_fs_node is not None else None
-        ancestors = get_fs_node_ancestors(user=user, node_id=fs_node.pk, stop_at=stop_at)
-        if ancestors is None:
-            # The node is not a descendant of the allowed subtree root.
-            raise exceptions.FsNodeNotFoundError(
-                detail=f'Can not access "{path}" - no such file or directory',
-            )
-
-        if stop_at is not None and fs_node.pk == stop_at:
+        if parent_fs_node is not None and fs_node.pk == parent_fs_node.pk:
             # Never leak the share root's parent identity through the public API.
             fs_node.parent_id = None
 

@@ -272,6 +272,21 @@ class FsNode(AbstractFsNode):
     class Meta:
         verbose_name = "Node"
         verbose_name_plural = "Nodes"
+        indexes = [
+            # Path walking resolves each segment with
+            # ``owner + parent + name``. Without this composite index SQLite
+            # falls back to the low-selectivity ``owner_id`` index and scans
+            # every node of the user for each path segment.
+            models.Index(
+                fields=["owner", "parent", "name"],
+                name="fsnode_owner_parent_name_idx",
+                condition=Q(
+                    deleted_at__isnull=True,
+                    trashed_at__isnull=True,
+                    trash_retained_at__isnull=True,
+                ),
+            ),
+        ]
         constraints = [
             # Unique constraint for non-root nodes: active nodes must have unique names
             #  within the same parent and storage. Tombstones, trashed and retained

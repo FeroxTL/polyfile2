@@ -13,6 +13,7 @@
 - [ ] Enable gzip at the reverse proxy (see [Compression](#compression))
 - [ ] Configure storage backends and media locations
 - [ ] Run the deletion worker as a background service
+- [ ] Run the archive worker as a background service (directory downloads)
 - [ ] Set up HTTPS and secure cookies
 - [ ] Review [Security](../system_core/security.md) requirements
 
@@ -35,16 +36,89 @@ for the layout.
 
 ## Database
 
-The project uses `django-environ` with `DATABASE_URL`. By default it uses SQLite at
-`<POLYFILE_DATA_DIR>/db.sqlite3`. For production, use PostgreSQL via `DATABASE_URL`:
+The project uses `django-environ` with `DATABASE_URL`, and the backend is chosen with that
+single variable. SQLite (the default, at `<POLYFILE_DATA_DIR>/db.sqlite3`) works well for small
+installations: up to about five concurrent users with light or intermittent write activity.
+PostgreSQL is the better choice for larger deployments and active use — many concurrent users,
+constant uploads, renames and deletions. SQLite allows only one writer at a time, so parallel
+writes are serialized and, under sustained load, can surface as `database is locked` errors;
+PostgreSQL does not have this restriction. The exact limit depends on the workload, so measure
+before upgrading.
+
+Both backends accept driver options through the query string of `DATABASE_URL`. Keys listed as
+Django settings (`CONN_MAX_AGE`, `CONN_HEALTH_CHECKS`, etc.) are applied at the top level of the
+`DATABASES` entry; every other key goes into `OPTIONS`.
+
+### SQLite
+
+Suitable for small teams (up to ~5 active users) and moderate load. Unlike PostgreSQL, it
+needs no extra driver or server, which is why it is the default. Keep the database file on a
+local disk: network shares and cloud-synced folders break SQLite's file locking.
+
+Connection settings (the `CONN_*` entries are top-level settings, the rest are `OPTIONS`):
+
+| Option               | Value         | Purpose                                                                                                                                                                                                                                               |
+|----------------------|---------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `timeout`            | `20`          | Seconds `sqlite3` waits for a lock before failing with `database is locked`.                                                                                                                                                                          |
+| `transaction_mode`   | `IMMEDIATE`   | Starts every `atomic()` block with `BEGIN IMMEDIATE`, taking the write lock up front. Without it, a transaction that reads first and writes later cannot wait for a busy writer — SQLite raises `database is locked` immediately, ignoring `timeout`. |
+| `init_command`       | PRAGMAs below | Executed on every new connection.                                                                                                                                                                                                                     |
+| `CONN_MAX_AGE`       | `60`          | Reuses connections instead of reconnecting on each request.                                                                                                                                                                                           |
+| `CONN_HEALTH_CHECKS` | `True`        | Validates a reused connection before using it.                                                                                                                                                                                                        |
+
+PRAGMAs (semicolon-separated in `init_command`):
+
+| PRAGMA               | Value       | Purpose                                                                                            |
+|----------------------|-------------|----------------------------------------------------------------------------------------------------|
+| `journal_mode`       | `WAL`       | Readers do not block the writer and vice versa.                                                    |
+| `busy_timeout`       | `20000`     | Lock wait window in milliseconds; keep it in sync with `timeout`.                                  |
+| `synchronous`        | `NORMAL`    | Safe with WAL: fast commits, no corruption on power loss (only the last transactions may be lost). |
+| `cache_size`         | `-64000`    | 64 MiB page cache (negative values are in KiB).                                                    |
+| `temp_store`         | `MEMORY`    | Keeps temporary tables and indexes in RAM.                                                         |
+| `mmap_size`          | `268435456` | 256 MiB of memory-mapped I/O.                                                                      |
+| `wal_autocheckpoint` | `1000`      | Checkpoint roughly every 1000 WAL pages; raise it if checkpoints cause latency spikes.             |
+
+A URL with all of the above (`init_command` must be percent-encoded: `;` is `%3B`, `=` is `%3D`,
+spaces are `%20`):
 
 ```env
-DATABASE_URL=postgres://user:password@host:5432/dbname
+DATABASE_URL=sqlite:////var/lib/polyfile/db.sqlite3?timeout=20&transaction_mode=IMMEDIATE&CONN_MAX_AGE=60&CONN_HEALTH_CHECKS=True&init_command=PRAGMA%20journal_mode%3DWAL%3BPRAGMA%20busy_timeout%3D20000%3BPRAGMA%20synchronous%3DNORMAL%3BPRAGMA%20cache_size%3D-64000%3BPRAGMA%20temp_store%3DMEMORY%3BPRAGMA%20mmap_size%3D268435456%3BPRAGMA%20wal_autocheckpoint%3D1000
 ```
 
-Install the appropriate driver (e.g., `psycopg`) into the application environment.
+If the URL becomes hard to read, the essential part is `timeout` plus
+`transaction_mode=IMMEDIATE`; the PRAGMAs are tuning and can be dropped or shortened to
+`PRAGMA%20journal_mode%3DWAL%3BPRAGMA%20busy_timeout%3D20000%3BPRAGMA%20synchronous%3DNORMAL`.
+Because SQLite serializes writes, extra application workers do not increase write throughput:
+keep the process and thread count small.
 
-Run migrations:
+### PostgreSQL
+
+Recommended for large installations and active use: many concurrent users, continuous
+uploads or background jobs. Install the driver extra into the application environment:
+
+```bash
+pip install "polyfile[postgres]"
+```
+
+Connection settings (the `CONN_*` entries are top-level settings, `OPTIONS[...]` are driver
+options):
+
+| Option                       | Value                        | Purpose                                                                                              |
+|------------------------------|------------------------------|------------------------------------------------------------------------------------------------------|
+| `CONN_MAX_AGE`               | `60`                         | Reuses connections and avoids a handshake on every request.                                          |
+| `CONN_HEALTH_CHECKS`         | `True`                       | Validates a reused connection before using it.                                                       |
+| `ATOMIC_REQUESTS`            | `False`                      | Keeps transactions scoped to the code that needs them.                                               |
+| `OPTIONS["connect_timeout"]` | `5`                          | Fails fast when the database is unreachable.                                                         |
+| `OPTIONS["sslmode"]`         | `require`                    | Encrypts the connection; use `verify-full` together with a CA certificate to also verify the server. |
+| `OPTIONS["options"]`         | `-c statement_timeout=30000` | Optional server-side limit for long-running queries.                                                 |
+
+Example with the most common settings:
+
+```env
+DATABASE_URL=postgres://polyfile:secret@db.internal:5432/polyfile?sslmode=require&connect_timeout=5&CONN_MAX_AGE=60&CONN_HEALTH_CHECKS=True
+```
+
+If the database is reached through PgBouncer in transaction-pooling mode, also set
+`DISABLE_SERVER_SIDE_CURSORS=True` in the URL. Run migrations after switching the backend:
 
 ```bash
 polyfile migrate

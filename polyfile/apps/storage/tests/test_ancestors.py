@@ -1,7 +1,9 @@
 import uuid
 from pathlib import PurePosixPath
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.timezone import now
 
@@ -137,6 +139,45 @@ class FsNodeWithChildrenAncestorsTests(TestCase):
                 path=PurePosixPath("/root"),
                 parent_fs_node=self.sub,
             )
+
+
+class FsNodeQueryShapeTests(TestCase):
+    """Path resolution must scale with the path depth, not with the tree size."""
+
+    def setUp(self) -> None:
+        self.storage = StorageFactory()
+        self.user = UserFactory(storage=self.storage)
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.sub = FsNodeDirectoryFactory(
+            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+        )
+        self.leaf = FsNodeFileFactory(
+            name="leaf.txt", owner=self.user, storage=self.storage, parent=self.sub,
+        )
+
+    def test_ancestors_use_one_parent_lookup_per_level(self) -> None:
+        with CaptureQueriesContext(connection) as captured:
+            get_fs_node_ancestors(self.user, self.leaf.pk)
+
+        self.assertFalse(
+            any("WITH RECURSIVE" in query["sql"].upper() for query in captured.captured_queries),
+        )
+        # The node itself plus its two parents.
+        self.assertEqual(len(captured.captured_queries), 3)
+
+    def test_path_listing_walks_segments_without_recursive_cte(self) -> None:
+        with CaptureQueriesContext(connection) as captured:
+            result = get_fs_node_with_children(
+                user=self.user,
+                path=PurePosixPath("/root/sub/leaf.txt"),
+            )
+
+        self.assertEqual(result.current.pk, self.leaf.pk)
+        self.assertFalse(
+            any("WITH RECURSIVE" in query["sql"].upper() for query in captured.captured_queries),
+        )
+        # One lookup per path segment; a file has no children query.
+        self.assertEqual(len(captured.captured_queries), 3)
 
 
 class FsNodeListApiAncestorsTests(TestCase):
