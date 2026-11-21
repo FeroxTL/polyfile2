@@ -45,7 +45,8 @@ const sendRequest = (vnode) => {
 const RemoveFsNodeModalComponent = {
   oninit(vnode) {
     vnode.state.error = null;
-    vnode.state.permanent = false;
+    // Shift+Delete pre-checks the box; the user must still confirm.
+    vnode.state.permanent = Boolean(vnode.attrs.permanent);
     vnode.state.removeList = DashboardFsNodeList.elements.filter(item => item.selected);
   },
 
@@ -79,7 +80,9 @@ const RemoveFsNodeModalComponent = {
                 ]),
               ]),
               m(".modal-footer", [
-                m(Button, { type: "button", class: "btn-secondary", onclick: () => {closeModal(vnode.attrs.modalId)}}, "Cancel"),
+                // Focus Cancel for the pre-checked permanent case so a stray
+                // Enter cannot confirm the irreversible action.
+                m(Button, { type: "button", class: "btn-secondary", autofocus: permanent, onclick: () => {closeModal(vnode.attrs.modalId)}}, "Cancel"),
                 m(Button, { type: "submit", class: permanent ? "btn-danger" : "btn-primary" }, label),
               ]),
             ]),

@@ -27,6 +27,7 @@ Items committed for the next release; they move to the [next release journal](..
 | --- | --- |
 | Authentication | Temporary IP ban after repeated failed logins |
 | File management | Trash bin with scheduled cleanup |
+| SPA | Dashboard keyboard shortcuts (multi-select, Delete/Shift+Delete, modal Enter/Escape) |
 
 ## All features
 
@@ -70,6 +71,7 @@ Items committed for the next release; they move to the [next release journal](..
 | **File management** | Continuous session renewal | Planned | |
 | **Search** | Search across file names and content | Planned | |
 | **SPA** | Web file manager | Done | Mithril.js SPA, Bootstrap 5 |
+| **SPA** | Keyboard shortcuts | Done | Ctrl/Cmd+click, Shift+click and Ctrl/Cmd+A multi-select; Delete/Shift+Delete remove dialog; arrow-key navigation with roving focus; Enter/Escape in modals; tinykeys |
 | **SPA** | Right-click context menu | Planned | |
 | **SPA** | JavaScript cleanup and style pass | Planned | |
 | **SPA** | Internationalization | Planned | |

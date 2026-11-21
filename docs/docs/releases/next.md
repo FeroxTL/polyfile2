@@ -56,6 +56,14 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
   now accepts `parent_id` (or `null` for the virtual root) in addition to `name`; the UUID,
   object key, shares and subtree are preserved, and name conflicts return `409` instead of
   renaming automatically.
+- Dashboard keyboard shortcuts bound with tinykeys: Ctrl/Cmd+click and Shift+click
+  multi-select (with an anchor for ranges), Ctrl/Cmd+A to select every loaded row, Delete to
+  move the selection to the Trash and Shift+Delete to open the remove dialog with "delete
+  permanently" pre-checked (confirmation still required, Cancel focused). Arrow keys navigate
+  the listing with a roving-focus cursor (Shift extends the range, ArrowLeft goes to the
+  parent directory, ArrowRight/Enter opens the cursor row). All modals support
+  Enter to submit and Escape to close the top-most dialog, with focus moved into the modal on
+  open and restored on close.
 
 ## Changed
 

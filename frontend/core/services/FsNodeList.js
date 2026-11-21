@@ -4,12 +4,13 @@ import Sorters from "../utils/sorters";
 import FsNode from "../models/FsNode";
 
 export const XHR_READY_STATE_DONE = 4;
+const RESPONSE_BAD_REQUEST = 400;
 
 /** Default page size requested from paginated listings. */
 export const DEFAULT_LIMIT = 200;
 
 /**
- * Auto-loading stops after this many rendered rows; the user can continue
+ * Autoloading stops after this many rendered rows; the user can continue
  * with the explicit "Load more" button. Keeps the DOM bounded on huge folders.
  */
 export const AUTO_LOAD_MAX_ELEMENTS = 2000;
@@ -73,11 +74,17 @@ export class FsNodeList {
     this.elements = []
     this.error = null
     this.xhr = null
+    // Base row for shift-click range selection; null until the first click.
+    this.selectionAnchorId = null
+    // Row holding the keyboard cursor (roving focus); null until the first click or arrow key press.
+    this.cursorId = null
+    // Set by moveCursor(): the rendered cursor row should take DOM focus.
+    this.cursorFocusPending = false
     // Public shares clip the ancestor chain at the share root; its name stays hidden.
     this.stripShareRoot = false
 
-    // Pagination and sorting state. It lives in memory: navigation between
-    // directories keeps it, a full page reload resets it to name ascending.
+    // Pagination and sorting state.
+    // It lives in memory: navigation between directories keeps it, a full page reload resets it to name ascending.
     this.url = null
     this.params = {}
     this.sort = "name"
@@ -129,6 +136,13 @@ export class FsNodeList {
 
   get is_loading() {
     return this.xhr !== null && this.xhr.readyState !== XHR_READY_STATE_DONE;
+  }
+
+  /**
+   * @returns {FsNode|null} Row holding the keyboard cursor.
+   */
+  get cursorNode() {
+    return this.elements.find((item) => item.id === this.cursorId) || null;
   }
 
   get has_error() {
@@ -222,9 +236,9 @@ export class FsNodeList {
       this.ancestors = data.ancestors || [];
 
       this.elements = data.children.map((child) => new this.FsNodeCls(child));
+      this.clearSelection();
       this.nextCursor = data.next_cursor ?? null;
-      // Paginated listings keep the server order: sorting the page client-side
-      // could disagree with the keyset position.
+      // Paginated listings keep the server order: sorting the page client-side could disagree with the keyset position.
       if (!this.serverSideSort) {
         this.sortElements();
       }
@@ -274,9 +288,8 @@ export class FsNodeList {
     })
     .catch((error) => {
       if (generation !== this.generation) {return;}
-      // A stale cursor (e.g. the folder changed) would otherwise stick
-      // forever: restart from the first page once.
-      if (error?.code === 400) {
+      // A stale cursor (e.g. the folder changed) would otherwise stick forever: restart from the first page once.
+      if (error?.code === RESPONSE_BAD_REQUEST) {
         this.nextCursor = null;
         this.load(this.url, this.params);
         return;
@@ -308,11 +321,160 @@ export class FsNodeList {
     return this.load(this.url, this.params);
   }
 
-  selectFsNode(fsNode) {
-    // Select fs_node and remove selection from others
+  /**
+   * Update the row selection.
+   *
+   * - No node clears the selection, which existing callers rely on.
+   * - A plain click replaces the selection, anchors it and moves the cursor.
+   * - `additive` (Ctrl/Cmd) toggles the clicked node, anchors it and moves
+   *   the cursor.
+   * - `range` (Shift) selects the contiguous block from the anchor to the
+   *   clicked node, optionally unioned with the current selection.
+   *
+   * @param {FsNode|null} [fsNode] - Node to select; omit to clear.
+   * @param {Object} [options] - Modifier flags reported by the click.
+   * @param {boolean} [options.additive] - Toggle instead of replace.
+   * @param {boolean} [options.range] - Select from the anchor to `fsNode`.
+   * @returns {void}
+   */
+  selectFsNode(fsNode = null, { additive = false, range = false } = {}) {
+    if (fsNode === null) {
+      this.clearSelection();
+      return;
+    }
+
+    if (range) {
+      this.selectRange(fsNode, additive);
+      return;
+    }
+
+    if (additive) {
+      fsNode.selected = !fsNode.selected;
+      this.setCursor(fsNode);
+      this.selectionAnchorId = fsNode.id;
+      return;
+    }
+
     this.elements.forEach((item) => {
       item.selected = (item === fsNode)
     });
+    this.setCursor(fsNode);
+    this.selectionAnchorId = fsNode.id;
+  }
+
+  /**
+   * Select every loaded row.
+   *
+   * The listing is paginated, so "all" means everything already rendered and
+   * not every child the directory holds on the server.
+   *
+   * @returns {void}
+   */
+  selectAll() {
+    this.elements.forEach((item) => {
+      item.selected = true;
+    });
+  }
+
+  /**
+   * Deselect every row and forget the range anchor and keyboard cursor.
+   *
+   * @returns {void}
+   */
+  clearSelection() {
+    this.elements.forEach((item) => {
+      item.selected = false;
+    });
+    this.selectionAnchorId = null;
+    this.cursorId = null;
+    this.cursorFocusPending = false;
+  }
+
+  /**
+   * @returns {Array} Currently selected nodes.
+   */
+  getSelected() {
+    return this.elements.filter((item) => item.selected);
+  }
+
+  /**
+   * Select the contiguous block between the anchor row and the target row.
+   *
+   * Without an anchor this behaves like a plain click on the target. When the
+   * click is additive, the block is unioned with the current selection; the
+   * anchor itself stays put so repeated shift-clicks extend from the same base.
+   *
+   * @param {FsNode} target - Row clicked with Shift held.
+   * @param {boolean} additive - Union with the current selection.
+   * @returns {void}
+   */
+  selectRange(target, additive = false) {
+    const targetIndex = this.elements.findIndex((item) => item.id === target.id);
+    if (targetIndex === -1) {
+      return;
+    }
+
+    const anchorIndex = this.selectionAnchorId === null
+      ? -1
+      : this.elements.findIndex((item) => item.id === this.selectionAnchorId);
+    if (anchorIndex === -1) {
+      this.selectFsNode(target);
+      return;
+    }
+
+    if (!additive) {
+      this.elements.forEach((item) => {
+        item.selected = false;
+      });
+    }
+
+    const start = Math.min(anchorIndex, targetIndex);
+    const end = Math.max(anchorIndex, targetIndex);
+    for (let index = start; index <= end; index += 1) {
+      this.elements[index].selected = true;
+    }
+
+    this.setCursor(target);
+  }
+
+  /**
+   * Move the keyboard cursor to a row without changing the selection.
+   *
+   * @param {FsNode|null} [fsNode] - Target row; null clears the cursor.
+   * @param {Object} [options] - Focus flags.
+   * @param {boolean} [options.focus] - Request DOM focus on the next render.
+   * @returns {void}
+   */
+  setCursor(fsNode = null, { focus = false } = {}) {
+    this.cursorId = fsNode === null ? null : fsNode.id;
+    this.cursorFocusPending = Boolean(focus) && this.cursorId !== null;
+  }
+
+  /**
+   * Move the keyboard cursor by a signed number of rows.
+   *
+   * Movement clamps at the list edges. Without a cursor, both directions
+   * start at the first row. The selection is left untouched: callers pair
+   * this with selectFsNode() to also move or extend the selection.
+   *
+   * @param {number} delta - Signed row offset, typically 1 or -1.
+   * @param {Object} [options] - Focus flags, see setCursor.
+   * @returns {FsNode|null} Row holding the cursor after the move.
+   */
+  moveCursor(delta, { focus = true } = {}) {
+    if (this.elements.length === 0) {
+      return null;
+    }
+
+    const index = this.cursorId === null
+      ? -1
+      : this.elements.findIndex((item) => item.id === this.cursorId);
+    const nextIndex = index === -1
+      ? 0
+      : Math.min(Math.max(index + delta, 0), this.elements.length - 1);
+    const node = this.elements[nextIndex];
+    this.setCursor(node, { focus });
+    return node;
   }
 
   /**

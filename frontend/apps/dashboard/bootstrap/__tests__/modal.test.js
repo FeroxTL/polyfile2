@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import m from "mithril";
+
+import {
+  Modal,
+  ModalsAndBackdrop,
+  closeModal,
+  closeTopModal,
+  getTopModal,
+  isModalOpen,
+  showModal,
+} from "../modal";
+
+const TestModal = {
+  view(vnode) {
+    return m(Modal, vnode.attrs,
+      m(".modal-dialog", m(".modal-content", [
+        m(Modal.modalHeader, { title: "Test" }),
+        m("form", { onsubmit: (event) => { event.preventDefault(); vnode.attrs.onSubmit(); } }, [
+          m(".modal-body", m("input[name=q]")),
+          m(".modal-footer", [
+            m("button[type=button]", "Cancel"),
+            vnode.attrs.disableSubmit
+              ? m("button[type=submit][disabled]", "OK")
+              : m("button[type=submit]", "OK"),
+          ]),
+        ]),
+      ])));
+  },
+};
+
+let root = null;
+
+const renderModals = () => {
+  m.render(root, m(ModalsAndBackdrop));
+};
+
+const pressKey = (target, init) => {
+  target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+};
+
+beforeEach(() => {
+  // Animations disabled: closing deletes the modal synchronously.
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  renderModals();
+});
+
+afterEach(() => {
+  while (isModalOpen()) {
+    closeTopModal();
+  }
+  m.render(root, null);
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+describe("modal registry", () => {
+  it("reports open state and the top-most modal", () => {
+    expect(isModalOpen()).toBe(false);
+
+    const first = showModal(TestModal, { onSubmit: vi.fn() });
+    const second = showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+
+    expect(isModalOpen()).toBe(true);
+    expect(getTopModal()).toBe(second);
+
+    closeModal(second);
+    expect(getTopModal()).toBe(first);
+  });
+
+  it("closeTopModal closes the newest modal only", () => {
+    showModal(TestModal, { onSubmit: vi.fn() });
+    showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+
+    closeTopModal();
+    renderModals();
+
+    expect(isModalOpen()).toBe(true);
+    closeTopModal();
+    expect(isModalOpen()).toBe(false);
+  });
+
+  it("ignores repeated close calls", () => {
+    const modalId = showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+
+    closeModal(modalId);
+    closeModal(modalId);
+
+    expect(isModalOpen()).toBe(false);
+    expect(() => renderModals()).not.toThrow();
+
+    const another = showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+    expect(isModalOpen()).toBe(true);
+    closeModal(another);
+    renderModals();
+    expect(isModalOpen()).toBe(false);
+  });
+});
+
+describe("modal keybindings", () => {
+  it("Escape closes the top-most modal only", () => {
+    const first = showModal(TestModal, { onSubmit: vi.fn() });
+    showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+
+    pressKey(window, { key: "Escape", code: "Escape" });
+    renderModals();
+
+    expect(isModalOpen()).toBe(true);
+    expect(getTopModal()).toBe(first);
+
+    pressKey(window, { key: "Escape", code: "Escape" });
+    renderModals();
+
+    expect(isModalOpen()).toBe(false);
+  });
+
+  it("Escape closes the modal while typing in an input", () => {
+    showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+    const input = root.querySelector("input[name=q]");
+    input.focus();
+
+    pressKey(input, { key: "Escape", code: "Escape" });
+    renderModals();
+
+    expect(isModalOpen()).toBe(false);
+  });
+
+  it("Enter submits the modal form when focus is on the dialog", () => {
+    const onSubmit = vi.fn();
+    showModal(TestModal, { onSubmit });
+    renderModals();
+
+    // focusModalContent focused the dialog shell during oncreate.
+    expect(root.querySelector(".modal-dialog").contains(document.activeElement)).toBe(true);
+
+    pressKey(window, { key: "Enter", code: "Enter" });
+    renderModals();
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Enter does not submit when the submit button is disabled", () => {
+    const onSubmit = vi.fn();
+    showModal(TestModal, { onSubmit, disableSubmit: true });
+    renderModals();
+
+    pressKey(window, { key: "Enter", code: "Enter" });
+    renderModals();
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("Enter inside an input is left to the browser's native form handling", () => {
+    const onSubmit = vi.fn();
+    showModal(TestModal, { onSubmit });
+    renderModals();
+    const input = root.querySelector("input[name=q]");
+    input.focus();
+
+    pressKey(input, { key: "Enter", code: "Enter" });
+    renderModals();
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("modal focus management", () => {
+  it("restores focus to the previously focused element on close", () => {
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+
+    const modalId = showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+    expect(document.activeElement).not.toBe(button);
+
+    closeModal(modalId);
+    renderModals();
+
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("focuses an autofocus field instead of the dialog shell", () => {
+    const WithAutofocus = {
+      view(vnode) {
+        return m(Modal, vnode.attrs,
+          m(".modal-dialog", m(".modal-content", [
+            m(".modal-body", m("input[autofocus][name=auto]")),
+          ])));
+      },
+    };
+    showModal(WithAutofocus, {});
+    renderModals();
+
+    expect(document.activeElement).toBe(root.querySelector("input[name=auto]"));
+  });
+});

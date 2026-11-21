@@ -303,3 +303,220 @@ describe("FsNodeList pagination", () => {
     expect(list.elements.map((node) => node.name)).toEqual(["big.bin", "small.bin"]);
   });
 });
+
+const makeSelectList = (ids) => {
+  const list = new FsNodeList();
+  list.elements = ids.map((id) => makeChild(id, `${id}.txt`));
+  return list;
+};
+
+describe("FsNodeList selection", () => {
+  it("replaces the selection on a plain click and anchors it", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+    const [, second] = list.elements;
+
+    list.selectFsNode(second);
+
+    expect(list.getSelected()).toEqual([second]);
+    expect(list.selectionAnchorId).toBe("2");
+  });
+
+  it("clears the selection when called without a node", () => {
+    const list = makeSelectList(["1", "2"]);
+    list.selectFsNode(list.elements[0]);
+    list.selectFsNode(list.elements[1], { additive: true });
+
+    list.selectFsNode();
+
+    expect(list.getSelected()).toEqual([]);
+    expect(list.selectionAnchorId).toBeNull();
+  });
+
+  it("toggles a node on an additive click", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+
+    list.selectFsNode(list.elements[0]);
+    list.selectFsNode(list.elements[1], { additive: true });
+    expect(list.getSelected().map((node) => node.id)).toEqual(["1", "2"]);
+
+    // Clicking a selected node again removes it from the selection.
+    list.selectFsNode(list.elements[0], { additive: true });
+    expect(list.getSelected().map((node) => node.id)).toEqual(["2"]);
+    expect(list.selectionAnchorId).toBe("1");
+  });
+
+  it("selects the range from the anchor on a shift-click", () => {
+    const list = makeSelectList(["1", "2", "3", "4"]);
+
+    list.selectFsNode(list.elements[1]);
+    list.selectFsNode(list.elements[3], { range: true });
+
+    expect(list.getSelected().map((node) => node.id)).toEqual(["2", "3", "4"]);
+  });
+
+  it("selects the range backwards from the anchor", () => {
+    const list = makeSelectList(["1", "2", "3", "4"]);
+
+    list.selectFsNode(list.elements[2]);
+    list.selectFsNode(list.elements[0], { range: true });
+
+    expect(list.getSelected().map((node) => node.id)).toEqual(["1", "2", "3"]);
+  });
+
+  it("falls back to a plain click on a shift-click without an anchor", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+
+    list.selectFsNode(list.elements[2], { range: true });
+
+    expect(list.getSelected().map((node) => node.id)).toEqual(["3"]);
+  });
+
+  it("unions the range on a Ctrl+Shift-click", () => {
+    const list = makeSelectList(["1", "2", "3", "4", "5"]);
+
+    list.selectFsNode(list.elements[0], { additive: true });
+    list.selectFsNode(list.elements[3], { range: true });
+
+    // The range is unioned into the existing selection.
+    expect(list.getSelected().map((node) => node.id)).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("keeps the anchor so repeated shift-clicks extend from the same base", () => {
+    const list = makeSelectList(["1", "2", "3", "4"]);
+
+    list.selectFsNode(list.elements[1]);
+    list.selectFsNode(list.elements[2], { range: true });
+    list.selectFsNode(list.elements[3], { range: true });
+
+    expect(list.getSelected().map((node) => node.id)).toEqual(["2", "3", "4"]);
+  });
+
+  it("selects every loaded row", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+
+    list.selectAll();
+
+    expect(list.getSelected()).toHaveLength(3);
+  });
+
+  it("resets the anchor together with the selection", () => {
+    const list = makeSelectList(["1", "2"]);
+    list.selectFsNode(list.elements[0]);
+
+    list.clearSelection();
+
+    expect(list.getSelected()).toEqual([]);
+    expect(list.selectionAnchorId).toBeNull();
+  });
+
+  it("clears the selection and anchor when a new directory loads", async () => {
+    vi.spyOn(m, "request").mockResolvedValue(loadPage([makeChild("9", "new.txt")]));
+    const list = makeSelectList(["1", "2"]);
+    list.selectFsNode(list.elements[0]);
+
+    await list.load("/api/v1/fs-node/", { path: "/folder" });
+
+    expect(list.getSelected()).toEqual([]);
+    expect(list.selectionAnchorId).toBeNull();
+  });
+});
+
+describe("FsNodeList keyboard cursor", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("starts at the first row when no cursor exists", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+
+    expect(list.moveCursor(1).id).toBe("1");
+    expect(list.cursorNode).toBe(list.elements[0]);
+    // Keyboard moves request DOM focus on the next render.
+    expect(list.cursorFocusPending).toBe(true);
+  });
+
+  it("starts at the first row for upward moves as well", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+
+    expect(list.moveCursor(-1).id).toBe("1");
+  });
+
+  it("moves down and up from a cursor set by a click", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+    list.selectFsNode(list.elements[1]);
+
+    expect(list.moveCursor(1).id).toBe("3");
+    expect(list.moveCursor(-1).id).toBe("2");
+  });
+
+  it("clamps at the edges", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+    list.selectFsNode(list.elements[2]);
+
+    expect(list.moveCursor(1).id).toBe("3");
+    expect(list.moveCursor(-3).id).toBe("1");
+  });
+
+  it("returns null for an empty list", () => {
+    const list = new FsNodeList();
+
+    expect(list.moveCursor(1)).toBeNull();
+  });
+
+  it("falls back to the first row when the cursor row disappeared", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+    list.setCursor({ id: "gone" });
+    expect(list.cursorNode).toBeNull();
+
+    expect(list.moveCursor(1).id).toBe("1");
+  });
+
+  it("clicks move the cursor without requesting focus", () => {
+    const list = makeSelectList(["1", "2", "3"]);
+    list.selectFsNode(list.elements[2]);
+
+    expect(list.cursorId).toBe("3");
+    expect(list.cursorNode).toBe(list.elements[2]);
+    expect(list.cursorFocusPending).toBe(false);
+  });
+
+  it("range clicks move the cursor but keep the anchor", () => {
+    const list = makeSelectList(["1", "2", "3", "4"]);
+    list.selectFsNode(list.elements[1]);
+    list.selectFsNode(list.elements[3], { range: true });
+
+    expect(list.cursorId).toBe("4");
+    expect(list.selectionAnchorId).toBe("2");
+  });
+
+  it("setCursor can request focus or clear the cursor", () => {
+    const list = makeSelectList(["1", "2"]);
+
+    list.setCursor(list.elements[1], { focus: true });
+    expect(list.cursorFocusPending).toBe(true);
+
+    list.setCursor();
+    expect(list.cursorId).toBeNull();
+    expect(list.cursorFocusPending).toBe(false);
+  });
+
+  it("clearSelection also clears the cursor", () => {
+    const list = makeSelectList(["1", "2"]);
+    list.selectFsNode(list.elements[0]);
+
+    list.clearSelection();
+
+    expect(list.cursorId).toBeNull();
+    expect(list.cursorFocusPending).toBe(false);
+  });
+
+  it("resets the cursor when a new directory loads", async () => {
+    vi.spyOn(m, "request").mockResolvedValue(loadPage([makeChild("9", "new.txt")]));
+    const list = makeSelectList(["1", "2"]);
+    list.selectFsNode(list.elements[0]);
+
+    await list.load("/api/v1/fs-node/", { path: "/folder" });
+
+    expect(list.cursorId).toBeNull();
+  });
+});

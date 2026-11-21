@@ -5,6 +5,7 @@ const renderAction = ({
   icon,
   href,
   disabled = false,
+  keyShortcuts,
   onClick,
 }) => m(
   "a.btn.btn-outline-light.me-md-2",
@@ -13,6 +14,7 @@ const renderAction = ({
     href,
     title,
     disabled,
+    "aria-keyshortcuts": keyShortcuts || null,
     onclick: onClick,
   },
   [
@@ -129,8 +131,9 @@ export const DashboardFsNodeActionbarView = {
           },
         }),
         renderAction({
-          title: "Remove",
+          title: "Remove (Del)",
           icon: "fa-trash",
+          keyShortcuts: "Delete Shift+Delete",
           onClick: () => {
             if (onRemove) {
               onRemove();

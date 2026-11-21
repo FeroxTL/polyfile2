@@ -1,9 +1,23 @@
 import m from "mithril";
-import {checkAnimationsDisabled, reflow} from "../../../src/util";
+import { tinykeys } from "tinykeys";
+import { checkAnimationsDisabled, reflow } from "../../../src/util";
 
 // List of all modals
 const modals = new Set();
 let backdropCounter = 0;
+
+// Elements focused when each modal opened, restored in order on close.
+const focusStack = [];
+
+/** Modals currently rendered, in open order; the last one is top-most. */
+const visibleModals = () => Array.from(modals).filter(([, options]) => options.modalShow);
+
+export const isModalOpen = () => visibleModals().length > 0;
+
+export const getTopModal = () => {
+  const visible = visibleModals();
+  return visible.length > 0 ? visible[visible.length - 1] : null;
+};
 
 // Show component as modal
 function showModal(component, options = {}) {
@@ -14,16 +28,43 @@ function showModal(component, options = {}) {
   if (options.modalBackdrop) {
     backdropCounter++;
   }
+  if (typeof document !== "undefined") {
+    focusStack.push(document.activeElement);
+  }
   modals.add(modalArgs);
   return modalArgs;
+}
+
+function restoreFocus() {
+  const previous = focusStack.pop();
+  if (
+    previous
+    && typeof previous.focus === "function"
+    && document.contains(previous)
+  ) {
+    previous.focus({ preventScroll: true });
+  }
+}
+
+function removeModal(modalId) {
+  if (modals.delete(modalId)) {
+    restoreFocus();
+    m.redraw();
+  }
 }
 
 // Close modal with specified modalId
 function closeModal(modalId) {
   // Removes modal from visible and starts fade out / close animation
   const [, options] = modalId;
+  if (options.modalClosing) {
+    // Already closing: repeat calls would corrupt the backdrop counter.
+    return;
+  }
+  options.modalClosing = true;
   if (checkAnimationsDisabled()) {
     modals.delete(modalId);
+    restoreFocus();
   } else {
     options.modalShow = false;
   }
@@ -32,9 +73,95 @@ function closeModal(modalId) {
   }
 }
 
+export const closeTopModal = () => {
+  const top = getTopModal();
+  if (top !== null) {
+    closeModal(top);
+  }
+};
+
+const isTypingTarget = (target) => (
+  Boolean(target)
+  && typeof target.closest === "function"
+  && Boolean(target.closest("input,textarea,select,button,a,[contenteditable=true]"))
+);
+
+/**
+ * Focus an autofocus field if the modal declares one, else the dialog shell.
+ */
+function focusModalContent(dom) {
+  const dialog = dom.querySelector(".modal-dialog");
+  if (dialog === null) {
+    return;
+  }
+  if (!dialog.hasAttribute("tabindex")) {
+    dialog.setAttribute("tabindex", "-1");
+  }
+  const autofocus = dom.querySelector("[autofocus]");
+  (autofocus || dialog).focus({ preventScroll: true });
+}
+
+/**
+ * Submit the form of the top-most modal via requestSubmit, so browser
+ * validation and disabled submit buttons are respected.
+ */
+function submitTopModalForm() {
+  const roots = Array.from(document.querySelectorAll(".modal.d-block"));
+  const root = roots.length > 0 ? roots[roots.length - 1] : null;
+  if (root === null) {
+    return;
+  }
+  const form = root.querySelector("form");
+  if (form === null) {
+    return;
+  }
+  const submit = Array.from(
+    form.querySelectorAll("button[type=submit],input[type=submit]"),
+  ).find((element) => !element.disabled);
+  if (!submit) {
+    return;
+  }
+  form.requestSubmit(submit);
+}
+
+// Keybindings for every open modal. The default tinykeys ignore is not used:
+// Escape must close even while focus is inside an input, and Enter inside a
+// Form control is left to the browser's native form submission.
+const modalKeybindings = {
+  Escape: (event) => {
+    if (!isModalOpen()) {
+      return;
+    }
+    event.preventDefault();
+    closeTopModal();
+    m.redraw();
+  },
+  Enter: (event) => {
+    if (!isModalOpen() || isTypingTarget(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    submitTopModalForm();
+  },
+};
+
+const modalKeybindingIgnore = (event) => event.repeat || Boolean(event.isComposing);
+
 
 // Modal and its backdrop
 const ModalsAndBackdrop = {
+  oncreate(vnode) {
+    vnode.state.unsubscribeShortcuts = tinykeys(window, modalKeybindings, {
+      ignore: modalKeybindingIgnore,
+    });
+  },
+
+  onremove(vnode) {
+    if (vnode.state.unsubscribeShortcuts) {
+      vnode.state.unsubscribeShortcuts();
+    }
+  },
+
   view() {
     return [
       // Render modals
@@ -101,6 +228,7 @@ const Modal = {
           reflow(v.dom);
           // Start fade in animation
           v.dom.classList.add("show");
+          focusModalContent(v.dom);
         },
         onbeforeremove: (v) => {
           // If fading is disabled by settings or animations disabled by user
@@ -113,16 +241,13 @@ const Modal = {
             v.dom.addEventListener("transitionend", () => {
               resolve();
               // Remove modal from list
-              modals.delete(vnode.attrs.modalId);
-              m.redraw();
+              removeModal(vnode.attrs.modalId);
             });
           })
         },
         onremove() {
           // Modal can be already removed by "transitionend" event.
-          if (modals.delete(vnode.attrs.modalId)) {
-            m.redraw();
-          }
+          removeModal(vnode.attrs.modalId);
         },
       },
       vnode.children,

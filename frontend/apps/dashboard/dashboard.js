@@ -7,12 +7,14 @@ import { RemoveFsNodeModalComponent } from "./modals/RemoveFsNodeModal";
 import { RenameFsNodeModal } from "./modals/RenameFsNodeModal";
 import { ShareDirectoryModal } from "./modals/ShareDirectoryModal";
 import { DashboardFsNodeList } from "./services/DashboardFsNodeList";
+import { installDashboardShortcuts } from "./services/DashboardShortcuts";
 import { DashboardFsNodeListView } from "./components/DashboardFsNodeListView";
 import { DashboardFsNodeActionbarView } from "./components/DashboardFsNodeActionbarView";
 import { DashboardShell } from "./components/DashboardShell";
 import { ArchiveDownloadModal } from "@polyfile/core/components/ArchiveDownloadModal";
 import { BreadcrumbsView } from "@polyfile/core/components/BreadcrumbsView";
 import { FolderDownloadButton } from "@polyfile/core/components/FolderDownloadButton";
+import FsNodeItemView from "@polyfile/core/components/FsNodeItemView";
 import { joinPath, normalizePath } from "@polyfile/core/utils/urls";
 
 const openShareModal = (fsNode) => {
@@ -42,6 +44,13 @@ const openArchiveDownloadModal = (fsNode) => {
 };
 
 /**
+ * Open the remove dialog, pre-checking the permanent flag for Shift+Delete.
+ */
+const openRemoveModal = (permanent = false) => {
+  showModal(RemoveFsNodeModalComponent, { permanent });
+};
+
+/**
  * Preload a known directory by UUID so the route handler skips the path lookup.
  */
 const preloadPath = (fsNode, targetPath) => {
@@ -60,19 +69,56 @@ const dashboardNavigationHandler = (path, name, fsNode) => {
 
 const dashboardBreadcrumbHandler = (fsNode, path) => preloadPath(fsNode, path);
 
+/**
+ * Open a row: files in the image viewer, directories by route. Reuses the
+ * row's own navigation so both paths stay identical.
+ */
+const activateFsNode = (fsNode) => {
+  FsNodeItemView.navigate(fsNode, null, DashboardFsNodeList, dashboardNavigationHandler);
+};
+
+/**
+ * Navigate to the parent directory, mirroring a breadcrumb click.
+ */
+const navigateToParent = () => {
+  const { ancestors } = DashboardFsNodeList;
+  const parent = ancestors.length > 0 ? ancestors[ancestors.length - 1] : null;
+  if (!parent) {
+    return;
+  }
+  const parentPath = normalizePath(`/${DashboardFsNodeList.pathSegments.slice(0, -1).join("/")}`);
+  preloadPath(parent, parentPath);
+  m.route.set(FILES_DASHBOARD_URL, { path: parentPath });
+};
+
 const DashboardView = {
+  oncreate(vnode) {
+    vnode.state.unsubscribeShortcuts = installDashboardShortcuts({
+      list: DashboardFsNodeList,
+      openRemove: openRemoveModal,
+      onActivate: activateFsNode,
+      onNavigateUp: navigateToParent,
+    });
+  },
+
+  onremove(vnode) {
+    if (vnode.state.unsubscribeShortcuts) {
+      vnode.state.unsubscribeShortcuts();
+    }
+  },
+
   view() {
-    const selectedList = DashboardFsNodeList.elements.filter(item => item.selected);
+    const selectedList = DashboardFsNodeList.getSelected();
 
     return m(DashboardShell, [
       selectedList.length > 0
         ? m(".card.text-bg-dark.sticky-top", m(".card-body.p-2.ps-3", m(DashboardFsNodeActionbarView, {
           selectedList,
-          onClose: () => DashboardFsNodeList.selectFsNode(),
+          onClose: () => DashboardFsNodeList.clearSelection(),
           onShare: openShareModal,
           onRename: openRenameModal,
           onMove: openMoveModal,
-          onRemove: () => showModal(RemoveFsNodeModalComponent),
+          onRemove: () => openRemoveModal(false),
           onDownload: openArchiveDownloadModal,
         })))
         : m(BreadcrumbsView, {
@@ -100,7 +146,10 @@ const DashboardView = {
 // Export the components for use in tests and Mithril's mount function
 export {
   DashboardView,
+  activateFsNode,
   dashboardNavigationHandler,
   dashboardBreadcrumbHandler,
+  navigateToParent,
   openMoveModal,
+  openRemoveModal,
 };

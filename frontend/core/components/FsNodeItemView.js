@@ -3,35 +3,73 @@ import {showModal} from "../../apps/dashboard/bootstrap/modal";
 import ImageViewerModal from "../../apps/dashboard/image_viewer";
 import {validateAttributes} from "@polyfile/core/utils/validation";
 
+/**
+ * Focus the row when the service asked for it (arrow key navigation).
+ *
+ * The flag is consumed by whichever render sees it, so plain selection
+ * changes never steal focus while cursor moves do.
+ */
+const focusCursorRow = (vnode) => {
+  const { fsNode, fsnodeList } = vnode.attrs;
+  if (
+    typeof document === "undefined"
+    || !fsnodeList.cursorFocusPending
+    || fsnodeList.cursorId !== fsNode.id
+  ) {
+    return;
+  }
+  fsnodeList.cursorFocusPending = false;
+  if (document.activeElement !== vnode.dom) {
+    vnode.dom.focus();
+  }
+};
+
 const FsNodeItemView = {
   oncreate(vnode) {
     validateAttributes(vnode.attrs, ["fsnodeList", "fsNode"]);
+    focusCursorRow(vnode);
   },
 
+  onupdate(vnode) {
+    focusCursorRow(vnode);
+  },
+
+  // `event` may be null for programmatic activation (keyboard shortcuts).
   navigate(fsNode, event, fsnodeList, navigationHandler) {
     if (fsNode.type === "file") {
-      showModal(ImageViewerModal, { 
-        currentImg: fsNode, 
-        items: fsnodeList.elements.filter(item => item.type === "file") 
+      showModal(ImageViewerModal, {
+        currentImg: fsNode,
+        items: fsnodeList.elements.filter(item => item.type === "file")
       });
     } else if (navigationHandler) {
       navigationHandler(fsnodeList.path, fsNode.name, fsNode);
     }
-    event.preventDefault();
-    return false;
+    if (event) {
+      event.preventDefault();
+    }
   },
 
   view(vnode) {
     const { navigationHandler, fsnodeList, fsNode, renderActions } = vnode.attrs;
+    const isCursorRow = fsnodeList.cursorId === fsNode.id;
+    // Roving tabindex: exactly one row is tabbable.
+    // Without a cursor the first row takes the tab stop so the list stays reachable by keyboard.
+    const isDefaultRow = fsnodeList.cursorId === null && fsnodeList.elements[0] === fsNode;
 
     return (
-      m("li[role=button].list-group-item list-group-item-action list-group-item-light py-3 d-flex justify-content-between", {
+      m("li.list-group-item list-group-item-action list-group-item-light py-3 d-flex justify-content-between", {
+          role: "option",
           class: fsNode.selected ? "active" : null,
-          'aria-current': fsNode.selected ? String(fsNode.selected) : null,
+          "aria-selected": fsNode.selected ? "true" : "false",
+          tabindex: isCursorRow || isDefaultRow ? "0" : "-1",
           onclick: (e) => {
             e.preventDefault();
             e.stopPropagation();
-            fsnodeList.selectFsNode(fsNode);
+            // Cmd on macOS is the primary multi-select modifier; Ctrl normally opens the context menu there.
+            fsnodeList.selectFsNode(fsNode, {
+              additive: e.ctrlKey || e.metaKey,
+              range: e.shiftKey,
+            });
           },
           ondblclick: (e) => this.navigate(fsNode, e, fsnodeList, navigationHandler),
         }, [

@@ -209,7 +209,11 @@ export class FsNodeListView {
       this.fsnodeList.elements.length === 0 && !this.fsnodeList.hasMore && m(this.EmptyListView),
 
       // List Mapping
-      m("ul.list-group user-select-none", this.fsnodeList.elements.map((item) => (
+      m("ul.list-group user-select-none", {
+        role: "listbox",
+        "aria-multiselectable": "true",
+        "aria-keyshortcuts": "Control+A Meta+A",
+      }, this.fsnodeList.elements.map((item) => (
         m(this.FsNodeChildView, this.childViewAttrs(vnode, item))
       ))),
 

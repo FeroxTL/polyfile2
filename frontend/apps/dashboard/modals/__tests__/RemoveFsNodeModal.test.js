@@ -10,7 +10,7 @@ vi.mock("../../bootstrap/modal", () => ({
 import { closeModal } from "../../bootstrap/modal";
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
-import { sendRemoveFsNodesRequest } from "../RemoveFsNodeModal";
+import { RemoveFsNodeModalComponent, sendRemoveFsNodesRequest } from "../RemoveFsNodeModal";
 
 const NODE_A = "11111111-1111-1111-1111-111111111111";
 const NODE_B = "22222222-2222-2222-2222-222222222222";
@@ -96,5 +96,27 @@ describe("sendRemoveFsNodesRequest()", () => {
       method: "DELETE",
       params: { permanent: "true" },
     });
+  });
+});
+
+describe("RemoveFsNodeModalComponent.oninit", () => {
+  beforeEach(() => {
+    DashboardFsNodeList.elements = [];
+  });
+
+  it("pre-checks the permanent checkbox when opened with permanent", () => {
+    const vnode = { attrs: { permanent: true }, state: {} };
+
+    RemoveFsNodeModalComponent.oninit(vnode);
+
+    expect(vnode.state.permanent).toBe(true);
+  });
+
+  it("defaults the permanent checkbox to unchecked", () => {
+    const vnode = { attrs: {}, state: {} };
+
+    RemoveFsNodeModalComponent.oninit(vnode);
+
+    expect(vnode.state.permanent).toBe(false);
   });
 });

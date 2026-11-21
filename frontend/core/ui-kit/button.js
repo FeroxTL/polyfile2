@@ -11,6 +11,7 @@ export default {
       type: vnode.attrs.type || "button",
       onclick: vnode.attrs.onclick,
       disabled: vnode.attrs.disabled,
+      autofocus: vnode.attrs.autofocus || null,
     }, vnode.children);
   }
 };

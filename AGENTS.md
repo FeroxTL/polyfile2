@@ -27,7 +27,7 @@ To ensure cross-platform compatibility (Windows, macOS, Linux, and Cloud Storage
 
 ## 4. Tech Stack
 - **Backend**: Django (Standard Views), Marshmallow (Serialization/Deserialization).
-- **Frontend**: Mithril.js, Bootstrap 5 (Package Manager: `npm`).
+- **Frontend**: Mithril.js, Bootstrap 5 (Package Manager: `npm`). Keyboard shortcuts are bound with `tinykeys` (printable-letter shortcuts must use `event.code`-style names, e.g. `KeyA`, to stay layout-independent).
 - **Frontend Testing**: Vitest.
 - **Build Tool**: Webpack.
 - **Database**: SQLite (development), PostgreSQL (production).

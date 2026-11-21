@@ -34,7 +34,13 @@ export default defineConfig([
       // TODO: enable
       "no-underscore-dangle": "off",
       "func-style": "off",
-      "capitalized-comments": "warn",
+      "capitalized-comments": [
+        "warn",
+        "always",
+        {
+          ignoreConsecutiveComments: true
+        }
+      ],
       "no-unused-vars": "warn",
       "max-params": "off",
     }

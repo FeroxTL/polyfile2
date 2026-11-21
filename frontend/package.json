@@ -41,6 +41,7 @@
     "@fortawesome/fontawesome-free": "^7.3.1",
     "bootstrap": "^5.3.8",
     "mithril": "^2.3.8",
-    "resolve-url-loader": "^5.0.0"
+    "resolve-url-loader": "^5.0.0",
+    "tinykeys": "4.0.1"
   }
 }
