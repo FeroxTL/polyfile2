@@ -1,0 +1,17 @@
+/*
+ * Shared FsNode list styles (dashboard and public share pages).
+ */
+
+.fsnode-icon {
+  height: 1.5rem;
+  width: 1.5rem;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.fsnode-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0.25rem;
+}

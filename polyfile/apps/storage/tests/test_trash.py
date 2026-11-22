@@ -551,8 +551,9 @@ class TrashIsolationAuditTests(TrashTestCase):
         self.assertEqual(_load_subtree(root), [])
 
     def test_ancestors_of_trashed_node_not_resolvable(self) -> None:
-        from polyfile.apps.storage.managers import get_fs_node_by_path_name
         from pathlib import PurePosixPath
+
+        from polyfile.apps.storage.managers import get_fs_node_by_path_name
 
         trash_fs_node(self.user, self.root.pk)
         with self.assertRaises(FsNode.DoesNotExist):

@@ -42,7 +42,7 @@ API_KEY_HASH_KEY = env.str('API_KEY_HASH_KEY', SECRET_KEY)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool('DEBUG')
-TESTING = "test" in sys.argv or "PYTEST_VERSION" in os.environ
+TESTING = "test" in sys.argv
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
 
 if TESTING:
@@ -247,6 +247,20 @@ DIRECTORY_ARCHIVE_TTL = parse_duration(
     env.str('DIRECTORY_ARCHIVE_TTL', '24h'),
 )
 DIRECTORY_ARCHIVE_RETRY_AFTER = env.int('DIRECTORY_ARCHIVE_RETRY_AFTER', 2)
+
+# Previews / thumbnails
+# Previews are derived, ephemeral data: they live in a local cache directory
+# (never in user FsStorage backends) keyed by content fingerprint, and are
+# cleaned by the ``purge_expired_previews`` management command.
+POLYFILE_PREVIEW_ENABLED = env.bool('POLYFILE_PREVIEW_ENABLED', True)
+POLYFILE_PREVIEW_DIR = Path(env.str('POLYFILE_PREVIEW_DIR', str(DATA_DIR / 'previews')))
+# Entries not used for longer than the TTL are deleted by the purge command.
+POLYFILE_PREVIEW_TTL = parse_duration(env.str('POLYFILE_PREVIEW_TTL', '10d'))
+# Total cache cap in bytes (binary units, e.g. "1GB"); 0 disables the cap.
+POLYFILE_PREVIEW_CACHE_MAX_BYTES = parse_size(env.str('POLYFILE_PREVIEW_CACHE_MAX_BYTES', '0'))
+# Video previews require an ffmpeg binary; disabled by default.
+POLYFILE_PREVIEW_VIDEO_ENABLED = env.bool('POLYFILE_PREVIEW_VIDEO_ENABLED', False)
+POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH = env.str('POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH', 'ffmpeg')
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

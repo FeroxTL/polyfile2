@@ -4,7 +4,9 @@ from pathlib import PurePosixPath
 
 import marshmallow
 from django import http
+from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
+from django.core.exceptions import ValidationError
 from django.http import (
     HttpRequest,
     HttpResponseBase,
@@ -34,7 +36,7 @@ from polyfile.apps.share.utils import (
     share_archive_url,
     validate_download_token,
 )
-from polyfile.apps.storage import archive_delivery
+from polyfile.apps.storage import archive_delivery, preview_service
 from polyfile.apps.storage.archive import create_archive_job
 from polyfile.apps.storage.models import FsNode, FsNodeArchiveJob
 from polyfile.apps.storage.schemas import (
@@ -207,6 +209,66 @@ def public_share_download(
     ))
     redirect_response.status_code = 303
     return redirect_response
+
+
+def public_share_preview(
+        request: HttpRequest,
+        share_token: str,
+        fs_node_id: str,
+        variant: str,
+        time_offset: str,
+        signature: str,
+) -> HttpResponseBase:
+    """
+    Handles public preview serving using a signed token.
+
+    Mirrors ``public_share_download``: same signature scheme, same active-share
+    checks. Previews are derived content, so no download is logged.
+    """
+    def _error(message: str):
+        return render(request, "share/error.html", status=404, context={
+            "error_message": message,
+        })
+
+    if not settings.POLYFILE_PREVIEW_ENABLED:
+        return _error("This share does not exist.")
+    if variant not in preview_service.PREVIEW_VARIANTS:
+        return _error("This share does not exist.")
+    if not validate_download_token(share_token, fs_node_id, time_offset, signature):
+        return _error("This share does not exist.")
+
+    try:
+        # Find an active ShareNode. Both managers already exclude deleted,
+        # trashed and retained nodes; the explicit checks keep the preview
+        # path safe if a manager filter is ever relaxed.
+        share = SharedNode.active.select_related("root_fs_node").get(token=share_token)
+        node = FsNode.active.get(id=fs_node_id)
+        if (
+            node.trashed_at is not None
+            or node.trash_retained_at is not None
+            or share.root_fs_node.trashed_at is not None
+            or share.root_fs_node.trash_retained_at is not None
+        ):
+            raise FsNode.DoesNotExist
+    except (FsNode.DoesNotExist, SharedNode.DoesNotExist, ValidationError):
+        return _error("This share is not active anymore.")
+
+    path = preview_service.get_preview(node, variant)
+    if path is None:
+        return _error("Preview is not available.")
+
+    etag = f'"{preview_service.content_key(node)}"'
+    headers = {
+        "Cache-Control": "private, max-age=86400",
+        "ETag": etag,
+    }
+    if request.headers.get("If-None-Match") == etag:
+        return http.HttpResponseNotModified(headers=headers)
+
+    response = http.FileResponse(path.open("rb"), content_type="image/webp")
+    for name, value in headers.items():
+        response[name] = value
+    return response
 
 
 def _get_share_for_archive(

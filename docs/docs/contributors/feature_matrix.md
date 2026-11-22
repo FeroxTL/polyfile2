@@ -46,6 +46,11 @@ Items committed for the next release; they move to the [next release journal](..
 | **File browsing** | List files and directories | Done | Path-based API, paginated, sortable |
 | **File browsing** | Directory archiving (download as zip) | Done | Async `run_archive_worker` |
 | **File browsing** | Image preview | Done | In-browser |
+| **File browsing** | Thumbnails in file lists (dashboard and share) | Done | WebP, lazy-loaded, `POLYFILE_PREVIEW_*` settings |
+| **File browsing** | Responsive image renditions (small/medium/large) | Done | `srcset` in the image viewer |
+| **File browsing** | Video thumbnails | Done | Optional; requires ffmpeg (`POLYFILE_PREVIEW_VIDEO_ENABLED`) |
+| **File browsing** | Document (PDF/Office) previews | Planned | Not currently implemented |
+| **File browsing** | Preview cache cleanup | Done | `purge_expired_previews` command, TTL + LRU byte cap |
 | **File browsing** | Enhanced image zoom | Planned | |
 | **File management** | Create directories | Done | |
 | **File management** | Upload files | Done | Upload queue with progress monitor |
@@ -66,16 +71,16 @@ Items committed for the next release; they move to the [next release journal](..
 | **File management** | Access tokens with per-node permissions | Planned | |
 | **File management** | User settings | Planned | |
 | **File management** | Toasts for completed actions | Planned | |
-| **File management** | Enhanced image previews and zoom | Planned | |
 | **File management** | Initial setup wizard | Planned | For first superuser and `FsStorage` |
 | **File management** | Continuous session renewal | Planned | |
 | **Search** | Search across file names and content | Planned | |
 | **SPA** | Web file manager | Done | Mithril.js SPA, Bootstrap 5 |
+| **SPA** | File type icons | Done | FontAwesome icons resolved by mime type, then extension (`core/utils/fileIcons.js`) |
 | **SPA** | Keyboard shortcuts | Done | Ctrl/Cmd+click, Shift+click and Ctrl/Cmd+A multi-select; Delete/Shift+Delete remove dialog; arrow-key navigation with roving focus; Enter/Escape in modals; tinykeys |
 | **SPA** | Right-click context menu | Planned | |
 | **SPA** | JavaScript cleanup and style pass | Planned | |
 | **SPA** | Internationalization | Planned | |
-| **Background tasks** | Django management commands | Done | `run_deletion_worker`, `run_archive_worker`, `purge_expired_trash` |
+| **Background tasks** | Django management commands | Done | `run_deletion_worker`, `run_archive_worker`, `purge_expired_trash`, `purge_expired_previews` |
 | **Background tasks** | Celery integration | N/A | Not used; tasks use Django management commands |
 | **Background tasks** | Sending email | Planned | |
 | **Security** | Path traversal protection | Done | Validated against `FsStorage` root |

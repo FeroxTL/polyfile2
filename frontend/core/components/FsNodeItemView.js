@@ -2,6 +2,7 @@ import m from "mithril";
 import {showModal} from "../../apps/dashboard/bootstrap/modal";
 import ImageViewerModal from "../../apps/dashboard/image_viewer";
 import {validateAttributes} from "@polyfile/core/utils/validation";
+import {getFsNodeIconClass} from "@polyfile/core/utils/fileIcons";
 
 /**
  * Focus the row when the service asked for it (arrow key navigation).
@@ -21,6 +22,25 @@ const focusCursorRow = (vnode) => {
   fsnodeList.cursorFocusPending = false;
   if (document.activeElement !== vnode.dom) {
     vnode.dom.focus();
+  }
+};
+
+const FsNodeThumbnail = {
+  view(vnode) {
+    const { fsNode } = vnode.attrs;
+    const thumbUrl = fsNode.preview_urls && fsNode.preview_urls.thumb;
+    if (vnode.state.failed || !thumbUrl) {
+      return m("i.h4 mb-0 fa", {class: getFsNodeIconClass(fsNode)});
+    }
+    return m("img.fsnode-thumb", {
+      src: thumbUrl,
+      loading: "lazy",
+      alt: "",
+      onerror: () => {
+        // The preview may be missing or expired: fall back to the type icon.
+        vnode.state.failed = true;
+      },
+    });
   }
 };
 
@@ -73,7 +93,7 @@ const FsNodeItemView = {
           },
           ondblclick: (e) => this.navigate(fsNode, e, fsnodeList, navigationHandler),
         }, [
-          m("span.fsnode-icon", m("i.h4 mb-0 fa", { class: fsNode.type === "directory" ? "fa-folder" : "fa-file" })),
+          m("span.fsnode-icon", m(FsNodeThumbnail, {fsNode})),
           m("span.flex-grow-1 ms-2", fsNode.name),
           m(".d-flex.align-items-center", [
             m("span.d-none d-sm-block", fsNode.type),

@@ -14,6 +14,7 @@ export default class FsNode {
     this.md5 = data.md5 || "";
     this.file = data.file || "";
     this.download_url = data.download_url || "";
+    this.preview_urls = data.preview_urls || {};
     this.share = data.share || null;
     this.selected = false;
   }

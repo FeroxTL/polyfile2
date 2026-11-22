@@ -4,7 +4,12 @@ from marshmallow.experimental.context import Context
 
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.services import get_share_status
-from polyfile.apps.share.utils import get_public_share_url, share_download_url
+from polyfile.apps.share.utils import (
+    get_public_share_url,
+    share_download_url,
+    share_preview_url,
+)
+from polyfile.apps.storage import preview_service
 from polyfile.apps.storage.models import FsNode
 from polyfile.apps.storage.schemas import (
     FsNodeAncestorSchema,
@@ -29,6 +34,17 @@ class ShareFsNodeItemSchema(FsNodeItemSchema):
             # get an archive URL because the public API rejects them.
             return share_download_url(share.token, obj.pk)
         return ""
+
+    @staticmethod
+    def get_preview_urls(obj: FsNode) -> dict[str, str]:
+        variants = preview_service.preview_variants_for(obj)
+        if not variants:
+            return {}
+        share = SharedNodeTokenContext.get()
+        return {
+            variant: share_preview_url(share.token, obj.pk, variant)
+            for variant in variants
+        }
 
 
 class ShareFsNodeCurrentSchema(ShareFsNodeItemSchema, FsNodeCurrentSchema):

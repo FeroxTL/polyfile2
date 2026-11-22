@@ -23,7 +23,15 @@ export default defineConfig([
       "max-statements": "off",
       "no-console": "warn",
       "max-lines": "warn",
-      "max-lines-per-function": "warn",
+      "max-lines-per-function": [
+        "warn",
+        {
+          "max": 80,
+          "skipBlankLines": true,
+          "skipComments": true,
+          "IIFEs": false
+        }
+      ],
       "no-ternary": "off",
       "no-magic-numbers": ["warn", {
         "ignore": [-1, 0, 1, 2],

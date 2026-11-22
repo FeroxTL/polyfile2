@@ -6,9 +6,10 @@ from io import BytesIO
 from unittest import mock
 
 from django.http.response import StreamingHttpResponse
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils.timezone import now
+from PIL import Image
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
@@ -16,6 +17,7 @@ from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.services import create_public_share
 from polyfile.apps.share.utils import (
     share_download_url,
+    share_preview_url,
 )
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
@@ -57,6 +59,7 @@ class ShareBaseTest(TestCase):
             size=5,
             storage=self.storage,
             parent=self.root_dir,
+            mime_type="text/plain",
         )
         self.child_file.object_key = "notes.txt"
         self.child_file.save(update_fields=["object_key"])
@@ -461,6 +464,7 @@ class ShareDetailApiTests(ShareBaseTest):
                     "md5": "",
                     "file": "",
                     "download_url": mock.ANY,
+                    "preview_urls": {},
                 },
                 "ancestors": [],
                 "children": [
@@ -474,6 +478,7 @@ class ShareDetailApiTests(ShareBaseTest):
                         "mime_type": "",
                         "modified_at": self.child_dir.modified_at.isoformat(),
                         "name": self.child_dir.name,
+                        "preview_urls": {},
                         "size": 0,
                         "type": FsNode.TypeChoices.DIRECTORY.value,
                     },
@@ -487,6 +492,7 @@ class ShareDetailApiTests(ShareBaseTest):
                         "mime_type": self.child_file.mime_type,
                         "modified_at": self.child_file.modified_at.isoformat(),
                         "name": self.child_file.name,
+                        "preview_urls": {},
                         "size": self.child_file.size,
                         "type": FsNode.TypeChoices.FILE.value,
                     },
@@ -528,6 +534,7 @@ class ShareDetailApiTests(ShareBaseTest):
             size=5,
             storage=self.storage,
             parent=self.child_dir,
+            mime_type="text/plain",
         )
         nested_node.object_key = "notes1.txt"
         nested_node.save(update_fields=["object_key"])
@@ -552,6 +559,7 @@ class ShareDetailApiTests(ShareBaseTest):
                     "md5": "",
                     "file": "",
                     "download_url": "",
+                    "preview_urls": {},
                 },
                 "ancestors": [
                     {"id": str(self.root_dir.pk), "name": self.root_dir.name},
@@ -567,6 +575,7 @@ class ShareDetailApiTests(ShareBaseTest):
                         "mime_type": nested_node.mime_type,
                         "modified_at": nested_node.modified_at.isoformat(),
                         "name": nested_node.name,
+                        "preview_urls": {},
                         "size": nested_node.size,
                         "type": FsNode.TypeChoices.FILE.value,
                     },
@@ -578,3 +587,122 @@ class ShareDetailApiTests(ShareBaseTest):
         file_response = self.client.get(response.json()["children"][0]["download_url"])
         self.assertIsInstance(file_response, StreamingHttpResponse)
         file_response.close()
+
+
+class SharePreviewTests(ShareBaseTest):
+    """Tests for the signed public preview endpoint ``/s/preview/...``."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from pathlib import Path
+
+        self.preview_dir = Path(self.enterContext(tempfile.TemporaryDirectory())) / "previews"
+
+        buffer = BytesIO()
+        image = Image.new("RGB", (800, 600), "green")
+        image.save(buffer, "JPEG")
+        buffer.seek(0)
+
+        self.image_node = FsNodeFileFactory(
+            name="photo.jpg",
+            owner=self.owner,
+            size=len(buffer.getvalue()),
+            storage=self.storage,
+            parent=self.root_dir,
+            mime_type="image/jpeg",
+            md5="p" * 32,
+        )
+        self.image_node.object_key = "photo.jpg"
+        self.image_node.save(update_fields=["object_key"])
+        fs_storages[self.image_node.storage_id].save("photo.jpg", buffer)
+
+        share = SharedNodeFactory(owner=self.owner, root_fs_node=self.root_dir)
+        self.share = share
+
+        override = override_settings(POLYFILE_PREVIEW_DIR=str(self.preview_dir))
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def _preview_url(self, variant: str = "thumb") -> str:
+        return share_preview_url(self.share.token, self.image_node.pk, variant)
+
+    def test_share_preview_is_publicly_accessible(self) -> None:
+        self.client.logout()
+
+        response = self.client.get(self._preview_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/webp")
+        body = b"".join(response.streaming_content)
+        self.assertEqual(body[8:12], b"WEBP")
+        response.close()
+
+    def test_share_preview_is_cached_on_disk(self) -> None:
+        self.client.logout()
+        response = self.client.get(self._preview_url())
+        response.close()
+        self.assertTrue((self.preview_dir / "thumb" / f"{'p' * 32}.webp").is_file())
+
+    def test_invalid_signature_is_rejected(self) -> None:
+        self.client.logout()
+        response = self.client.get(self._preview_url()[:-16] + "0" * 16)
+        self.assertEqual(response.status_code, 404)
+
+    def test_revoked_share_is_rejected(self) -> None:
+        self.share.revoked_at = now()
+        self.share.save(update_fields=["revoked_at"])
+        self.client.logout()
+
+        response = self.client.get(self._preview_url())
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_expired_share_is_rejected(self) -> None:
+        self.share.expires_at = now() - timedelta(minutes=1)
+        self.share.save(update_fields=["expires_at"])
+        self.client.logout()
+
+        response = self.client.get(self._preview_url())
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_trashed_node_is_rejected(self) -> None:
+        self.image_node.trashed_at = now()
+        self.image_node.save(update_fields=["trashed_at"])
+        self.client.logout()
+
+        response = self.client.get(self._preview_url())
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_unknown_variant_is_rejected(self) -> None:
+        self.client.logout()
+        response = self.client.get(self._preview_url("huge"))
+        self.assertEqual(response.status_code, 404)
+
+    def test_previews_disabled_returns_not_found(self) -> None:
+        self.client.logout()
+        with override_settings(POLYFILE_PREVIEW_ENABLED=False):
+            response = self.client.get(self._preview_url())
+        self.assertEqual(response.status_code, 404)
+
+    def test_non_previewable_node_returns_not_found(self) -> None:
+        self.client.logout()
+        response = self.client.get(share_preview_url(self.share.token, self.child_file.pk, "thumb"))
+        self.assertEqual(response.status_code, 404)
+
+    def test_share_listing_contains_signed_preview_urls(self) -> None:
+        self.client.logout()
+
+        response = self.client.get(reverse(
+            "share-api-detail-path",
+            kwargs={"share_token": str(self.share.token), "path": "/"},
+        ))
+
+        self.assertEqual(response.status_code, 200)
+        children = {child["name"]: child for child in response.json()["children"]}
+        image_urls = children["photo.jpg"]["preview_urls"]
+        self.assertEqual(set(image_urls), {"thumb", "small", "medium", "large"})
+        self.assertEqual(image_urls["thumb"], share_preview_url(self.share.token, self.image_node.pk, "thumb"))
+        self.assertEqual(children["notes.txt"]["preview_urls"], {})
+        self.assertEqual(response.json()["current"]["preview_urls"], {})

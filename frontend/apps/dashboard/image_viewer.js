@@ -27,15 +27,29 @@ function ImageViewerImage(fs_node) {
   this.is_valid = fs_node.mime_type.startsWith("image/");
 }
 
-const ImageViewerItem = {
+// Preview variant -> intrinsic width descriptor for the `srcset` attribute.
+const PREVIEW_WIDTHS = {small: 960, medium: 1920, large: 3840};
+
+const buildSrcSet = (fsNode) => {
+  const previewUrls = fsNode.preview_urls || {};
+  return Object.entries(PREVIEW_WIDTHS)
+    .filter(([variant]) => previewUrls[variant])
+    .map(([variant, width]) => `${previewUrls[variant]} ${width}w`)
+    .join(", ");
+};
+
+export const ImageViewerItem = {
   view(vnode) {
     const {image, currentMove, currentScale, isActive} = vnode.attrs;
+    const srcset = image.is_valid && buildSrcSet(image.fs_node);
 
     return (
       m(".d-flex h-100", image.is_valid
         && m("img.d-block", {
           draggable: false,
           src: image.fs_node.download_url,
+          srcset: srcset || null,
+          sizes: srcset ? "100vw" : null,
           alt: image.fs_node.name,
           style: isActive && {
             transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,

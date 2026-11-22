@@ -144,9 +144,11 @@ class SaveUploadReplacementTests(TestCase):
             content_type="application/octet-stream",
         )
 
-        with patch.object(self.backend, "save", side_effect=OSError("disk full")):
-            with self.assertRaises(OSError):
-                save_upload(self.node, request)
+        with (
+            patch.object(self.backend, "save", side_effect=OSError("disk full")),
+            self.assertRaises(OSError),
+        ):
+            save_upload(self.node, request)
 
         self.node.refresh_from_db()
         self.assertEqual(self.node.object_key, self.OLD_KEY)

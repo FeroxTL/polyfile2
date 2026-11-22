@@ -2,11 +2,12 @@ import uuid
 
 import marshmallow
 from django import http
+from django.conf import settings
 from django.urls import reverse
 from django_hint import RequestType
 
 from polyfile.apps.accounts.models import User
-from polyfile.apps.storage import schemas, trash_service
+from polyfile.apps.storage import preview_service, schemas, trash_service
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
 from polyfile.apps.storage.trash_service import (
     empty_trash,
@@ -113,6 +114,46 @@ class FsNodeListApiView(BaseApiView):
             data=schemas.TrashEntrySchema().dump(fs_node),
             status=200,
         )
+
+
+class FsNodePreviewApiView(BaseApiView):
+    """Serve a cached preview image (WebP) for an owned FsNode.
+
+    Previews are generated lazily on first request and cached on a local disk
+    (see ``preview_service``). Responses carry a strong ETag (the content
+    fingerprint) so renames/moves keep the cache valid.
+    """
+
+    @staticmethod
+    def get(request: RequestType, node_id: uuid.UUID, variant: str) -> http.HttpResponseBase:
+        assert request.user.is_authenticated and isinstance(request.user, User)
+
+        if not settings.POLYFILE_PREVIEW_ENABLED:
+            raise exceptions.NotFound('Preview disabled.')
+
+        if variant not in preview_service.PREVIEW_VARIANTS:
+            raise exceptions.NotFound('Preview variant not found.')
+
+        try:
+            fs_node = FsNode.active.get(id=node_id, owner=request.user)
+        except FsNode.DoesNotExist:
+            raise exceptions.NotFound('Preview not found.')
+
+        path = preview_service.get_preview(fs_node, variant)
+        if path is None:
+            raise exceptions.NotFound('Preview not found.')
+
+        etag = f'"{preview_service.content_key(fs_node)}"'
+        headers = {
+            'Cache-Control': 'private, max-age=86400',
+            'ETag': etag,
+        }
+        if request.headers.get('If-None-Match') == etag:
+            return http.HttpResponseNotModified(headers=headers)
+        response = http.FileResponse(path.open('rb'), content_type='image/webp')
+        for name, value in headers.items():
+            response[name] = value
+        return response
 
 
 class FsNodeDeletionJobStatusApiView(BaseApiView):

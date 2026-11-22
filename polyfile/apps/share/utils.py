@@ -132,6 +132,32 @@ def share_download_url(share_token: str | uuid.UUID, fs_node_id: str | uuid.UUID
     })
 
 
+def share_preview_url(
+    share_token: str | uuid.UUID,
+    fs_node_id: str | uuid.UUID,
+    variant: str,
+) -> str:
+    """Build a signed preview URL for a specific FsNode within a SharedNode.
+
+    Reuses the download token scheme: the signature covers
+    ``share_token|fs_node_id|time_offset``, so a valid preview link implies
+    the same rights as a download link for that node.
+    """
+    share_token = str(share_token)
+    fs_node_id = str(fs_node_id)
+    expiration_time = timezone.now() + timedelta(hours=1)
+    time_offset = time_to_offset(expiration_time)
+    signature = generate_download_token(share_token, fs_node_id, expiration_time)
+
+    return reverse("share-preview", kwargs={
+        "share_token": share_token,
+        "fs_node_id": fs_node_id,
+        "variant": variant,
+        "time_offset": time_offset,
+        "signature": signature,
+    })
+
+
 def share_archive_url(
     view_name: str,
     share_token: str | uuid.UUID,

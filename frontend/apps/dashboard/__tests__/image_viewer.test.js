@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import ImageViewerModal from "../image_viewer";
+import ImageViewerModal, {ImageViewerItem} from "../image_viewer";
 
 const createFsNode = (name = "image.png") => ({
   name,
@@ -86,6 +86,51 @@ describe("ImageViewerModal", () => {
 
       expect(vnode.state.currentMove.x).toBe(DRAG_PAST_SLIDE_OFFSET);
       expect(vnode.state.isSliding).toBe(true);
+    });
+  });
+
+  describe("responsive previews", () => {
+    const renderImage = (fsNode) => {
+      const vnode = ImageViewerItem.view({
+        attrs: {
+          image: {is_valid: true, fs_node: fsNode},
+          currentMove: {x: 0, y: 0},
+          currentScale: 1,
+          isActive: true,
+        },
+      });
+      return vnode.children[0];
+    };
+
+    it("builds a srcset from the preview variants and keeps full size as fallback", () => {
+      const img = renderImage({
+        name: "img.png",
+        mime_type: "image/png",
+        download_url: "/download/img.png",
+        preview_urls: {
+          thumb: "/p/thumb",
+          small: "/p/small",
+          medium: "/p/medium",
+          large: "/p/large",
+        },
+      });
+
+      expect(img.attrs.src).toBe("/download/img.png");
+      expect(img.attrs.srcset).toBe("/p/small 960w, /p/medium 1920w, /p/large 3840w");
+      expect(img.attrs.sizes).toBe("100vw");
+    });
+
+    it("omits srcset when the node has no previews", () => {
+      const img = renderImage({
+        name: "img.png",
+        mime_type: "image/png",
+        download_url: "/download/img.png",
+        preview_urls: {},
+      });
+
+      expect(img.attrs.src).toBe("/download/img.png");
+      expect(img.attrs.srcset).toBeNull();
+      expect(img.attrs.sizes).toBeNull();
     });
   });
 });

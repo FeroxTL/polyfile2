@@ -30,6 +30,7 @@ module.exports = (env, argv) => {
           path.resolve(rootDir, "apps/dashboard/index.js"),
           path.resolve(rootDir, "apps/dashboard/dashboard.scss"),
           path.resolve(rootDir, "apps/dashboard/image-viewer.scss"),
+          path.resolve(srcDir, "styles/fsnode-list.scss"),
         ],
         dependOn: "vendor",
       },
@@ -37,6 +38,7 @@ module.exports = (env, argv) => {
         import: [
           path.resolve(rootDir, "apps/public_share/index.js"),
           path.resolve(rootDir, "apps/dashboard/image-viewer.scss"),
+          path.resolve(srcDir, "styles/fsnode-list.scss"),
         ],
         dependOn: "vendor",
       },

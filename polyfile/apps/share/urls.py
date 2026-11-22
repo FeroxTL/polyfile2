@@ -7,6 +7,7 @@ from polyfile.apps.share.views import (
     PermanentDeleteShareView,
     RevokeShareView,
     public_share_download,
+    public_share_preview,
     share_archive_file_view,
     share_archive_status_view,
     share_archive_wait_view,
@@ -23,6 +24,11 @@ urlpatterns = [
         "s/download/<str:share_token>/<str:fs_node_id>/<str:time_offset>/<str:signature>",
         public_share_download,
         name="share-download",
+    ),
+    path(
+        "s/preview/<str:share_token>/<str:fs_node_id>/<str:variant>/<str:time_offset>/<str:signature>",
+        public_share_preview,
+        name="share-preview",
     ),
     path(
         "s/archive/<uuid:share_token>/<uuid:job_id>/status/<str:time_offset>/<str:signature>/",

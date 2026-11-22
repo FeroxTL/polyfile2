@@ -104,6 +104,20 @@ Before asserting that a feature exists or does not exist, verify it against the 
     - Destination for moves must be an active owned directory on the same storage.
     - Moving to current parent is a no-op.
 
+### Previews / Thumbnails
+- **Service**: `polyfile/apps/storage/preview_service.py`. Variants (longest edge, px): `thumb` 256, `small` 960, `medium` 1920, `large` 3840; output is WebP via Pillow.
+- **Cache**: local disk only (`POLYFILE_PREVIEW_DIR`, default `POLYFILE_DATA_DIR/previews`), never user `FsStorage` backends. Key = content fingerprint (`FsNode.md5`, fallback `<uuid>_<modified_at timestamp>`), so renames/moves keep URLs stable and replacements invalidate implicitly. Served URLs carry a strong ETag (the content key); cache hits bump `mtime` via `os.utime`, which doubles as the last-used marker (atime is unreliable, especially on Windows).
+- **Endpoints**: `GET /api/v1/fs-node/<uuid>/preview/<variant>/` (owner-only) and signed `GET /s/preview/<token>/<node_id>/<variant>/<time_offset>/<signature>/` (reuses the download-token scheme; 1-hour expiry).
+- **Schema**: `FsNodeItemSchema.preview_urls` maps variant → URL; `ShareFsNodeItemSchema` overrides it to build signed share URLs. Empty `{}` for non-previewable nodes (directories, non-image/video, or when disabled).
+    - **Contract**: `preview_urls` is the server's answer to *"which previews exist and at which addresses"*, **not** a convenience shortcut for `<uuid>`. Do not remove it as "derivable" and do not build these URLs client-side:
+        - In share listings the URL embeds `<time_offset>/<signature>` (HMAC-SHA256 over `share_token|fs_node_id|time_offset`, 1-hour expiry), which a client cannot compute.
+        - The key set encodes server-side previewability (`preview_service.preview_variants_for`): mime type, `POLYFILE_PREVIEW_ENABLED`, and for video the presence of ffmpeg in `PATH`. Re-implementing this in JS would create a second, drifting copy of the policy.
+        - The URL shape is a contract: a future content-keyed/CDN layout only needs to change `reverse()` in the schema.
+        - Consumers: `frontend/core/components/FsNodeItemView.js` (thumbnail), `frontend/apps/dashboard/image_viewer.js` (`srcset`).
+- **Generation**: lazy on first request with per-key `O_EXCL` lock files and atomic `*.part` → `os.replace` publish. Videos only when `POLYFILE_PREVIEW_VIDEO_ENABLED=true` and ffmpeg is in PATH (frame extracted via stdin streaming, so remote backends work).
+- **Cleanup**: `manage.py purge_expired_previews` (cron/systemd, supports `--dry-run`) — TTL sweep (`POLYFILE_PREVIEW_TTL`, default `10d`), then LRU eviction until under `POLYFILE_PREVIEW_CACHE_MAX_BYTES` (binary units, `0` = unlimited), plus stray `*.part`/`*.lock` removal.
+- **Settings**: `POLYFILE_PREVIEW_ENABLED` (default on), `POLYFILE_PREVIEW_TTL`, `POLYFILE_PREVIEW_CACHE_MAX_BYTES`, `POLYFILE_PREVIEW_VIDEO_ENABLED`, `POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH`; durations/sizes use the existing `polyfile/core/utils.py` parsers (`10d`, `1GB`).
+
 ### Trash System
 Entries live for `POLYFILE_TRASH_TTL_DAYS` (default 30). `FsNode` tracks state via `trashed_at`, `trash_batch_id`, `trash_purge_after`, and `trash_retained_at`.
 - **States**:
@@ -159,6 +173,7 @@ When comparing Polyfile against competitors (Nextcloud, file.io, etc.), follow t
   - *Correct:* `export const FsNodeEmptyDirectoryView = () => { ... };`
   - *Incorrect:* `export default FsNodeEmptyDirectoryView;`
 - **Linting**: For all frontend changes, ensure code complies with ESLint rules. Run `npx eslint .` within the `frontend/` directory to check for errors before finalizing work.
+- **File type icons**: List icons are resolved by `getFsNodeIconClass()` (`frontend/core/utils/fileIcons.js`) — mime type first, file extension as fallback, `fa-file` as the default. Extend the maps there instead of adding icon logic to components.
 
 ## Architecture & Context
 The `LLMs.md` file was consolidated into this document to serve as the primary source of truth for project architecture, core specifications, and key implementation details.

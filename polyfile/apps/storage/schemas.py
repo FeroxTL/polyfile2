@@ -10,7 +10,7 @@ from marshmallow.experimental.context import Context
 
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.utils import get_public_share_url
-from polyfile.apps.storage import pagination
+from polyfile.apps.storage import pagination, preview_service
 from polyfile.apps.storage.models import FsNode
 
 # Request is required to build absolute public share URLs.
@@ -118,6 +118,19 @@ class FsNodeItemSchema(Schema):
     md5 = fields.Str(dump_only=True)
     file = fields.Method("get_file", dump_only=True)
     download_url = fields.Method('get_download_url', dump_only=True)
+    preview_urls = fields.Method('get_preview_urls', dump_only=True)
+
+    @staticmethod
+    def get_preview_urls(obj: FsNode) -> dict[str, str]:
+        if not obj.pk or obj._state.adding:
+            return {}
+        return {
+            variant: reverse("fs_node_preview", kwargs={
+                "node_id": obj.pk,
+                "variant": variant,
+            })
+            for variant in preview_service.preview_variants_for(obj)
+        }
 
     @staticmethod
     def get_file(obj: FsNode) -> str:

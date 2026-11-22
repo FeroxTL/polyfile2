@@ -30,6 +30,21 @@ const click = (element, init = {}) => {
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
 };
 
+/**
+ * Render one row and return the node inside its icon slot.
+ *
+ * @param {Object} fsNode - The node to render.
+ * @returns {{root: HTMLElement, icon: Element, rerender: Function}} Rendered pieces.
+ */
+const renderIcon = (fsNode) => {
+  const fsnodeList = { selectFsNode: vi.fn(), elements: [fsNode] };
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const rerender = () => m.render(root, m(FsNodeItemView, { fsnodeList, fsNode }));
+  rerender();
+  return { root, rerender, icon: root.querySelector(".fsnode-icon") };
+};
+
 afterEach(() => {
   document.body.innerHTML = "";
 });
@@ -120,5 +135,55 @@ describe("FsNodeItemView roving focus", () => {
 
     expect(document.activeElement).toBe(secondRow);
     expect(fsnodeList.cursorFocusPending).toBe(false);
+  });
+});
+
+describe("FsNodeItemView icon", () => {
+  it("renders a lazy thumbnail when the node has a preview", () => {
+    const { icon } = renderIcon(makeFsNode("1", {
+      name: "photo.jpg",
+      mime_type: "image/jpeg",
+      preview_urls: { thumb: "/api/v1/fs-node/1/preview/thumb/" },
+    }));
+
+    const img = icon.querySelector("img");
+
+    expect(img.getAttribute("src")).toBe("/api/v1/fs-node/1/preview/thumb/");
+    expect(img.getAttribute("loading")).toBe("lazy");
+  });
+
+  it("falls back to the type icon when the thumbnail fails to load", () => {
+    const { icon, rerender } = renderIcon(makeFsNode("1", {
+      name: "photo.jpg",
+      mime_type: "image/jpeg",
+      preview_urls: { thumb: "/preview/thumb/" },
+    }));
+
+    icon.querySelector("img").dispatchEvent(new Event("error"));
+    rerender();
+
+    expect(icon.querySelector("img")).toBeNull();
+    expect(icon.querySelector("i").className).toContain("fa-file-image");
+  });
+
+  it("renders a type icon instead of a thumbnail when there is no preview", () => {
+    const { icon } = renderIcon(makeFsNode("1", {
+      name: "archive.zip",
+      mime_type: "application/zip",
+      preview_urls: {},
+    }));
+
+    expect(icon.querySelector("img")).toBeNull();
+    expect(icon.querySelector("i").className).toContain("fa-file-zipper");
+  });
+
+  it("renders the folder icon for directories", () => {
+    const { icon } = renderIcon(makeFsNode("1", {
+      name: "docs",
+      type: "directory",
+      preview_urls: {},
+    }));
+
+    expect(icon.querySelector("i").className).toContain("fa-folder");
   });
 });
