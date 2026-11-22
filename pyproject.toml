@@ -8,18 +8,22 @@ version = "0.1.0"
 description = "File manager"
 readme = "README.md"
 requires-python = ">=3.11"
+# Declared ranges describe what is *supported*; exact versions are pinned by
+# uv.lock (see `make lock-check`). Do not use `==` here unless the upstream
+# package is unmaintained and has no usable newer release.
 dependencies = [
-    "django==5.2.18",
-    "django-cte==3.0.0",
-    "django-environ==0.14.0",
-    "django-hint==0.3.2",
-    "django-webpack-loader==3.2.4",
-    "marshmallow==4.3.1",
-    "python-magic==0.4.27; sys_platform != 'win32'",
-    "python-magic-bin==0.4.14 ; sys_platform == 'win32'",
-    "django-axes==9.1.0",
-    "django-ipware>=3",
-    "pillow==13.0.0",
+    "django>=5.2.19,<6",
+    "django-axes>=9.1,<10",
+    "django-cte>=3.0,<4",
+    "django-environ>=0.14,<0.15",
+    "django-hint>=0.3.2,<0.4",
+    "django-ipware>=8,<9",
+    "django-webpack-loader>=3.2.4,<4",
+    "marshmallow>=4.3.1,<5",
+    "pillow>=13,<14",
+    "python-magic>=0.4.27,<0.5; sys_platform != 'win32'",
+    # Unmaintained (last release 2018); the exact pin is deliberate.
+    "python-magic-bin==0.4.14; sys_platform == 'win32'",
 ]
 classifiers = [
     "Framework :: Django",
@@ -30,7 +34,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-postgres = ["psycopg[binary]>=3.2"]
+postgres = ["psycopg[binary]>=3.2,<4"]
 
 [project.scripts]
 polyfile = "polyfile.__main__:main"
@@ -73,13 +77,14 @@ lint.ignore = [
     "RUF012",  # mutable-class-default
 ]
 
+# Versions are pinned by uv.lock; do not pin here unless a tool needs it.
 [dependency-groups]
 dev = [
     "build",
-    "coverage==7.16.2",
-    "django-debug-toolbar==8.0.0",
-    "factory-boy==3.3.3",
-    "mkdocs==1.6.1",
-    "ruff==0.17.0",
+    "coverage",
+    "django-debug-toolbar",
+    "factory-boy",
+    "mkdocs",
+    "ruff",
     "twine",
 ]

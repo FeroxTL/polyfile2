@@ -1,7 +1,7 @@
 manage = "./manage.py"
 current_dir = $(shell pwd)
 
-.PHONY: test
+.PHONY: test lock-check
 
 test:
 	@python $(manage) test --noinput --failfast
@@ -18,17 +18,20 @@ ruff-format:
 ruff-format-fix:
 	@ruff format .
 
+lock-check:
+	@uv lock --check
+
 build-docs:
-	uv run mkdocs build --strict --config-file ./docs/mkdocs.yml
+	uv run --locked mkdocs build --strict --config-file ./docs/mkdocs.yml
 
 assets:
 	cd frontend && npm ci && npm run build
 
-dist: assets build-docs
-	uv run python -m build
+dist: lock-check assets build-docs
+	uv run --locked python -m build
 
 dist-check:
-	uv run twine check dist/*
+	uv run --locked twine check dist/*
 
 coverage:
 	@coverage erase
