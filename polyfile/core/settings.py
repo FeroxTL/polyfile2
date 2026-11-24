@@ -49,6 +49,10 @@ if TESTING:
     # Keep django-axes warning logs from cluttering the test output.
     _axes_test_logger = logging.getLogger("axes")
     _axes_test_logger.setLevel(logging.ERROR)
+    # Use a fast password hasher in tests. PBKDF2 is intentionally slow for
+    # production security; it dominates setUp time when UserFactory creates
+    # many users per test run.
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 LOGIN_URL = reverse_lazy('accounts-login')
 LOGIN_REDIRECT_URL = LOGIN_URL
