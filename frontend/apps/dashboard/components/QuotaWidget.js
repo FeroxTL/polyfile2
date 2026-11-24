@@ -233,7 +233,7 @@ export const QuotaIndicator = {
   view() {
     if (Quota.data === null) {
       // Placeholder keeps the bar layout stable while the first load lands.
-      return m("button.btn.btn-sm.btn-outline-secondary.me-2[type=button][disabled]", {
+      return m("button.btn.btn-outline-secondary.me-2[type=button][disabled]", {
         "aria-label": "Quota loading",
       }, m("span.fa.fa-database[aria-hidden=true]"));
     }
@@ -244,10 +244,13 @@ export const QuotaIndicator = {
 
     const primary = primaryLimit(Quota.data.limits);
     if (primary === null) {
-      return m("button.btn.btn-sm.btn-outline-secondary.me-2[type=button]", {
+      return m("button.btn.btn-outline-secondary.me-2[type=button]", {
         "aria-label": "No limits. Show quota details",
         onclick: () => showModal(QuotaModal),
-      }, [m("span.fa.fa-database[aria-hidden=true]"), m("span.ms-1", "∞")]);
+      }, [
+        m("span.fa.fa-database[aria-hidden=true]"),
+        m("span.d-none.d-sm-inline.ms-1", "∞"),
+      ]);
     }
 
     const percent = Number(primary.percent) || 0;
@@ -262,7 +265,7 @@ export const QuotaIndicator = {
     }
 
     return m(
-      `button.btn.btn-sm.me-2.${buttonClass}[type=button]`,
+      `button.btn.me-2.${buttonClass}[type=button]`,
       {
         "aria-label": `${primary.label}: ${formatPercent(primary.percent)} used. Show quota details`,
         onclick: () => showModal(QuotaModal),
@@ -270,7 +273,8 @@ export const QuotaIndicator = {
       [
         m("span.fa.fa-database[aria-hidden=true]"),
         // Rounded percentage keeps the chip narrow; aria-label stays precise.
-        m("span.ms-1", `${Math.round(percent)}%`),
+        // Hidden on xs to keep the mobile top-bar compact.
+        m("span.d-none.d-sm-inline.ms-1", `${Math.round(percent)}%`),
         overLimit && m("span.fa.fa-exclamation-triangle.ms-1[aria-hidden=true]"),
       ],
     );

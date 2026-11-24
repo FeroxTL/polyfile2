@@ -20,38 +20,45 @@ export const DashboardMobileNavBarView = {
       m("nav.navbar bg-light d-md-none", [
         m("a.navbar-brand[href=#]", "Polyfile"),
         m(".d-flex.align-items-center.ms-auto", [
-          m(QuotaIndicator),
-          m("button.btn.btn-outline-primary.me-2[type=button][aria-label=Uploads]", {
-            onclick: () => showModal(UploadMonitorModal),
-          }, [
-            m("span.fa.fa-upload[aria-hidden=true]"),
-            UploadManager.activeCount > 0
-              && m("span.badge.text-bg-primary.ms-1", UploadManager.activeCount),
+          m(".btn-group.me-2[role=group][aria-label=File actions]", [
+            m("label.btn.btn-outline-primary[aria-label=Upload files]", [
+              m("span.fa.fa-upload[aria-hidden=true]"),
+              m("span.d-none.d-sm-inline.ms-1", "Upload"),
+              m("input.visually-hidden", {
+                type: "file",
+                multiple: true,
+                onchange: uploadFile,
+              }),
+            ]),
+            m("button.btn.btn-outline-primary[type=button][aria-label=Upload queue]", {
+              onclick: () => showModal(UploadMonitorModal),
+            }, [
+              m("span.fa.fa-list[aria-hidden=true]"),
+              UploadManager.activeCount > 0
+                && m("span.badge.text-bg-primary.ms-1", UploadManager.activeCount),
+            ]),
           ]),
+          m("button.btn.btn-outline-secondary.me-2[type=button][aria-label=Create folder]", {
+            onclick: () => showModal(CreateDirectoryModal),
+          }, [
+            m("span.fa.fa-folder-plus[aria-hidden=true]"),
+            m("span.d-none.d-sm-inline.ms-1", "Create"),
+          ]),
+          m(QuotaIndicator),
           m("button[type=button][aria-label=Toggle navigation].navbar-toggler", {
             onclick: () => { state.collapsed = !state.collapsed },
           }, m("span.navbar-toggler-icon")),
         ]),
         m(Collapse, { collapsed: state.collapsed, class: "navbar-collapse" },
-          m("div.mb-2", [
-            m("label.btn.btn-primary.w-100.mb-2", [
-              m("span", "Upload"),
-              m("input.visually-hidden.w-100", {
-                type: "file",
-                multiple: true,
-                onchange: uploadFile,
-              })
-            ]),
-            m("button.btn.btn-outline-secondary.w-100.mb-2", {
-              onclick: () => showModal(CreateDirectoryModal),
-            }, "Create"),
-          ]),
           m("ul.navbar-nav me-auto mb-2 mb-lg-0", [
             (attrs.items || []).map((item) => (
               m("li.nav-item", { key: item.id }, m(NavLink, {
                 class: attrs.activeId === item.id ? "active" : "",
                 href: item.url,
-              }, item.name))
+              }, [
+                item.icon && m("i.fa", { class: `${item.icon} me-2` }),
+                m("span", item.name),
+              ]))
             ))
           ])
         )
