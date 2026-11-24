@@ -142,7 +142,17 @@ export const QuotaModal = {
           m(Modal.modalHeader, { title: "Storage quota", ...vnode.attrs }),
           m(".modal-body", renderModalBody(Quota.data)),
           m(".modal-footer.justify-content-between", [
-            m(`a.small[href=${TRASH_URL}]`, "Free up space"),
+            m(".d-flex.gap-2.align-items-center", [
+              m("button.btn.btn-outline-secondary.btn-sm", {
+                type: "button",
+                disabled: Quota.loading,
+                onclick: () => Quota.refresh(),
+              }, [
+                Quota.loading && m("span.spinner-border.spinner-border-sm.me-1[aria-hidden=true]"),
+                "Refresh",
+              ]),
+              m(`a.small[href=${TRASH_URL}]`, "Free up space"),
+            ]),
             Quota.loading && m(".small.text-secondary", "Refreshing…"),
           ]),
         ]),

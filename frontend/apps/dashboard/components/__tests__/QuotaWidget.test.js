@@ -252,4 +252,45 @@ describe("QuotaModal", () => {
 
     expect(element.textContent).toContain("Loading quota");
   });
+
+  it("renders a refresh button in the footer", () => {
+    Quota.data = PAYLOAD;
+    const element = render(QuotaModal, { modalId: ["modal"], modalShow: true });
+    Quota.loading = false;
+    m.render(element, m(QuotaModal, { modalId: ["modal"], modalShow: true }));
+
+    const buttons = Array.from(element.querySelectorAll("button"));
+    const refreshButton = buttons.find((button) => button.textContent.includes("Refresh"));
+
+    expect(refreshButton).not.toBeUndefined();
+    expect(refreshButton.disabled).toBe(false);
+  });
+
+  it("disables the refresh button while loading", () => {
+    Quota.data = PAYLOAD;
+    const element = render(QuotaModal, { modalId: ["modal"], modalShow: true });
+    Quota.loading = true;
+    m.render(element, m(QuotaModal, { modalId: ["modal"], modalShow: true }));
+
+    const buttons = Array.from(element.querySelectorAll("button"));
+    const refreshButton = buttons.find((button) => button.textContent.includes("Refresh"));
+
+    expect(refreshButton.disabled).toBe(true);
+  });
+
+  it("refreshes the quota when the refresh button is clicked", () => {
+    Quota.data = PAYLOAD;
+    const refresh = vi.spyOn(Quota, "refresh").mockResolvedValue(PAYLOAD);
+
+    const element = render(QuotaModal, { modalId: ["modal"], modalShow: true });
+    Quota.loading = false;
+    m.render(element, m(QuotaModal, { modalId: ["modal"], modalShow: true }));
+
+    const buttons = Array.from(element.querySelectorAll("button"));
+    const refreshButton = buttons.find((button) => button.textContent.includes("Refresh"));
+
+    refreshButton.click();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });

@@ -3,6 +3,7 @@ import m from "mithril";
 
 import { API_V1_FSNODE_TOUCH } from "../../constants/endpoints";
 import { DashboardFsNodeList } from "../DashboardFsNodeList";
+import { Quota } from "../Quota";
 import { UploadManager, handleBeforeUnload } from "../UploadManager";
 
 const PARENT_ID = "11111111-1111-1111-1111-111111111111";
@@ -39,6 +40,7 @@ const waitForStatus = (job, status) => vi.waitFor(() => {
 describe("UploadManager", () => {
   beforeEach(() => {
     UploadManager.reset();
+    Quota.reset();
     DashboardFsNodeList.current = { id: PARENT_ID, sorting: "default" };
     DashboardFsNodeList.ancestors = [];
     DashboardFsNodeList.elements = [];
@@ -47,6 +49,7 @@ describe("UploadManager", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     UploadManager.reset();
+    Quota.reset();
   });
 
   it("uploads files sequentially with touch followed by content", async () => {
@@ -372,5 +375,40 @@ describe("UploadManager", () => {
     handleBeforeUnload(event);
 
     expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the quota after a successful upload", async () => {
+    Quota.data = { enabled: true, limits: [] };
+    Quota.loadedAt = Date.now();
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue(Quota.data);
+    vi.spyOn(m, "request").mockImplementation((url, options) => {
+      if (url === API_V1_FSNODE_TOUCH) {
+        return Promise.resolve(touchResponse(options.body.name));
+      }
+      return Promise.resolve({ id: NODE_ID, name: "a.txt", type: "file" });
+    });
+
+    UploadManager.enqueueFiles([createFile("a.txt", 100)], PARENT_ID);
+    const [job] = UploadManager.jobs;
+    await waitForStatus(job, "done");
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes the quota on a quota rejection", async () => {
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue({ enabled: true, limits: [] });
+    vi.spyOn(m, "request").mockImplementation((url) => {
+      if (url === API_V1_FSNODE_TOUCH) {
+        return Promise.reject(requestError(507, { detail: "Insufficient storage" }));
+      }
+      return Promise.resolve({});
+    });
+
+    UploadManager.enqueueFiles([createFile("a.txt", 100)], PARENT_ID);
+    const [job] = UploadManager.jobs;
+    await waitForStatus(job, "error");
+
+    expect(job.error.code).toBe(507);
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
   });
 });

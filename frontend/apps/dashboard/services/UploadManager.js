@@ -4,7 +4,7 @@ import { API_V1_FSNODE_BY_ID, API_V1_FSNODE_TOUCH } from "../constants/endpoints
 import { DashboardFsNode } from "../models/DashboardFsNode";
 import { formatBytes } from "@polyfile/core/utils/format";
 import { DashboardFsNodeList } from "./DashboardFsNodeList";
-import { Quota, refreshQuotaIfLoaded } from "./Quota";
+import { Quota, isQuotaError, refreshQuotaIfLoaded } from "./Quota";
 
 const TERMINAL_STATUSES = new Set(["done", "canceled"]);
 const ACTIVE_UPLOAD_STATUSES = new Set(["queued", "creating", "uploading"]);
@@ -13,17 +13,8 @@ const STATUS_ERROR = "error";
 const REDRAW_FALLBACK_MS = 16;
 const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
-const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_SERVER_ERROR = 500;
-const HTTP_INSUFFICIENT_STORAGE = 507;
 const PERCENT_MAX = 100;
-
-/** HTTP codes that reflect the current quota counters and deserve a refresh. */
-const QUOTA_REFRESH_CODES = new Set([
-  HTTP_PAYLOAD_TOO_LARGE,
-  HTTP_TOO_MANY_REQUESTS,
-  HTTP_INSUFFICIENT_STORAGE,
-]);
 
 let jobSequence = 0;
 let redrawScheduled = false;
@@ -504,9 +495,10 @@ export class UploadManagerService {
       job.node.upload_status = "error";
     }
     // 413/429/507 reflect the current quota counters; reload the payload so
-    // the widget shows up-to-date numbers.
-    if (QUOTA_REFRESH_CODES.has(job.error.code)) {
-      refreshQuotaIfLoaded();
+    // the widget shows up-to-date numbers. Force a fetch even if the user has
+    // never opened the quota UI, because the error itself makes the data relevant.
+    if (isQuotaError(job.error)) {
+      Quota.refresh();
     }
     this.active = null;
     scheduleRedraw();

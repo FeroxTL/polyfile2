@@ -11,6 +11,7 @@ vi.mock("../../bootstrap/modal", () => ({
 import { closeModal } from "../../bootstrap/modal";
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
+import { Quota } from "../../services/Quota";
 import {
   RenameFsNodeModal,
   sendRenameFsNodeRequest,
@@ -37,11 +38,13 @@ describe("RenameFsNodeModal", () => {
   beforeEach(() => {
     DashboardFsNodeList.current = { id: "22222222-2222-2222-2222-222222222222" };
     DashboardFsNodeList.elements = [];
+    Quota.reset();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     vi.mocked(closeModal).mockClear();
+    Quota.reset();
   });
 
   it("prefills the current node name", () => {
@@ -59,11 +62,13 @@ describe("sendRenameFsNodeRequest()", () => {
   beforeEach(() => {
     DashboardFsNodeList.current = { id: "22222222-2222-2222-2222-222222222222" };
     DashboardFsNodeList.elements = [];
+    Quota.reset();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     vi.mocked(closeModal).mockClear();
+    Quota.reset();
   });
 
   it("renames the node by UUID and closes the modal", async () => {
@@ -143,6 +148,21 @@ describe("sendRenameFsNodeRequest()", () => {
 
     expect(request).not.toHaveBeenCalled();
     expect(vnode.state.fieldErrors.length).toBe(1);
+    expect(closeModal).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the quota on a quota rejection", async () => {
+    const fsNode = makeNode();
+    vi.spyOn(m, "request").mockRejectedValue({
+      code: 507,
+      response: { detail: "Insufficient storage" },
+    });
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue({ enabled: true, limits: [] });
+    const vnode = createVnode(fsNode, "new.txt");
+
+    await sendRenameFsNodeRequest(vnode);
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
     expect(closeModal).not.toHaveBeenCalled();
   });
 });

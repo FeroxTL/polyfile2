@@ -1,7 +1,9 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
 import {
+  CACHE_TTL_MS,
   Quota,
   QuotaService,
   formatPercent,
@@ -201,4 +203,153 @@ describe("refreshQuotaIfLoaded()", () => {
     await promise;
     expect(request).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("QuotaService auto-refresh", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sets up an interval and a visibility listener", () => {
+    const service = new QuotaService();
+    const setIntervalSpy = vi.spyOn(global, "setInterval").mockReturnValue(123);
+    const addEventListenerSpy = vi.spyOn(document, "addEventListener");
+
+    service.startAutoRefresh();
+
+    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 60000);
+    expect(addEventListenerSpy).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    service.stopAutoRefresh();
+  });
+
+  it("does not set up a second interval", () => {
+    const service = new QuotaService();
+    const setIntervalSpy = vi.spyOn(global, "setInterval").mockReturnValue(123);
+    service.startAutoRefresh();
+    service.startAutoRefresh();
+    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    service.stopAutoRefresh();
+  });
+
+  it("refreshes on interval only when the cache is stale", async () => {
+    const service = new QuotaService();
+    const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
+    await service.load();
+
+    let intervalCallback;
+    vi.spyOn(global, "setInterval").mockImplementation((fn) => {
+      intervalCallback = fn;
+      return 123;
+    });
+    service.startAutoRefresh();
+
+    // Cache is still fresh.
+    intervalCallback();
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // Age the cache past the TTL.
+    service.loadedAt -= CACHE_TTL_MS + 1;
+    intervalCallback();
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    service.stopAutoRefresh();
+  });
+
+  it("does not refresh on interval while the tab is hidden", async () => {
+    const service = new QuotaService();
+    const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
+    await service.load();
+
+    let intervalCallback;
+    vi.spyOn(global, "setInterval").mockImplementation((fn) => {
+      intervalCallback = fn;
+      return 123;
+    });
+    service.startAutoRefresh();
+    service.loadedAt -= CACHE_TTL_MS + 1;
+
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    intervalCallback();
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    service.stopAutoRefresh();
+  });
+
+  it("refreshes when the tab becomes visible with a stale cache", async () => {
+    const service = new QuotaService();
+    const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
+    await service.load();
+
+    service.startAutoRefresh();
+    service.loadedAt -= CACHE_TTL_MS + 1;
+
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    service.stopAutoRefresh();
+  });
+
+  it("does not refresh on visibility change when the cache is fresh", async () => {
+    const service = new QuotaService();
+    const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
+    await service.load();
+
+    service.startAutoRefresh();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    service.stopAutoRefresh();
+  });
+
+  it("does not refresh automatically when quota was never loaded", async () => {
+    const service = new QuotaService();
+    const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
+
+    let intervalCallback;
+    vi.spyOn(global, "setInterval").mockImplementation((fn) => {
+      intervalCallback = fn;
+      return 123;
+    });
+    service.startAutoRefresh();
+    service.loadedAt -= CACHE_TTL_MS + 1;
+
+    intervalCallback();
+    await Promise.resolve();
+    expect(request).not.toHaveBeenCalled();
+
+    service.stopAutoRefresh();
+  });
+
+  it("cleans up the interval and listener on stop", () => {
+    const service = new QuotaService();
+    vi.spyOn(global, "setInterval").mockReturnValue(123);
+    const clearIntervalSpy = vi.spyOn(global, "clearInterval");
+    const removeEventListenerSpy = vi.spyOn(document, "removeEventListener");
+
+    service.startAutoRefresh();
+    service.stopAutoRefresh();
+
+    expect(clearIntervalSpy).toHaveBeenCalledWith(123);
+    expect(removeEventListenerSpy).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+  });
+
+  it("stops auto-refresh on reset", () => {
+    const service = new QuotaService();
+    vi.spyOn(global, "setInterval").mockReturnValue(123);
+    const clearIntervalSpy = vi.spyOn(global, "clearInterval");
+
+    service.startAutoRefresh();
+    service.reset();
+
+    expect(clearIntervalSpy).toHaveBeenCalledWith(123);
+  });
+
 });

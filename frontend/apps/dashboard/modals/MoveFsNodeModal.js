@@ -7,6 +7,7 @@ import { API_V1_FSNODE, API_V1_FSNODE_BY_ID } from "../constants/endpoints";
 import { DashboardFsNode } from "../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { getApiErrorDetail } from "./Errors";
+import { Quota, isQuotaError } from "../services/Quota";
 
 /**
  * Directory rows shown by the move picker.
@@ -125,6 +126,9 @@ const sendMoveFsNodeRequest = (vnode) => {
       closeModal(vnode.attrs.modalId);
     },
     (error) => {
+      if (isQuotaError(error)) {
+        Quota.refresh();
+      }
       vnode.state.error = error;
     },
   );

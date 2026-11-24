@@ -11,6 +11,7 @@ import { FsNodeList } from "@polyfile/core/services/FsNodeList";
 import { closeModal } from "../../bootstrap/modal";
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
+import { Quota } from "../../services/Quota";
 import {
   MoveFsNodeModal,
   canAutoLoadDirectories,
@@ -55,6 +56,7 @@ const createVnode = (fsNode = makeNode(), fsNodeList = makeList({
 beforeEach(() => {
   DashboardFsNodeList.current = { id: CURRENT_ID };
   DashboardFsNodeList.elements = [];
+  Quota.reset();
   // Redraw scheduling is only meaningful for a mounted Mithril app.
   vi.spyOn(m, "redraw").mockImplementation(() => null);
 });
@@ -62,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(closeModal).mockClear();
+  Quota.reset();
 });
 
 describe("MoveFsNodeModal.oninit()", () => {
@@ -322,6 +325,21 @@ describe("sendMoveFsNodeRequest()", () => {
     await sendMoveFsNodeRequest(vnode);
 
     expect(move).not.toHaveBeenCalled();
+    expect(closeModal).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the quota on a quota rejection", async () => {
+    const fsNode = makeNode();
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue({ enabled: true, limits: [] });
+    vi.spyOn(DashboardFsNodeList, "moveFsNode").mockRejectedValue({
+      code: 507,
+      response: { detail: "Insufficient storage" },
+    });
+    const vnode = createVnode(fsNode);
+
+    await sendMoveFsNodeRequest(vnode);
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
     expect(closeModal).not.toHaveBeenCalled();
   });
 });

@@ -81,8 +81,9 @@ export class TrashListService {
     }).then((data) => {
       this.entries = this.entries.filter((entry) => entry.id !== entryId);
       this.selected.delete(entryId);
-      // Purging frees quota once the deletion worker removes the rows.
-      refreshQuotaIfLoaded();
+      // Purging frees quota only after the deletion worker removes the rows,
+      // so an immediate refresh would show stale numbers. Rely on the periodic
+      // auto-refresh or the next user interaction instead.
       return data;
     });
   }
@@ -92,7 +93,7 @@ export class TrashListService {
     return request(API_V1_TRASH_EMPTY, { method: "POST" }).then((data) => {
       this.entries = [];
       this.selected.clear();
-      refreshQuotaIfLoaded();
+      // Quota counters update asynchronously; see deletePermanent above.
       return data;
     });
   }

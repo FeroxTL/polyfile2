@@ -10,6 +10,7 @@ vi.mock("../../bootstrap/modal", () => ({
 
 import { closeModal } from "../../bootstrap/modal";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
+import { Quota } from "../../services/Quota";
 import { sendCreateDirectoryRequest } from "../CreateDirectoryModal";
 
 const PARENT_ID = "11111111-1111-1111-1111-111111111111";
@@ -23,11 +24,13 @@ describe("sendCreateDirectoryRequest()", () => {
   beforeEach(() => {
     DashboardFsNodeList.current = null;
     DashboardFsNodeList.elements = [];
+    Quota.reset();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     vi.mocked(closeModal).mockClear();
+    Quota.reset();
   });
 
   it("creates a directory by parent id and name", async () => {
@@ -80,5 +83,19 @@ describe("sendCreateDirectoryRequest()", () => {
 
     expect(closeModal).not.toHaveBeenCalled();
     expect(vnode.state.fieldErrors.length).toBeGreaterThan(0);
+  });
+
+  it("refreshes the quota on a quota rejection", async () => {
+    vi.spyOn(m, "request").mockRejectedValue({
+      code: 507,
+      response: { detail: "Insufficient storage" },
+    });
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue({ enabled: true, limits: [] });
+
+    const vnode = createVnode();
+    await sendCreateDirectoryRequest(vnode);
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(closeModal).not.toHaveBeenCalled();
   });
 });

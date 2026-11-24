@@ -3,6 +3,7 @@ import { DashboardSideBar } from "../sidebar";
 import { ModalsAndBackdrop } from "../bootstrap/modal";
 import { UploadMonitorDocked } from "../modals/UploadMonitor";
 import { DashboardMobileNavBarView } from "./DashboardMobileNavBarView";
+import { Quota } from "../services/Quota";
 
 const getActiveId = () => {
   const { pathname } = window.location;
@@ -16,6 +17,14 @@ const getActiveId = () => {
  * Shared dashboard layout: sidebar, mobile navigation and modal host.
  */
 export const DashboardShell = {
+  oninit() {
+    Quota.startAutoRefresh();
+  },
+
+  onremove() {
+    Quota.stopAutoRefresh();
+  },
+
   view(vnode) {
     const sidebarUrls = JSON.parse(document.getElementById("dashboard-urls").textContent);
     const activeId = vnode.attrs.activeId || getActiveId();

@@ -3,9 +3,30 @@ import m from "mithril";
 import { API_V1_QUOTA } from "../constants/endpoints";
 
 /** Short client-side cache TTL, so opening the modal does not refetch. */
-const CACHE_TTL_MS = 30000;
+export const CACHE_TTL_MS = 30000;
 
-/** Percent thresholds for the Bootstrap progress-bar colour. */
+/** How often the dashboard polls for a fresher quota payload. */
+const AUTO_REFRESH_INTERVAL_MS = 60000;
+
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_INSUFFICIENT_STORAGE = 507;
+
+/** HTTP codes that reflect the current quota counters and deserve a refresh. */
+export const QUOTA_REFRESH_CODES = new Set([
+  HTTP_PAYLOAD_TOO_LARGE,
+  HTTP_TOO_MANY_REQUESTS,
+  HTTP_INSUFFICIENT_STORAGE,
+]);
+
+/**
+ * Whether an API rejection is quota-related and should refresh the widget.
+ *
+ * @param {Object} error - Rejection value from m.request.
+ * @returns {boolean} True when the error code demands an up-to-date payload.
+ */
+export const isQuotaError = (error) => QUOTA_REFRESH_CODES.has(error?.code);
+
 export const DANGER_PERCENT = 90;
 export const WARNING_PERCENT = 70;
 
@@ -91,6 +112,8 @@ export class QuotaService {
     this.error = null;
     this.loading = false;
     this.loadedAt = 0;
+    this._autoRefreshInterval = null;
+    this._visibilityHandler = null;
   }
 
   /**
@@ -103,6 +126,69 @@ export class QuotaService {
     this.error = null;
     this.loading = false;
     this.loadedAt = 0;
+    this.stopAutoRefresh();
+  }
+
+  /**
+   * Start a background refresh timer that honours tab visibility.
+   *
+   * The timer only fires when the document is visible. When the user returns
+   * to a tab that was hidden long enough for the cache to stale, a refresh is
+   * triggered immediately.
+   *
+   * @returns {void}
+   */
+  startAutoRefresh() {
+    if (typeof document === "undefined" || this._autoRefreshInterval) {
+      return;
+    }
+
+    this._autoRefreshInterval = setInterval(() => {
+      if (!document.hidden) {
+        this._refreshIfStale();
+      }
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    this._visibilityHandler = () => {
+      if (!document.hidden) {
+        this._refreshIfStale();
+      }
+    };
+    document.addEventListener("visibilitychange", this._visibilityHandler);
+  }
+
+  /**
+   * Tear down the background refresh timer and visibility listener.
+   *
+   * @returns {void}
+   */
+  stopAutoRefresh() {
+    if (this._autoRefreshInterval) {
+      clearInterval(this._autoRefreshInterval);
+      this._autoRefreshInterval = null;
+    }
+    if (this._visibilityHandler) {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", this._visibilityHandler);
+      }
+      this._visibilityHandler = null;
+    }
+  }
+
+  /**
+   * Refresh the cached payload only when it is stale.
+   *
+   * @returns {Promise<Object|null>|null} Refresh promise, or null when skipped.
+   * @private
+   */
+  _refreshIfStale() {
+    if (this.data === null) {
+      return null;
+    }
+    if (Date.now() - this.loadedAt < CACHE_TTL_MS) {
+      return null;
+    }
+    return this.refresh();
   }
 
   /** @returns {boolean} Whether the last fetch returned a usable payload. */

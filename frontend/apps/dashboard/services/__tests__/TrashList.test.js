@@ -1,12 +1,22 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
+import { Quota } from "../Quota";
 import { TrashListService } from "../TrashList";
 
 const ENTRY_A = "11111111-1111-1111-1111-111111111111";
 const ENTRY_B = "22222222-2222-2222-2222-222222222222";
 
 const createService = () => new TrashListService();
+
+beforeEach(() => {
+  Quota.reset();
+});
+
+afterEach(() => {
+  Quota.reset();
+  vi.restoreAllMocks();
+});
 
 describe("TrashListService.load()", () => {
   afterEach(() => {
@@ -129,5 +139,55 @@ describe("TrashListService.deletePermanent() and empty()", () => {
     expect(request).toHaveBeenCalledWith("/api/v1/trash/empty", { method: "POST" });
     expect(service.entries).toEqual([]);
     expect(service.selected.size).toBe(0);
+  });
+});
+
+describe("TrashListService quota refresh", () => {
+  const seedQuota = () => {
+    Quota.data = { enabled: true, limits: [] };
+    Quota.loadedAt = Date.now();
+  };
+
+  it("refreshes the quota after restore", async () => {
+    vi.spyOn(m, "request").mockResolvedValue({
+      node: { id: ENTRY_A },
+      restored_entries: [],
+      notices: [],
+    });
+    seedQuota();
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue(Quota.data);
+    const service = createService();
+    service.entries = [{ id: ENTRY_A, name: "a.txt", type: "file" }];
+
+    await service.restore(ENTRY_A);
+    await Promise.resolve();
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refresh the quota after permanent delete", async () => {
+    vi.spyOn(m, "request").mockResolvedValue({ job_id: "job" });
+    seedQuota();
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue(Quota.data);
+    const service = createService();
+    service.entries = [{ id: ENTRY_A, name: "a.txt", type: "file" }];
+
+    await service.deletePermanent(ENTRY_A);
+    await Promise.resolve();
+
+    expect(refreshSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not refresh the quota after emptying the trash", async () => {
+    vi.spyOn(m, "request").mockResolvedValue({ job_ids: ["job"] });
+    seedQuota();
+    const refreshSpy = vi.spyOn(Quota, "refresh").mockResolvedValue(Quota.data);
+    const service = createService();
+    service.entries = [{ id: ENTRY_A, name: "a.txt", type: "file" }];
+
+    await service.empty();
+    await Promise.resolve();
+
+    expect(refreshSpy).not.toHaveBeenCalled();
   });
 });

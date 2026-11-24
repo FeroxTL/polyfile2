@@ -9,6 +9,7 @@ import Button from "@polyfile/core/ui-kit/button";
 import {Input} from "@polyfile/core/ui-kit/input";
 import { getFsNodeNameErrors } from "@polyfile/core/utils/validation";
 import { getApiErrorDetail } from "./Errors";
+import { Quota, isQuotaError } from "../services/Quota";
 import m from "mithril";
 import stream from "mithril/stream";
 
@@ -32,6 +33,9 @@ const sendRequest = (vnode) => {
     DashboardFsNodeList.addFsNode(fsNode);
     DashboardFsNodeList.selectFsNode(fsNode);
   }, (error) => {
+    if (isQuotaError(error)) {
+      Quota.refresh();
+    }
     if (error.code >= RESPONSE_BAD_REQUEST && error.code < RESPONSE_SERVER_ERROR) {
       vnode.state.fieldErrors.push(getApiErrorDetail(error));
     } else {
