@@ -73,7 +73,7 @@ class BaseApiView(LoginRequiredMixin, AnonymousApiView):
         """Build a JSON response with an explicit Content-Type."""
         return http.JsonResponse(data, status=status)
 
-    def handle_no_permission(self) -> http.HttpResponseRedirect | http.JsonResponse:
+    def handle_no_permission(self) -> http.HttpResponse:
         if wants_html(self.request):
             return http.HttpResponseRedirect(settings.LOGIN_URL)
 

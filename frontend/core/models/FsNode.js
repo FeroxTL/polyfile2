@@ -5,6 +5,7 @@ export default class FsNode {
   constructor(data) {
     this.id = data.id || null;
     this.parent_id = data.parent_id || null;
+    this.parent = data.parent || null;
     this.name = data.name || "";
     this.type = data.type || "";
     this.created_at = data.created_at || null;

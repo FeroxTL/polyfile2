@@ -4,7 +4,7 @@ import { NavLink } from "./bootstrap/navlink";
 import Collapse from "./bootstrap/collapse";
 import {showModal} from "./bootstrap/modal";
 import { uploadFile } from "./modals/Uploader";
-import { API_V1_LOGOUT } from "./constants/endpoints";
+import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL } from "./constants/endpoints";
 import { QuotaWidget } from "./components/QuotaWidget";
 import Button from "@polyfile/core/ui-kit/button";
 
@@ -59,9 +59,17 @@ export const DashboardSideBar = {
     return (
       m(".app-sidebar vh-100 overflow-y-auto p-3 d-md-flex d-none flex-column border-end bg-light", [
         // Title
-        m("a[href=/].d-flex align-items-center mb-3 mb-md-0 text-dark me-md-auto text-decoration-none",
-          m("span.fs-4", "Polyfile"),
-        ),
+        m(".d-flex align-items-center justify-content-between mb-3 mb-md-0", [
+          m("a[href=/].text-dark text-decoration-none",
+            m("span.fs-4", "Polyfile"),
+          ),
+          m("button.btn btn-outline-secondary p-1", {
+            type: "button",
+            "aria-label": "Search",
+            title: "Search",
+            onclick: () => m.route.set(SEARCH_DASHBOARD_URL),
+          }, m("i.fa fa-search")),
+        ]),
 
         // Upload and Create Buttons
         m(".pt-3 border-top", [

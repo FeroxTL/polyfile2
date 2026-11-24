@@ -22,4 +22,25 @@ describe("FsNode model", () => {
     expect(node.id).toBeNull();
     expect(node.parent_id).toBeNull();
   });
+
+  it("stores the parent directory object", () => {
+    const node = new FsNode({
+      id: "11111111-1111-1111-1111-111111111111",
+      parent_id: "22222222-2222-2222-2222-222222222222",
+      parent: { id: "22222222-2222-2222-2222-222222222222", name: "Documents" },
+      name: "report.pdf",
+      type: "file",
+    });
+
+    expect(node.parent).toEqual({
+      id: "22222222-2222-2222-2222-222222222222",
+      name: "Documents",
+    });
+  });
+
+  it("defaults parent to null when not provided", () => {
+    const node = new FsNode({ name: "report.pdf", type: "file" });
+
+    expect(node.parent).toBeNull();
+  });
 });

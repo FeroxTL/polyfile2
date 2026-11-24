@@ -13,7 +13,7 @@ from polyfile.apps.storage.views import (
     upload_file_view,
 )
 from polyfile.core import api
-from polyfile.core.views import fs_node_browse_view, serve_docs
+from polyfile.core.views import dashboard_view, fs_node_browse_view, serve_docs
 
 # APIs
 api_patterns = [
@@ -38,8 +38,9 @@ public_page_patterns = [
         name="index",
     ),
     path("files<path:path>", fs_node_browse_view, name="fs_node_browse"),
-    path("shares", fs_node_browse_view, name="shares_dashboard"),
-    path("trash", fs_node_browse_view, name="trash_dashboard"),
+    path("shares", dashboard_view, name="shares_dashboard"),
+    path("trash", dashboard_view, name="trash_dashboard"),
+    path("search", dashboard_view, name="search_dashboard"),
 ]
 
 urlpatterns: list[URLPattern | URLResolver] = [

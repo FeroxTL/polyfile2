@@ -1,4 +1,5 @@
-import m from "mithril";import { NavLink } from "../bootstrap/navlink";
+import m from "mithril";
+import { NavLink } from "../bootstrap/navlink";
 import Collapse from "../bootstrap/collapse";
 import { uploadFile } from "../modals/Uploader";
 import { showModal } from "../bootstrap/modal";
@@ -6,6 +7,7 @@ import { CreateDirectoryModal } from "../modals/CreateDirectoryModal";
 import { UploadMonitorModal } from "../modals/UploadMonitor";
 import { UploadManager } from "../services/UploadManager";
 import { QuotaIndicator } from "./QuotaWidget";
+import { SEARCH_DASHBOARD_URL } from "../constants/endpoints";
 
 // Navbar on the top - only for mobile (xs) devices
 export const DashboardMobileNavBarView = {
@@ -44,6 +46,13 @@ export const DashboardMobileNavBarView = {
             m("span.fa.fa-folder-plus[aria-hidden=true]"),
             m("span.d-none.d-sm-inline.ms-1", "Create"),
           ]),
+          m("a.btn.btn-outline-secondary.me-2[aria-label=Search]", {
+            href: SEARCH_DASHBOARD_URL,
+            onclick: (event) => {
+              event.preventDefault();
+              m.route.set(SEARCH_DASHBOARD_URL);
+            },
+          }, m("span.fa.fa-search[aria-hidden=true]")),
           m(QuotaIndicator),
           m("button[type=button][aria-label=Toggle navigation].navbar-toggler", {
             onclick: () => { state.collapsed = !state.collapsed },

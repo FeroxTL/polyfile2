@@ -10,7 +10,7 @@ from marshmallow.experimental.context import Context
 
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.utils import get_public_share_url
-from polyfile.apps.storage import pagination, preview_service
+from polyfile.apps.storage import constants, pagination, preview_service, search_service
 from polyfile.apps.storage.models import FsNode
 
 # Request is required to build absolute public share URLs.
@@ -253,6 +253,94 @@ class FsNodeUpdateRequestSchema(Schema):
             raise marshmallow.ValidationError(
                 "Provide either 'name' (rename) or 'parent_id' (move), not both.",
             )
+
+
+# == Search ==
+
+
+class FsNodeSearchParentSchema(Schema):
+    """Minimal parent info for search results."""
+    id = fields.UUID(dump_only=True)
+    name = fields.Str(dump_only=True)
+
+
+class FsNodeSearchItemSchema(FsNodeItemSchema):
+    """FsNode search result item with parent directory name."""
+    parent = fields.Method("get_parent", dump_only=True)
+
+    @staticmethod
+    def get_parent(obj: FsNode) -> dict[str, typing.Any] | None:
+        if obj.parent_id is None:
+            return None
+        return FsNodeSearchParentSchema().dump(obj.parent)
+
+
+class FsNodeSearchRequestSchema(Schema):
+    """FsNode search query params."""
+    q = fields.Str(
+        required=True,
+        validate=validate.Length(min=1, max=255, error="Query must be 1-255 characters."),
+    )
+    type = fields.Str(
+        required=False,
+        validate=validate.OneOf([FsNode.TypeChoices.DIRECTORY, FsNode.TypeChoices.FILE]),
+        load_default=None,
+    )
+    mime_group = fields.Str(
+        required=False,
+        validate=validate.OneOf([choice[0] for choice in constants.MIME_GROUP_CHOICES]),
+        load_default=None,
+    )
+    modified = fields.Str(
+        required=False,
+        validate=validate.OneOf([choice[0] for choice in constants.MODIFIED_PRESET_CHOICES]),
+        load_default=None,
+    )
+    modified_after = fields.DateTime(
+        required=False,
+        load_default=None,
+    )
+    modified_before = fields.DateTime(
+        required=False,
+        load_default=None,
+    )
+    sort = fields.Str(
+        required=False,
+        load_default=search_service.DEFAULT_SORT,
+        validate=validate.OneOf(search_service.SORT_CHOICES),
+    )
+    order = fields.Str(
+        required=False,
+        load_default=search_service.DEFAULT_ORDER,
+        validate=validate.OneOf(search_service.ORDER_CHOICES),
+    )
+    limit = fields.Int(
+        required=False,
+        load_default=search_service.DEFAULT_SEARCH_LIMIT,
+        validate=validate.Range(min=1, max=search_service.MAX_SEARCH_LIMIT),
+    )
+    cursor = fields.Str(
+        required=False,
+        load_default=None,
+        allow_none=True,
+        validate=validate.Length(max=search_service._SEARCH_CURSOR_MAX_LENGTH),
+    )
+
+    @validates_schema
+    def validate_modified(self, data: dict, **kwargs) -> None:
+        """Custom range requires at least one bound."""
+        if (data.get("modified") == constants.ModifiedPreset.CUSTOM
+                and data.get("modified_after") is None and data.get("modified_before") is None):
+            raise marshmallow.ValidationError(
+                "Provide modified_after or modified_before for a custom range.",
+                field_name="modified",
+            )
+
+
+class FsNodeSearchResponseSchema(Schema):
+    """FsNode search response."""
+    results = fields.Nested(FsNodeSearchItemSchema(), many=True, dump_only=True)
+    next_cursor = fields.Str(dump_only=True, allow_none=True)
 
 
 # == Trash ==

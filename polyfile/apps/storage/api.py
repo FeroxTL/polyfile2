@@ -8,7 +8,12 @@ from django_hint import RequestType
 
 from polyfile.apps.accounts.models import User
 from polyfile.apps.quota import services as quota_services
-from polyfile.apps.storage import preview_service, schemas, trash_service
+from polyfile.apps.storage import (
+    preview_service,
+    schemas,
+    search_service,
+    trash_service,
+)
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
 from polyfile.apps.storage.trash_service import (
     empty_trash,
@@ -115,6 +120,43 @@ class FsNodeListApiView(BaseApiView):
             data=schemas.TrashEntrySchema().dump(fs_node),
             status=200,
         )
+
+
+class FsNodeSearchApiView(BaseApiView):
+    """Search active FsNodes by name substring with optional filters."""
+
+    serializer_class = schemas.FsNodeSearchRequestSchema
+
+    @staticmethod
+    def get(request: RequestType) -> http.HttpResponse:
+        """Return a page of FsNodes matching the search query."""
+        assert request.user.is_authenticated and isinstance(request.user, User)
+
+        try:
+            params = schemas.FsNodeSearchRequestSchema().load(request.GET)
+        except marshmallow.ValidationError as e:
+            raise exceptions.FieldValidationError(detail=e.messages)
+
+        results, next_cursor = search_service.search_fs_nodes(
+            user=request.user,
+            query=params["q"],
+            node_type=params.get("type"),
+            mime_group=params.get("mime_group"),
+            modified_preset=params.get("modified"),
+            modified_after=params.get("modified_after"),
+            modified_before=params.get("modified_before"),
+            sort=params["sort"],
+            order=params["order"],
+            limit=params["limit"],
+            cursor=params.get("cursor"),
+        )
+
+        with schemas.ShareUrlRequestContext(request):
+            data = schemas.FsNodeSearchResponseSchema().dump({
+                "results": results,
+                "next_cursor": next_cursor,
+            })
+        return http.JsonResponse(data=data)
 
 
 class FsNodePreviewApiView(BaseApiView):
