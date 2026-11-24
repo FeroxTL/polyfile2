@@ -119,3 +119,27 @@ class ArchiveUnavailable(HttpException):
     status_code = 410
     error_code = 'ArchiveUnavailable'
     description = _('The archive is no longer available.')
+
+
+class QuotaExceeded(HttpException):
+    """The user exceeded a storage quota dimension."""
+
+    status_code = 507
+    error_code = 'QuotaExceeded'
+    description = _('Storage quota exceeded.')
+
+
+class FileTooLarge(HttpException):
+    """A single file exceeds the per-file size limit."""
+
+    status_code = 413
+    error_code = 'FileTooLarge'
+    description = _('File is too large.')
+
+
+class TooManyConcurrentUploads(HttpException):
+    """The user has too many simultaneous upload sessions."""
+
+    status_code = 429
+    error_code = 'TooManyConcurrentUploads'
+    description = _('Too many concurrent uploads.')

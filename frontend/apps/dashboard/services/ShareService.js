@@ -1,6 +1,7 @@
 import m from "mithril";
 
 import { API_V1_SHARE_LIST, API_V1_SHARE_REVOKE } from "../constants/endpoints";
+import { refreshQuotaIfLoaded } from "./Quota";
 
 /**
  * Low-level service for public share operations.
@@ -27,6 +28,10 @@ export const ShareService = {
     return m.request(API_V1_SHARE_LIST, {
       method: "POST",
       body,
+    }).then((data) => {
+      // Creating a link may consume an active_shares allowance.
+      refreshQuotaIfLoaded();
+      return data;
     });
   },
 
@@ -46,6 +51,10 @@ export const ShareService = {
       share_token: shareToken,
     }), {
       method: "POST",
+    }).then((data) => {
+      // Revoking frees an active_shares allowance.
+      refreshQuotaIfLoaded();
+      return data;
     });
   },
 };

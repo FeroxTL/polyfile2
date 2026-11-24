@@ -56,7 +56,7 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
   now accepts `parent_id` (or `null` for the virtual root) in addition to `name`; the UUID,
   object key, shares and subtree are preserved, and name conflicts return `409` instead of
   renaming automatically.
-- Dashboard keyboard shortcuts bound with tinykeys: Ctrl/Cmd+click and Shift+click
+- Dashboard keyboard shortcuts bound with tinykeys: Ctrl/Cmd+click and Shift/click
   multi-select (with an anchor for ranges), Ctrl/Cmd+A to select every loaded row, Delete to
   move the selection to the Trash and Shift+Delete to open the remove dialog with "delete
   permanently" pre-checked (confirmation still required, Cancel focused). Arrow keys navigate
@@ -64,6 +64,14 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
   parent directory, ArrowRight/Enter opens the cursor row). All modals support
   Enter to submit and Escape to close the top-most dialog, with focus moved into the modal on
   open and restored on close.
+- Per-user storage quotas (opt-in via `POLYFILE_QUOTA_ENABLED`, off by default): policy
+  limits on storage bytes, node count, per-file size, active public links and concurrent
+  upload sessions, resolved per user through override → group → default policy and managed
+  in the Django admin. Enforcement returns `507`/`413`/`429` with actionable details, the
+  SPA shows a sidebar quota widget with a limits modal and pre-upload size checks, and every
+  rejection is audited on the `polyfile.apps.quota.audit` logger. Trash and retained
+  scaffolding count towards the limits; usage counters are reconciled by the
+  `recalculate_quota_usage` management command.
 
 ## Changed
 
@@ -110,3 +118,7 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
   though the database already points to the new object.
 - Public sharing depends on `SECRET_KEY`; keep it stable and secret, otherwise existing
   signed download links will stop validating.
+- The quota feature ships **inactive**: run migrations, optionally create a default policy
+  in the admin, backfill with `polyfile recalculate_quota_usage`, and only then set
+  `POLYFILE_QUOTA_ENABLED=True`. Leaving the flag unset preserves the previous unlimited
+  behavior.

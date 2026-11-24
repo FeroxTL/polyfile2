@@ -97,6 +97,7 @@ INSTALLED_APPS = [
     'polyfile.apps.accounts',
     'polyfile.apps.storage',
     'polyfile.apps.share',
+    'polyfile.apps.quota',
     'polyfile.contrib.backends',
 ]
 
@@ -261,6 +262,19 @@ POLYFILE_PREVIEW_CACHE_MAX_BYTES = parse_size(env.str('POLYFILE_PREVIEW_CACHE_MA
 # Video previews require an ffmpeg binary; disabled by default.
 POLYFILE_PREVIEW_VIDEO_ENABLED = env.bool('POLYFILE_PREVIEW_VIDEO_ENABLED', False)
 POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH = env.str('POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH', 'ffmpeg')
+
+# User/group quotas. Disabled by default so a release does not change behavior.
+POLYFILE_QUOTA_ENABLED = env.bool('POLYFILE_QUOTA_ENABLED', False)
+# TTL of an unfinished upload session; stale sessions stop counting towards
+# the concurrent upload limit and are cleaned by ``purge_stale_uploads``.
+POLYFILE_QUOTA_UPLOAD_SESSION_TTL = parse_duration(
+    env.str('POLYFILE_QUOTA_UPLOAD_SESSION_TTL', '1h'),
+)
+# Reserved bytes are tracked on QuotaUsage (reserve_bytes/release_reserved_bytes)
+# but enforcement relies on the atomic conditional UPDATE below; there is no
+# separate reservation toggle (MVP decision in plans/quotas.md §7).
+# Batch size for the ``recalculate_quota_usage`` reconciliation command.
+POLYFILE_QUOTA_RECONCILE_BATCH_SIZE = env.int('POLYFILE_QUOTA_RECONCILE_BATCH_SIZE', 500)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

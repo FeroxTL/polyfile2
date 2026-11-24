@@ -26,6 +26,7 @@ from django.utils.timezone import now
 from django_cte import CTE, with_cte
 
 from polyfile.apps.accounts.models import User
+from polyfile.apps.quota import services as quota_services
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_subtree
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
@@ -300,6 +301,8 @@ def _unhide(
                 raise exceptions.FsNodeExistsError(
                     detail=f'Can not merge "{retained.name}" - it is still referenced by an archive snapshot',
                 ) from exc
+            # The scaffolding row is gone: return its node slot to the quota.
+            quota_services.release_nodes(user, 1)
             notices.append({"type": "merged", "name": conflict.name})
             # The merge target's chain is already active.
             return
@@ -427,7 +430,7 @@ def reap_trash_scaffolding(batch_size: int = 500) -> int:
     """
     total = 0
     while True:
-        retained_ids = list(
+        retained_rows = list(
             FsNode.objects.filter(
                 trash_retained_at__isnull=False,
                 type=FsNode.TypeChoices.DIRECTORY,
@@ -439,25 +442,37 @@ def reap_trash_scaffolding(batch_size: int = 500) -> int:
             )
             .filter(has_children=False)
             .order_by("pk")
-            .values_list("pk", flat=True)[:batch_size]
+            .values("pk", "owner_id")[:batch_size]
         )
-        if not retained_ids:
+        if not retained_rows:
             break
+        retained_ids = [row["pk"] for row in retained_rows]
+        owner_of = {row["pk"]: row["owner_id"] for row in retained_rows}
         deleted_in_pass = 0
+        reaped_by_owner: dict[int, int] = {}
         try:
-            deleted, _ = FsNode.objects.filter(pk__in=retained_ids).delete()
-            deleted_in_pass = deleted
-            total += deleted
+            FsNode.objects.filter(pk__in=retained_ids).delete()
+            deleted_in_pass = len(retained_ids)
+            for pk in retained_ids:
+                owner_id = owner_of[pk]
+                reaped_by_owner[owner_id] = reaped_by_owner.get(owner_id, 0) + 1
+            total += deleted_in_pass
         except ProtectedError:
             # An archive manifest still references one of the rows; delete
             # the unprotected ones one by one and retry the rest later.
             for retained_id in retained_ids:
                 try:
-                    deleted, _ = FsNode.objects.filter(pk=retained_id).delete()
-                    deleted_in_pass += deleted
-                    total += deleted
+                    FsNode.objects.filter(pk=retained_id).delete()
+                    deleted_in_pass += 1
+                    total += 1
+                    owner_id = owner_of[retained_id]
+                    reaped_by_owner[owner_id] = reaped_by_owner.get(owner_id, 0) + 1
                 except ProtectedError:
                     continue
+        # Quota: retained scaffolding counts towards ``max_nodes``, so the
+        # reaped directories return their slots.
+        for owner_id, count in reaped_by_owner.items():
+            quota_services.release_nodes(owner_id, count)
         if deleted_in_pass == 0:
             # Every candidate is protected; further passes would loop forever.
             break

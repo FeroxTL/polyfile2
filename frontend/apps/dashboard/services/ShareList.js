@@ -1,6 +1,7 @@
 import m from "mithril";
 
 import { API_V1_SHARE_LIST, API_V1_SHARE_PERMANENT_DELETE } from "../constants/endpoints";
+import { refreshQuotaIfLoaded } from "./Quota";
 import { ShareService } from "./ShareService";
 
 const DEFAULT_STATUS = "all";
@@ -71,6 +72,9 @@ export class ShareListService {
       share_token: shareToken,
     }), {
       method: "DELETE",
+    }).then((data) => {
+      refreshQuotaIfLoaded();
+      return data;
     });
   }
 }

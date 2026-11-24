@@ -15,6 +15,7 @@ from django.utils.timezone import now
 from django_cte import CTE, with_cte
 
 from polyfile.apps.accounts.models import User
+from polyfile.apps.quota import services as quota_services
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage import pagination
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_subtree
@@ -306,19 +307,43 @@ def create_fs_node(
                 detail=f'"{parent_fs_node.name}" is not a directory',
             )
 
-    fs_node, created = FsNode.active.get_or_create(
+    existing = FsNode.active.filter(
         name=name,
         owner=user,
         parent=parent_fs_node,
-        defaults={
-            'type': fs_node_type,
-            'storage_id': user.storage_id,
-        },
-    )
-    if not created:
-        if replace and fs_node_type == FsNode.TypeChoices.FILE and fs_node.is_file:
-            return fs_node
+    ).first()
+    if existing is not None:
+        if replace and fs_node_type == FsNode.TypeChoices.FILE and existing.is_file:
+            # A successful replace of an existing file never grows the node
+            # count, so it stays allowed even when the user is over the node
+            # quota. Resolve the reuse case up front and skip the quota check.
+            return existing
+        # Any other existing node is a conflict (directories can never be
+        # replaced). It never grows the tree, so no slot is consumed and the
+        # 409 stays quota-independent.
+        raise _fs_node_exists_error(existing)
 
+    # Consume one node slot before creating; the atomic conditional UPDATE in
+    # ``consume_nodes`` makes concurrent creates unable to overshoot the limit.
+    quota_services.consume_nodes(user, 1)
+    try:
+        fs_node, created = FsNode.active.get_or_create(
+            name=name,
+            owner=user,
+            parent=parent_fs_node,
+            defaults={
+                'type': fs_node_type,
+                'storage_id': user.storage_id,
+            },
+        )
+    except IntegrityError:
+        # A concurrent request created the node after our pre-check.
+        quota_services.release_nodes(user, 1)
+        raise
+
+    if not created:
+        # Conflict (or a replace of a directory): the slot is returned.
+        quota_services.release_nodes(user, 1)
         raise _fs_node_exists_error(fs_node)
     return fs_node
 

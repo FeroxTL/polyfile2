@@ -47,6 +47,19 @@ Directory downloads are built asynchronously into a ZIP archive. Archives are st
 |-------------------------|-------|---------|--------------------------------------------------------------------------------------|
 | `POLYFILE_TRASH_TTL_DAYS` | `int` | `30`    | How many days a trash entry is kept before it is purged. `0` or negative disables automatic purging. |
 
+## Quotas
+
+Per-user quota policies (storage bytes, node count, per-file size, active public
+links, concurrent upload sessions) are **disabled by default** so a release never
+changes behavior by itself. Policies, groups and per-user overrides are managed in
+the Django admin; see [Configuration for deployment](configuration_for_deployment.md#quotas).
+
+| Variable                            | Type   | Default | Description                                                                                              |
+|-------------------------------------|--------|---------|----------------------------------------------------------------------------------------------------------|
+| `POLYFILE_QUOTA_ENABLED`            | `bool` | `False` | Master switch for quota enforcement. When `False`, all checks are skipped and no usage rows are written. |
+| `POLYFILE_QUOTA_UPLOAD_SESSION_TTL` | `str`  | `1h`    | How long an unfinished upload session counts towards the concurrent-upload limit (`30s`, `1h`). Stale sessions are purged by `purge_stale_uploads`. |
+| `POLYFILE_QUOTA_RECONCILE_BATCH_SIZE` | `int` | `500`  | Users per batch in the `recalculate_quota_usage` reconciliation command.                                  |
+
 ## Debug Toolbar
 
 | Variable                | Type   | Default                                      | Description                                                                                                                   |

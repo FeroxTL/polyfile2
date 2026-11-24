@@ -6,6 +6,7 @@ import {
   API_V1_TRASH_ENTRY,
   API_V1_TRASH_RESTORE,
 } from "../constants/endpoints";
+import { refreshQuotaIfLoaded } from "./Quota";
 
 const request = (url, options) => m.request(url, options);
 
@@ -67,6 +68,8 @@ export class TrashListService {
     }).then((data) => {
       this.entries = this.entries.filter((entry) => entry.id !== entryId);
       this.selected.delete(entryId);
+      // Restoring brings the node back into the quota counters.
+      refreshQuotaIfLoaded();
       return data;
     });
   }
@@ -78,6 +81,8 @@ export class TrashListService {
     }).then((data) => {
       this.entries = this.entries.filter((entry) => entry.id !== entryId);
       this.selected.delete(entryId);
+      // Purging frees quota once the deletion worker removes the rows.
+      refreshQuotaIfLoaded();
       return data;
     });
   }
@@ -87,6 +92,7 @@ export class TrashListService {
     return request(API_V1_TRASH_EMPTY, { method: "POST" }).then((data) => {
       this.entries = [];
       this.selected.clear();
+      refreshQuotaIfLoaded();
       return data;
     });
   }

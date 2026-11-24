@@ -33,7 +33,9 @@
     "build_dev": "webpack --config config/webpack.config.cjs --mode development --output-path ../web_dev_assets/bundles",
     "build": "webpack --config config/webpack.config.cjs --mode production --output-path ../polyfile/web_assets/bundles",
     "test": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
   },
   "author": "",
   "license": "ISC",

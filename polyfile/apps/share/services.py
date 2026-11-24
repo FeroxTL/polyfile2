@@ -6,6 +6,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Max, Q
 from django.utils import timezone
 
+from polyfile.apps.quota import services as quota_services
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_root
 from polyfile.apps.storage.models import FsNode
@@ -120,12 +121,18 @@ def create_public_share(
     idempotent, but its expiration can be updated. A revoked or expired share is
     reactivated with a new token, so its old public URL can never be used again.
 
+    Quota: creating or reactivating a link counts against ``max_active_shares``;
+    refreshing ``expires_at`` on an already active link does not.
+
     :argument user: The authenticated user creating the share.
     :argument fs_node: The FsNode to share.
     :argument expires_at: Optional new expiration timestamp.
 
     :returns: The created or reactivated SharedNode object.
     """
+    if not SharedNode.active.filter(root_fs_node=fs_node, owner=user).exists():
+        quota_services.check_active_shares(user, exclude_node_id=fs_node.pk)
+
     share, created = SharedNode.objects.get_or_create(
         root_fs_node=fs_node,
         owner=user,

@@ -7,6 +7,7 @@ from django.urls import reverse
 from django_hint import RequestType
 
 from polyfile.apps.accounts.models import User
+from polyfile.apps.quota import services as quota_services
 from polyfile.apps.storage import preview_service, schemas, trash_service
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
 from polyfile.apps.storage.trash_service import (
@@ -223,6 +224,12 @@ class FsNodeTouchApiView(FsNodeCreateApiView):
     def post(cls, request: RequestType) -> http.JsonResponse:
         """Create FsNode(type=file) and start a fresh TempUpload session."""
         fs_node = cls.create_node(request)
+        # The node is excluded: re-touching it refreshes its own session and
+        # must not count against the concurrent-upload limit.
+        quota_services.check_concurrent_uploads(
+            request.user,
+            exclude_node_id=fs_node.pk,
+        )
         temp_upload, _ = TempUpload.objects.update_or_create(
             fs_node=fs_node,
             defaults={

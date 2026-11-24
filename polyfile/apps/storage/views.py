@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from django_hint import RequestType
 
+from polyfile.apps.quota import services as quota_services
 from polyfile.apps.storage import (
     archive,
     archive_delivery,
@@ -198,10 +199,28 @@ def upload_file_view(request: RequestType, token: str):
     except TempUpload.DoesNotExist:
         raise NotFound('Upload not found')  # TODO: specify/translate error text
 
-    upload_service.save_upload(
-        fs_node=temp_upload.fs_node,
-        request=request,
-    )
+    # Early rejection: when the declared body length alone exceeds the
+    # per-file limit, fail before streaming. ``Content-Length`` is still not
+    # trusted for accounting — ``save_upload`` counts the received bytes.
+    declared_length = request.META.get("CONTENT_LENGTH")
+    try:
+        declared_size = int(declared_length) if declared_length else None
+    except (TypeError, ValueError):
+        declared_size = None
+
+    try:
+        if declared_size is not None:
+            quota_services.check_file_size(temp_upload.fs_node.owner, declared_size)
+        upload_service.save_upload(
+            fs_node=temp_upload.fs_node,
+            request=request,
+        )
+    except exceptions.HttpException:
+        # Quota rejections (413/507) end the session: it stops counting
+        # towards the concurrent-upload limit instead of lingering as UPLOADING.
+        temp_upload.status = TempUpload.Status.FAILED
+        temp_upload.save(update_fields=("status",))
+        raise
 
     # Mark TempUpload as complete
     temp_upload.mark_complete()

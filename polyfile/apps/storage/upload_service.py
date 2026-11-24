@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 from django.core.files.utils import validate_file_name
 from django.http import HttpRequest
 
+from polyfile.apps.quota import services as quota_services
 from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.models import FsNode, PendingObjectDeletion
 from polyfile.apps.storage.utils import get_mime_type
@@ -65,7 +66,17 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
     A replacement writes to a new object key first. The previous object is
     queued for asynchronous deletion only after the node points to the new
     content, so a failed upload leaves the old file untouched.
+
+    Quota enforcement (``polyfile.apps.quota``): the body is streamed to a
+    temporary file and the actually received bytes are counted — ``Content-Length``
+    is never trusted. A body larger than ``max_file_size`` aborts mid-stream,
+    and the byte growth of the node is applied atomically before publishing so
+    concurrent uploads cannot overshoot ``max_bytes``. A replacement that does
+    not grow the file (``delta <= 0``) is always allowed, letting an over-limit
+    user shrink their usage.
     """
+    owner = fs_node.owner
+    old_size = fs_node.size or 0
     backend = fs_storages[fs_node.storage_id]
     old_object_key = fs_node.object_key
     suffix = uuid.uuid4().hex[:12] if old_object_key else None
@@ -74,17 +85,38 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
     # Stream into a spooled temporary file so we can compute metadata before
     # publishing the object. Small files stay in memory; large ones spill to disk.
     with tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b") as tmp:
+        written = 0
         while chunk := request.read(CHUNK_SIZE):
             tmp.write(chunk)
+            written += len(chunk)
+            # Early abort: stop consuming the body as soon as the per-file
+            # limit is exceeded. ``check_file_size`` is a no-op without quotas.
+            quota_services.check_file_size(owner, written)
         size, md5, mime_type = _compute_metadata(tmp)
-        tmp.seek(0)
-        backend.save(object_key, tmp)
+
+        # Apply the byte growth atomically before publishing. On failure the
+        # node keeps its old content and the counters are untouched.
+        growth = size - old_size
+        if growth > 0:
+            quota_services.consume_bytes(owner, growth)
+        try:
+            tmp.seek(0)
+            backend.save(object_key, tmp)
+        except Exception:
+            if growth > 0:
+                quota_services.release_bytes(owner, growth)
+            raise
 
     fs_node.object_key = object_key
     fs_node.size = size
     fs_node.md5 = md5
     fs_node.mime_type = mime_type
     fs_node.save(update_fields=("object_key", "size", "md5", "mime_type"))
+
+    # A successful replacement that shrinks the file returns the freed bytes,
+    # so an over-limit user can free space by uploading a smaller version.
+    if growth < 0:
+        quota_services.release_bytes(owner, -growth)
 
     if old_object_key and old_object_key != object_key:
         PendingObjectDeletion.objects.get_or_create(

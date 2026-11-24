@@ -4,10 +4,31 @@ from django.utils.timezone import now
 from django.utils.translation import gettext as _
 
 from polyfile.apps.accounts.models import ApiKey, User
+from polyfile.apps.quota.models import QuotaMembership, UserQuotaOverride
+
+
+class UserQuotaOverrideInline(admin.StackedInline):
+    """Per-user quota policy override (fully replaces group/default)."""
+
+    model = UserQuotaOverride
+    extra = 0
+    verbose_name = _("Quota override")
+    verbose_name_plural = _("Quota overrides")
+
+
+class UserQuotaMembershipInline(admin.StackedInline):
+    """The user's quota group membership (a user belongs to at most one group)."""
+
+    model = QuotaMembership
+    extra = 0
+    verbose_name = _("Quota group membership")
+    verbose_name_plural = _("Quota group membership")
+    raw_id_fields = ("group",)
 
 
 @admin.register(User)
 class StorageAdmin(UserAdmin):
+    inlines = (UserQuotaOverrideInline, UserQuotaMembershipInline)
     fieldsets = UserAdmin.fieldsets[:2] + (
             (_('Storage'), {'fields': ('storage',)}),
     ) + UserAdmin.fieldsets[2:]

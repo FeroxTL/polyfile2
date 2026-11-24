@@ -6,10 +6,10 @@ import {
   ArchiveDownloadService,
   describeArchiveError,
 } from "../services/ArchiveDownloadService";
+import { formatBytes } from "../utils/format";
 import Button from "../ui-kit/button";
 
 const FALLBACK_RETRY_DELAY_MS = 2000;
-const BYTES_PER_UNIT = 1024;
 const HTTP_GONE = 410;
 const HTTP_NOT_FOUND = 404;
 
@@ -26,18 +26,6 @@ const triggerDownload = (url) => {
   }
   window.location.assign(url);
   return true;
-};
-
-const formatBytes = (value) => {
-  if (!value) {
-    return "0 B";
-  }
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exponent = Math.min(
-    units.length - 1,
-    Math.floor(Math.log(value) / Math.log(BYTES_PER_UNIT)),
-  );
-  return `${(value / (BYTES_PER_UNIT ** exponent)).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
 };
 
 /**

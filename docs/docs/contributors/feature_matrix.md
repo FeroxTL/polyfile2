@@ -67,7 +67,7 @@ Items committed for the next release; they move to the [next release journal](..
 | **File management** | Public shares | Done | Time-limited, revocable links |
 | **File management** | Public uploads | Planned | |
 | **File management** | Sharing between users | Planned | |
-| **File management** | Space limits per user / storage / group | Planned | Not currently implemented |
+| **File management** | Space limits per user / storage / group | Done | Per-user quota policies (bytes, nodes, file size, shares, concurrent uploads), resolved via override → group → default policy; opt-in via `POLYFILE_QUOTA_ENABLED` (off by default) |
 | **File management** | Access tokens with per-node permissions | Planned | |
 | **File management** | User settings | Planned | |
 | **File management** | Toasts for completed actions | Planned | |
@@ -101,7 +101,7 @@ Not committed and not scheduled. These may change or never be implemented.
 
 ## Notes
 
-- **Quotas and limits:** The `DIRECTORY_ARCHIVE_MAX_FILES` (10,000) and `DIRECTORY_ARCHIVE_MAX_SIZE` (10 GB) limits apply to the directory archive worker, NOT to user quotas. User space limits are **planned** but not implemented.
+- **Quotas and limits:** The `DIRECTORY_ARCHIVE_MAX_FILES` (10,000) and `DIRECTORY_ARCHIVE_MAX_SIZE` (10 GB) limits apply to the directory archive worker, NOT to user quotas. User space limits **are implemented** (per-user policies with groups and overrides, `GET /api/v1/quota/` + sidebar widget) but stay **disabled by default** until `POLYFILE_QUOTA_ENABLED=True` is set. Enforcement covers storage bytes, node count, per-file size, active public links and concurrent upload sessions; trash and retained scaffolding count towards the limits until physically deleted.
 
 - **Nextcloud comparison:** When comparing with Nextcloud, distinguish between:
   - **Nextcloud self-hosted** (open-source core) — out-of-the-box features.

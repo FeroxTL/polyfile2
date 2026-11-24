@@ -5,6 +5,7 @@ import Collapse from "./bootstrap/collapse";
 import {showModal} from "./bootstrap/modal";
 import { uploadFile } from "./modals/Uploader";
 import { API_V1_LOGOUT } from "./constants/endpoints";
+import { QuotaWidget } from "./components/QuotaWidget";
 import Button from "@polyfile/core/ui-kit/button";
 
 
@@ -88,8 +89,11 @@ export const DashboardSideBar = {
           ]))
         ))),
 
+        // Compact quota usage, always visible; opens the details modal.
+        m(".mt-auto pt-3 border-top", m(QuotaWidget)),
+
         // Account Menu
-        m(".mt-3 pt-3 border-top mt-auto", m(SidebarProfileAccordion)),
+        m(".mt-3", m(SidebarProfileAccordion)),
       ])
     );
   }

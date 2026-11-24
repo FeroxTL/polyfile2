@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.contrib.staticfiles.urls import staticfiles_urlpatterns
 from django.urls import URLPattern, URLResolver, include, path, reverse_lazy
 from django.views.generic import RedirectView
 
@@ -18,6 +19,7 @@ from polyfile.core.views import fs_node_browse_view, serve_docs
 api_patterns = [
     path("dashboard-context/", api.DashboardContextView.as_view()),
     path("api/v1/user/logout/", api.LogoutView.as_view()),
+    path("api/", include("polyfile.apps.quota.urls")),
     path("api/", include("polyfile.apps.storage.urls")),
     # LocalDiskBackend urls todo: move to storage app? make dynamic?
     path("download/jobs/<uuid:job_id>/", archive_job_wait_view, name="archive_job_wait"),
@@ -51,3 +53,10 @@ urlpatterns: list[URLPattern | URLResolver] = [
 if settings.DEBUG_TOOLBAR_ENABLED:
     from debug_toolbar.toolbar import debug_toolbar_urls
     urlpatterns.extend(debug_toolbar_urls())
+
+if settings.DEBUG:
+    # What ``runserver`` wires up automatically in DEBUG, added to the URLconf
+    # so any WSGI server resolves /static/ from app directories and
+    # STATICFILES_DIRS without requiring collectstatic. Redundant under
+    # runserver, which already serves static through StaticFilesHandler.
+    urlpatterns.extend(staticfiles_urlpatterns())

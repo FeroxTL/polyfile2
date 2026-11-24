@@ -485,6 +485,8 @@ class TempUpload(models.Model, StandardModelType['TempUpload']):
     class Status(models.IntegerChoices):
         UPLOADING = 1, _("Uploading")
         COMPLETE = 2, _("Complete")
+        FAILED = 3, _("Failed")
+        CANCELED = 4, _("Canceled")
     
     token = models.UUIDField(max_length=32, unique=True, editable=False, default=uuid.uuid4)
 

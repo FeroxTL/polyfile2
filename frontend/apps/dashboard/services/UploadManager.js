@@ -2,7 +2,9 @@ import m from "mithril";
 
 import { API_V1_FSNODE_BY_ID, API_V1_FSNODE_TOUCH } from "../constants/endpoints";
 import { DashboardFsNode } from "../models/DashboardFsNode";
+import { formatBytes } from "@polyfile/core/utils/format";
 import { DashboardFsNodeList } from "./DashboardFsNodeList";
+import { Quota, refreshQuotaIfLoaded } from "./Quota";
 
 const TERMINAL_STATUSES = new Set(["done", "canceled"]);
 const ACTIVE_UPLOAD_STATUSES = new Set(["queued", "creating", "uploading"]);
@@ -10,8 +12,18 @@ const STATUS_CONFLICT = "conflict";
 const STATUS_ERROR = "error";
 const REDRAW_FALLBACK_MS = 16;
 const HTTP_CONFLICT = 409;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_SERVER_ERROR = 500;
+const HTTP_INSUFFICIENT_STORAGE = 507;
 const PERCENT_MAX = 100;
+
+/** HTTP codes that reflect the current quota counters and deserve a refresh. */
+const QUOTA_REFRESH_CODES = new Set([
+  HTTP_PAYLOAD_TOO_LARGE,
+  HTTP_TOO_MANY_REQUESTS,
+  HTTP_INSUFFICIENT_STORAGE,
+]);
 
 let jobSequence = 0;
 let redrawScheduled = false;
@@ -102,6 +114,8 @@ const deleteNode = async (node) => {
       method: "DELETE",
       params: { permanent: "true" },
     });
+    // Removing a node frees quota; reload the payload the widget displays.
+    refreshQuotaIfLoaded();
   } catch {
     // The node is already hidden locally.
     // A failed cleanup is not actionable in the queue UI.
@@ -119,6 +133,7 @@ const parseRequestError = (error) => {
   const code = typeof error?.code === "number" ? error.code : 0;
   const errorId = response.error_id || "";
   const existingType = response.existing_type || null;
+  const numeric = (value) => (typeof value === "number" ? value : null);
 
   return {
     code,
@@ -126,8 +141,42 @@ const parseRequestError = (error) => {
     detail: normalizeDetail(response.detail ?? response.message),
     existingNodeId: response.existing_node_id || null,
     existingType,
-    retryable: code === 0 || code >= HTTP_SERVER_ERROR,
+    retryable: code === 0 || code >= HTTP_SERVER_ERROR
+      || errorId === "TooManyConcurrentUploads",
     isConflict: errorId === "FsNodeExistsError" || code === HTTP_CONFLICT,
+    // Quota error context (QuotaExceeded/FileTooLarge), null otherwise.
+    dimension: response.dimension || null,
+    limit: numeric(response.limit),
+    used: numeric(response.used),
+    remaining: numeric(response.remaining),
+  };
+};
+
+/**
+ * Client-side per-file size precheck against the cached quota.
+ *
+ * The backend check is authoritative; this only spares the user from pushing
+ * gigabytes that would be rejected after the upload. It runs when the quota
+ * payload is cached and quotas are enabled, and is skipped otherwise.
+ *
+ * @param {File} file - File selected by the user.
+ * @returns {Object|null} Flat upload error, or null when the file may proceed.
+ */
+const precheckFileSize = (file) => {
+  const limit = Quota.data?.enabled ? Quota.maxFileSize : null;
+  const size = Number(file?.size) || 0;
+  if (limit === null || size <= limit) {
+    return null;
+  }
+
+  return {
+    code: HTTP_PAYLOAD_TOO_LARGE,
+    errorId: "FileTooLarge",
+    detail: `"${file.name}" is ${formatBytes(size)}, above the ${formatBytes(limit)} per-file limit.`,
+    existingNodeId: null,
+    existingType: null,
+    retryable: false,
+    isConflict: false,
   };
 };
 
@@ -296,6 +345,9 @@ export class UploadManagerService {
 
     selected.forEach((file) => {
       jobSequence += 1;
+      // Oversized files fail before the first request; the queue pauses on
+      // them so the user sees a single actionable message.
+      const precheck = precheckFileSize(file);
       this.jobs.push({
         id: `upload-${jobSequence}`,
         file,
@@ -303,8 +355,8 @@ export class UploadManagerService {
         size: Number(file.size) || 0,
         parentId,
         loaded: 0,
-        status: "queued",
-        error: null,
+        status: precheck ? STATUS_ERROR : "queued",
+        error: precheck,
         node: null,
         uploadUrl: null,
         xhr: null,
@@ -435,6 +487,7 @@ export class UploadManagerService {
     job.status = "done";
     job.uploadUrl = null;
     this.active = null;
+    refreshQuotaIfLoaded();
     scheduleRedraw();
     this.startNext();
   }
@@ -449,6 +502,11 @@ export class UploadManagerService {
     job.status = job.error.isConflict ? STATUS_CONFLICT : STATUS_ERROR;
     if (job.node) {
       job.node.upload_status = "error";
+    }
+    // 413/429/507 reflect the current quota counters; reload the payload so
+    // the widget shows up-to-date numbers.
+    if (QUOTA_REFRESH_CODES.has(job.error.code)) {
+      refreshQuotaIfLoaded();
     }
     this.active = null;
     scheduleRedraw();

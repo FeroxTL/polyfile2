@@ -5,6 +5,7 @@ import { showModal } from "../bootstrap/modal";
 import { CreateDirectoryModal } from "../modals/CreateDirectoryModal";
 import { UploadMonitorModal } from "../modals/UploadMonitor";
 import { UploadManager } from "../services/UploadManager";
+import { QuotaIndicator } from "./QuotaWidget";
 
 // Navbar on the top - only for mobile (xs) devices
 export const DashboardMobileNavBarView = {
@@ -19,6 +20,7 @@ export const DashboardMobileNavBarView = {
       m("nav.navbar bg-light d-md-none", [
         m("a.navbar-brand[href=#]", "Polyfile"),
         m(".d-flex.align-items-center.ms-auto", [
+          m(QuotaIndicator),
           m("button.btn.btn-outline-primary.me-2[type=button][aria-label=Uploads]", {
             onclick: () => showModal(UploadMonitorModal),
           }, [

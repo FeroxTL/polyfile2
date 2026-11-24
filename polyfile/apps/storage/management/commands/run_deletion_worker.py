@@ -30,6 +30,7 @@ from django.db import DatabaseError, models, transaction
 from django.db.models.deletion import ProtectedError
 from django.utils.timezone import now
 
+from polyfile.apps.quota import services as quota_services
 from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.management.job_strategies import JobStrategyFactory
 from polyfile.apps.storage.models import (
@@ -240,6 +241,9 @@ class DeletionWorker(BaseCommand):
                 )
                 if dir_pks:
                     deleted_count, _ = FsNode.objects.filter(pk__in=dir_pks).delete()
+                    # Directories carry no bytes; release one node slot per row.
+                    # The job owner is the subtree owner for every node in it.
+                    quota_services.release_nodes(job.owner_id, len(dir_pks))
                     job.processed_nodes += deleted_count
                     job.save(update_fields=("processed_nodes",))
                     processed = True
@@ -287,6 +291,18 @@ class DeletionWorker(BaseCommand):
             # Use queryset delete to avoid FsNode.delete(), which would try to
             # remove the storage object a second time.
             FsNode.objects.filter(pk__in=[node.pk for node in file_nodes]).delete()
+
+        # Quota: decrement after the rows are actually gone (not at job
+        # creation), so a crashed job never under-reports usage.
+        by_owner: dict[int, list[int]] = {}
+        for node in file_nodes:
+            by_owner.setdefault(node.owner_id, []).append(node.size or 0)
+        for owner_id, sizes in by_owner.items():
+            quota_services.release_usage(
+                owner_id,
+                bytes_delta=sum(sizes),
+                nodes_delta=len(sizes),
+            )
 
     def _process_outbox(self, batch_size: int) -> None:
         """Delete physical objects whose DB rows have already been removed."""

@@ -273,6 +273,13 @@ The SPA uses `?format=json` and polls the status URL from the waiting modal. Bef
 instead of opening the JSON error response as a new page.
 
 ## Other endpoints
+- `GET /api/v1/quota/` - The caller's quota. Returns `source` (which policy won:
+  `override:<name>`, `group:<name>` or `default:<name>`) and a `limits` array with
+  per-dimension `used`/`limit`/`remaining`/`percent` (`null` = unlimited). Quotas are
+  opt-in: when `POLYFILE_QUOTA_ENABLED=False` the response is
+  `{"enabled": false, "source": null, "limits": []}`. Quota rejections return
+  `507 QuotaExceeded`, `413 FileTooLarge` or `429 TooManyConcurrentUploads` with flat
+  `dimension`/`limit`/`used`/`requested`/`remaining` fields in the body.
 - `GET /api/dashboard-context/` - Dashboard context
 - `POST /api/v1/user/logout/` - Logout ([Authentication & accounts](../system_core/authentication_accounts.md))
 

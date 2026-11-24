@@ -2,6 +2,7 @@ import m from "mithril";
 
 import { Modal, closeModal } from "../bootstrap/modal";
 import { UploadManager } from "../services/UploadManager";
+import { formatBytes } from "@polyfile/core/utils/format";
 
 const STATUS_LABELS = {
   idle: "No uploads",
@@ -18,20 +19,7 @@ const STATUS_CLASSES = {
   stopped: "bg-secondary",
   idle: "bg-secondary",
 };
-const BYTES_PER_UNIT = 1024;
 const PERCENT_MAX = 100;
-
-const formatBytes = (value) => {
-  if (!value) {
-    return "0 B";
-  }
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exponent = Math.min(
-    units.length - 1,
-    Math.floor(Math.log(value) / Math.log(BYTES_PER_UNIT)),
-  );
-  return `${(value / (BYTES_PER_UNIT ** exponent)).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
-};
 
 const getManager = (vnode) => vnode.attrs.manager || UploadManager;
 
@@ -114,6 +102,13 @@ const jobStatusText = (job) => {
   return `${jobPercent(job)}%`;
 };
 
+const TRASH_URL = "/trash";
+const QUOTA_ERROR_IDS = new Set([
+  "QuotaExceeded",
+  "FileTooLarge",
+  "TooManyConcurrentUploads",
+]);
+
 const errorMessage = (job) => {
   if (job.status === "conflict") {
     return job.error?.existingType === "directory"
@@ -123,8 +118,27 @@ const errorMessage = (job) => {
   if (job.error?.code === 0) {
     return `Could not upload "${job.name}". Check your connection.`;
   }
-  return job.error?.detail || `Could not upload "${job.name}".`;
+  const { error } = job;
+  if (error?.errorId === "FileTooLarge" && error.limit !== null) {
+    return `"${job.name}" is ${formatBytes(job.size)}, above the ${formatBytes(error.limit)} per-file limit.`;
+  }
+  if (error?.errorId === "QuotaExceeded"
+    && error.limit !== null && error.used !== null) {
+    const format = error.dimension === "bytes" ? formatBytes : (value) => String(value);
+    const used = format(error.used);
+    const limit = format(error.limit);
+    const remaining = error.remaining !== null && error.remaining > 0
+      ? ` (${format(error.remaining)} left)`
+      : "";
+    return `${error.detail} — using ${used} of ${limit}${remaining}.`;
+  }
+  return error?.detail || `Could not upload "${job.name}".`;
 };
+
+/** Quota rejections point the user at storage management. */
+const isQuotaError = (job) => Boolean(
+  job.error?.errorId && QUOTA_ERROR_IDS.has(job.error.errorId),
+);
 
 const collapseIcon = (collapsed) => (collapsed ? "fa-chevron-up" : "fa-chevron-down");
 
@@ -257,6 +271,10 @@ const renderFirstError = (manager) => {
 
   return m(".alert.alert-danger.mb-3.py-2", [
     m("div", message),
+    isQuotaError(job) && m(
+      `a.small[href=${TRASH_URL}]`,
+      "Free up space",
+    ),
     m(".d-flex.gap-2.mt-2", [
       job.status === "conflict" && !directoryConflict
         && actionButton("Replace", "btn-danger", () => manager.replace(job)),

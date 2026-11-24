@@ -236,6 +236,58 @@ ARCHIVE_ACCEL_PREFIX=/_archives/
 When `ARCHIVE_ACCEL_PREFIX` is empty, Django streams the ZIP with `FileResponse`; this is
 convenient for development but does not support `Range` requests.
 
+## Quotas
+
+Per-user storage quotas are **opt-in**: they stay completely inactive until
+`POLYFILE_QUOTA_ENABLED=True`. While disabled, no limits are enforced and no usage rows
+are written, so enabling the flag later is the only behavior change.
+
+Policies are resolved per user in this order (exactly one policy wins, never a sum):
+
+1. a per-user override (Django admin, user page);
+2. the policy of the user's quota group;
+3. the policy flagged `is_default` in the admin;
+4. no policy — unlimited.
+
+Staff and superusers follow the same rules; grant them a different policy through a
+group or an override if needed. Trash and retained scaffolding count towards the limits
+until the deletion worker removes them physically, and an over-limit user is read-only
+for growth but can always delete, restore-free purge and shrink files to get back under
+the limit.
+
+Rollout checklist:
+
+1. Run migrations (`polyfile migrate`) — they add the quota tables but create no
+   default policy, so nothing is limited yet.
+2. Create policies, groups and overrides in the Django admin. Mark one policy as
+   `is_default` when you want a catch-all limit.
+3. Backfill the usage counters before enabling enforcement:
+
+   ```bash
+   polyfile recalculate_quota_usage --dry-run   # inspect the drift
+   polyfile recalculate_quota_usage             # fix it
+   ```
+
+4. Set `POLYFILE_QUOTA_ENABLED=True` and restart.
+5. Schedule reconciliation to repair any drift left by crashed workers or manual DB
+   edits (daily is enough for most installations):
+
+   ```cron
+   15 3 * * * cd /srv/polyfile && polyfile recalculate_quota_usage
+   ```
+
+Every quota rejection is audited as a single `INFO` record on the
+`polyfile.apps.quota.audit` logger with the user id, dimension, limit, current usage
+and requested amount, e.g.:
+
+```text
+quota rejection: user=42 dimension=bytes used=10730000000 limit=10737418240 requested=104857600
+```
+
+Route that logger to its own destination (or grep for `quota rejection:`) to alert on
+denials; users already see the same numbers in the API error response and the upload
+monitor.
+
 ## Security hardening
 
 - Use HTTPS (`SECURE_SSL_REDIRECT`, HSTS)

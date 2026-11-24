@@ -1,0 +1,199 @@
+import m from "mithril";
+
+import { API_V1_QUOTA } from "../constants/endpoints";
+
+/** Short client-side cache TTL, so opening the modal does not refetch. */
+const CACHE_TTL_MS = 30000;
+
+/** Percent thresholds for the Bootstrap progress-bar colour. */
+export const DANGER_PERCENT = 90;
+export const WARNING_PERCENT = 70;
+
+/** Below this percentage the label reads "<0.1%" instead of "0.0%". */
+const MIN_VISIBLE_PERCENT = 0.1;
+
+/** Dimension keys that are not tracked against a cumulative allowance. */
+const NON_CUMULATIVE_KEYS = new Set(["max_file_size"]);
+
+/**
+ * Choose the dimension the compact sidebar bar represents.
+ *
+ * ``bytes`` wins when it is limited; otherwise the limited dimension with the
+ * highest usage percentage.
+ *
+ * @param {Object[]} limits - ``limits`` array from the quota payload.
+ * @returns {Object|null} Selected limit entry or null when nothing is limited.
+ */
+export const primaryLimit = (limits) => {
+  const list = Array.isArray(limits) ? limits : [];
+  const limited = list.filter(
+    (entry) => entry && entry.limit !== null && !NON_CUMULATIVE_KEYS.has(entry.key),
+  );
+  if (limited.length === 0) {
+    return null;
+  }
+
+  const bytes = limited.find((entry) => entry.key === "bytes");
+  if (bytes) {
+    return bytes;
+  }
+
+  return limited.reduce(
+    (best, entry) => ((entry.percent ?? 0) > (best.percent ?? 0) ? entry : best),
+    limited[0],
+  );
+};
+
+/**
+ * Bootstrap 5 progress bar colour for a usage percentage.
+ *
+ * @param {number|null} percent - Usage percentage.
+ * @returns {string} ``bg-*`` utility class.
+ */
+export const percentClass = (percent) => {
+  if (typeof percent !== "number") {
+    return "bg-secondary";
+  }
+  if (percent > DANGER_PERCENT) {
+    return "bg-danger";
+  }
+  if (percent >= WARNING_PERCENT) {
+    return "bg-warning";
+  }
+  return "bg-success";
+};
+
+/**
+ * Format a usage percentage for display.
+ *
+ * @param {number|null} percent - Usage percentage.
+ * @returns {string} e.g. "4.2%", "<0.1%" or "—".
+ */
+export const formatPercent = (percent) => {
+  if (typeof percent !== "number") {
+    return "—";
+  }
+  if (percent > 0 && percent < MIN_VISIBLE_PERCENT) {
+    return "<0.1%";
+  }
+  return `${percent.toFixed(1)}%`;
+};
+
+/**
+ * Quota status service: fetch, cache and refresh ``GET /api/v1/quota/``.
+ *
+ * The payload drives both the compact sidebar bar and the details modal, so it
+ * is kept in one place and shared by every consumer.
+ */
+export class QuotaService {
+  constructor() {
+    this.data = null;
+    this.error = null;
+    this.loading = false;
+    this.loadedAt = 0;
+  }
+
+  /**
+   * Reset the client cache. Intended for tests and a fresh document load.
+   *
+   * @returns {void}
+   */
+  reset() {
+    this.data = null;
+    this.error = null;
+    this.loading = false;
+    this.loadedAt = 0;
+  }
+
+  /** @returns {boolean} Whether the last fetch returned a usable payload. */
+  get isLoaded() {
+    return this.data !== null;
+  }
+
+  /** @returns {boolean} Whether quotas are enabled for the current user. */
+  get enabled() {
+    return Boolean(this.data?.enabled);
+  }
+
+  /**
+   * Percentage of the primary dimension, if any.
+   *
+   * @returns {number|null} Usage percentage or null when unlimited.
+   */
+  get primaryPercent() {
+    return primaryLimit(this.data?.limits)?.percent ?? null;
+  }
+
+  /**
+   * Fetch the quota payload, honouring the short cache TTL.
+   *
+   * @param {boolean} force - Skip the cache and refetch.
+   * @returns {Promise<Object|null>} Payload or null when the request failed.
+   */
+  async load(force = false) {
+    const fresh = this.data !== null && (Date.now() - this.loadedAt) < CACHE_TTL_MS;
+    if (!force && fresh) {
+      return this.data;
+    }
+
+    this.loading = true;
+    try {
+      const data = await m.request({ method: "GET", url: API_V1_QUOTA });
+      this.data = data || { enabled: false, limits: [] };
+      this.error = null;
+      this.loadedAt = Date.now();
+      return this.data;
+    } catch (error) {
+      this.error = error;
+      return null;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  /**
+   * Drop the cache and refetch, e.g. after an upload, delete or share change.
+   *
+   * @returns {Promise<Object|null>} Fresh payload or null when the request failed.
+   */
+  refresh() {
+    return this.load(true);
+  }
+
+  /**
+   * Name of the policy that produced the current limits.
+   *
+   * @returns {string|null} e.g. "group:premium" or null when unlimited.
+   */
+  get source() {
+    return this.data?.source ?? null;
+  }
+
+  /**
+   * Per-file size limit in bytes.
+   *
+   * @returns {number|null} Limit or null when unlimited/not loaded.
+   */
+  get maxFileSize() {
+    const entry = this.data?.limits?.find((item) => item.key === "max_file_size");
+    return entry?.limit ?? null;
+  }
+}
+
+export const Quota = new QuotaService();
+
+/**
+ * Refresh the quota payload only when it has already been loaded.
+ *
+ * Mutation paths (upload, delete, trash, share) call this after a successful
+ * request. Users who never opened the quota UI pay no extra API call, and
+ * unit tests that exercise those paths keep their request counts unchanged.
+ *
+ * @returns {Promise<Object|null>|null} Refresh promise, or null when skipped.
+ */
+export const refreshQuotaIfLoaded = () => {
+  if (Quota.data === null) {
+    return null;
+  }
+  return Quota.refresh();
+};
