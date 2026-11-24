@@ -1,12 +1,10 @@
 import m from "mithril";
-import { FsNodeList } from "@polyfile/core/services/FsNodeList";
 import { DashboardShell } from "../components/DashboardShell";
-import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { ShareList } from "../services/ShareList";
 import { showPermanentDeleteShareModal } from "../modals/PermanentDeleteShareModal";
-import { API_V1_FSNODE_BY_ID, FILES_DASHBOARD_URL } from "../constants/endpoints";
 import { showModal } from "../bootstrap/modal";
 import { ShareDirectoryModal } from "../modals/ShareDirectoryModal";
+import { navigateToFsNode } from "../utils/navigateToFsNode";
 import Button from "@polyfile/core/ui-kit/button";
 
 const STATUS_OPTIONS = [
@@ -42,50 +40,13 @@ const SharesDashboardView = {
       .catch(() => null);
   },
 
-  getParentPath(path) {
-    if (!path || path === "/") {
-      return "/";
-    }
-    const trimmed = path.replace(/\/$/u, "");
-    const index = trimmed.lastIndexOf("/");
-    if (index <= 0) {
-      return "/";
-    }
-    return trimmed.slice(0, index);
-  },
-
   /**
    * The share list API intentionally omits node paths; resolve the path lazily
    * from the by-id endpoint (which returns the ancestor chain) on navigation.
-   *
-   * Directories are loaded straight into the dashboard list, so the route
-   * handler reuses that response instead of fetching the same node by path.
    */
   async navigateToNode(share) {
-    const nodeId = share?.root_fs_node?.id;
-    if (!nodeId) {
-      return;
-    }
-
-    if (getNodeType(share) === "directory") {
-      await DashboardFsNodeList.loadByNodeId(nodeId);
-      // A deleted or otherwise unreachable node cannot be navigated to.
-      if (DashboardFsNodeList.has_error || DashboardFsNodeList.current === null) {
-        return;
-      }
-      const { path } = DashboardFsNodeList;
-      DashboardFsNodeList.markPathPending(path);
-      m.route.set(FILES_DASHBOARD_URL, { path });
-      return;
-    }
-
-    const list = new FsNodeList();
-    await list.load(m.buildPathname(API_V1_FSNODE_BY_ID, { id: nodeId }), {});
-    // A deleted or otherwise unreachable node cannot be navigated to.
-    if (list.has_error || list.current === null) {
-      return;
-    }
-    m.route.set(FILES_DASHBOARD_URL, { path: this.getParentPath(list.path) });
+    const node = share?.root_fs_node?.id ? share.root_fs_node : null;
+    await navigateToFsNode(node);
   },
 
   revokeShare(vnode, share) {

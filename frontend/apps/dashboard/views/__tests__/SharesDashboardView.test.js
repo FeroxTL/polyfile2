@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../components/DashboardShell", () => ({ DashboardShell: {} }));
 vi.mock("../../modals/PermanentDeleteShareModal", () => ({
@@ -8,13 +8,14 @@ vi.mock("../../bootstrap/modal", () => ({
   showModal: vi.fn(),
   closeModal: vi.fn(),
 }));
+vi.mock("../../utils/navigateToFsNode", () => ({
+  navigateToFsNode: vi.fn(),
+}));
 
-import m from "mithril";
 import { showPermanentDeleteShareModal } from "../../modals/PermanentDeleteShareModal";
 import { showModal } from "../../bootstrap/modal";
 import { ShareList } from "../../services/ShareList";
-import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
-import { FILES_DASHBOARD_URL } from "../../constants/endpoints";
+import { navigateToFsNode } from "../../utils/navigateToFsNode";
 import { ShareDirectoryModal } from "../../modals/ShareDirectoryModal";
 import { SharesDashboardView } from "../SharesDashboardView";
 
@@ -34,19 +35,11 @@ const createVnode = (service = createService()) => ({
   state: { service },
 });
 
-beforeEach(() => {
-  DashboardFsNodeList.current = null;
-  DashboardFsNodeList.ancestors = [];
-  DashboardFsNodeList.elements = [];
-  DashboardFsNodeList.error = null;
-  DashboardFsNodeList.xhr = null;
-  DashboardFsNodeList.pendingPath = null;
-});
-
 afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(showPermanentDeleteShareModal).mockClear();
   vi.mocked(showModal).mockClear();
+  vi.mocked(navigateToFsNode).mockClear();
 });
 
 describe("SharesDashboardView filters", () => {
@@ -92,18 +85,8 @@ describe("SharesDashboardView actions", () => {
     expect(service.revoke).toHaveBeenCalledWith(share);
   });
 
-  it("resolves the path lazily and navigates to a shared directory", async () => {
-    const request = vi.spyOn(m, "request").mockResolvedValue({
-      current: {
-        id: "33333333-3333-3333-3333-333333333333",
-        parent_id: "22222222-2222-2222-2222-222222222222",
-        name: "nested",
-        type: "directory",
-      },
-      ancestors: [{ id: "11111111-1111-1111-1111-111111111111", name: "root_dir" }],
-      children: [],
-    });
-    const set = vi.spyOn(m.route, "set").mockReturnValue();
+  it("navigates to a shared node through the shared helper", async () => {
+    vi.mocked(navigateToFsNode).mockResolvedValue(true);
     const share = {
       id: "token",
       status: "active",
@@ -112,70 +95,15 @@ describe("SharesDashboardView actions", () => {
 
     await SharesDashboardView.navigateToNode(share);
 
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls[0][0]).toBe(
-      "/api/v1/fs-node/33333333-3333-3333-3333-333333333333/",
-    );
-    expect(set).toHaveBeenCalledWith(FILES_DASHBOARD_URL, {
-      path: "/root_dir/nested",
-    });
-    // The route match reuses the loaded directory instead of fetching it by path.
-    expect(DashboardFsNodeList.consumePendingPath("/root_dir/nested")).toBe(true);
-  });
-
-  it("navigates to the parent directory for a shared file", async () => {
-    const request = vi.spyOn(m, "request").mockResolvedValue({
-      current: {
-        id: "44444444-4444-4444-4444-444444444444",
-        parent_id: "33333333-3333-3333-3333-333333333333",
-        name: "file.txt",
-        type: "file",
-      },
-      ancestors: [
-        { id: "11111111-1111-1111-1111-111111111111", name: "root_dir" },
-        { id: "33333333-3333-3333-3333-333333333333", name: "nested" },
-      ],
-      children: [],
-    });
-    const set = vi.spyOn(m.route, "set").mockReturnValue();
-    const share = {
-      id: "token",
-      status: "active",
-      root_fs_node: { id: "44444444-4444-4444-4444-444444444444", type: "file" },
-    };
-
-    await SharesDashboardView.navigateToNode(share);
-
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(set).toHaveBeenCalledWith(FILES_DASHBOARD_URL, {
-      path: "/root_dir/nested",
-    });
-    // A file is not the directory it navigates to, so nothing is preloaded.
-    expect(DashboardFsNodeList.pendingPath).toBeNull();
-  });
-
-  it("does not navigate when the shared node can not be resolved", async () => {
-    vi.spyOn(m, "request").mockRejectedValue(new Error("404"));
-    const set = vi.spyOn(m.route, "set").mockReturnValue();
-    const share = {
-      id: "token",
-      status: "active",
-      root_fs_node: { id: "33333333-3333-3333-3333-333333333333", type: "directory" },
-    };
-
-    await SharesDashboardView.navigateToNode(share);
-
-    expect(set).not.toHaveBeenCalled();
+    expect(navigateToFsNode).toHaveBeenCalledWith(share.root_fs_node);
   });
 
   it("does not navigate when the share has no node id", async () => {
-    const request = vi.spyOn(m, "request").mockResolvedValue({});
-    const set = vi.spyOn(m.route, "set").mockReturnValue();
+    vi.mocked(navigateToFsNode).mockResolvedValue(false);
 
     await SharesDashboardView.navigateToNode({ id: "token", root_fs_node: {} });
 
-    expect(request).not.toHaveBeenCalled();
-    expect(set).not.toHaveBeenCalled();
+    expect(navigateToFsNode).toHaveBeenCalledWith(null);
   });
 
   it("opens the share modal with share data and callbacks", () => {
