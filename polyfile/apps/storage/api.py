@@ -9,6 +9,7 @@ from django_hint import RequestType
 from polyfile.apps.accounts.models import User
 from polyfile.apps.quota import services as quota_services
 from polyfile.apps.storage import (
+    favorites_service,
     preview_service,
     schemas,
     search_service,
@@ -157,6 +158,43 @@ class FsNodeSearchApiView(BaseApiView):
                 "next_cursor": next_cursor,
             })
         return http.JsonResponse(data=data)
+
+
+class FavoritesListApiView(BaseApiView):
+    """List the current user's favourite files and directories."""
+
+    @staticmethod
+    def get(request: RequestType) -> http.HttpResponse:
+        assert request.user.is_authenticated and isinstance(request.user, User)
+
+        favorites = list(favorites_service.list_favorites(request.user))
+        return http.JsonResponse(
+            schemas.FavoriteListResponseSchema().dump({"favorites": favorites}),
+        )
+
+
+class FavoriteToggleApiView(BaseApiView):
+    """Add or remove a node from the current user's favourites."""
+
+    serializer_class = schemas.FavoriteToggleRequestSchema
+
+    @classmethod
+    def post(cls, request: RequestType) -> http.HttpResponse:
+        assert request.user.is_authenticated and isinstance(request.user, User)
+
+        params = cls.load_params(request)
+        favorited, favorite = favorites_service.toggle_favorite(
+            request.user,
+            params["node_id"],
+        )
+        return cls.json_response({
+            "favorited": favorited,
+            "favorite": (
+                schemas.FavoriteItemSchema().dump(favorite)
+                if favorite is not None
+                else None
+            ),
+        })
 
 
 class FsNodePreviewApiView(BaseApiView):

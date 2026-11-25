@@ -72,6 +72,11 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
   rejection is audited on the `polyfile.apps.quota.audit` logger. Trash and retained
   scaffolding count towards the limits; usage counters are reconciled by the
   `recalculate_quota_usage` management command.
+- Favorites: a collapsible "Favorites" section in the dashboard sidebar lists files and
+  directories the user has starred. Star an item from the file manager to add it; click an
+  item in the sidebar to open it (files open in their parent directory). Collapse state is
+  remembered in `localStorage`. Favorites are ordered newest-first and automatically removed
+  when the underlying node is trashed or permanently deleted.
 
 ## Changed
 

@@ -6,6 +6,7 @@ import {
   API_V1_TRASH_ENTRY,
   API_V1_TRASH_RESTORE,
 } from "../constants/endpoints";
+import { FavoriteList } from "./FavoriteList";
 import { refreshQuotaIfLoaded } from "./Quota";
 
 const request = (url, options) => m.request(url, options);
@@ -68,8 +69,9 @@ export class TrashListService {
     }).then((data) => {
       this.entries = this.entries.filter((entry) => entry.id !== entryId);
       this.selected.delete(entryId);
-      // Restoring brings the node back into the quota counters.
+      // Restoring brings the node back into the quota counters and favourites.
       refreshQuotaIfLoaded();
+      FavoriteList.refreshIfLoaded()?.catch(() => null);
       return data;
     });
   }
@@ -84,6 +86,7 @@ export class TrashListService {
       // Purging frees quota only after the deletion worker removes the rows,
       // so an immediate refresh would show stale numbers. Rely on the periodic
       // auto-refresh or the next user interaction instead.
+      FavoriteList.refreshIfLoaded()?.catch(() => null);
       return data;
     });
   }
@@ -94,6 +97,7 @@ export class TrashListService {
       this.entries = [];
       this.selected.clear();
       // Quota counters update asynchronously; see deletePermanent above.
+      FavoriteList.refreshIfLoaded()?.catch(() => null);
       return data;
     });
   }

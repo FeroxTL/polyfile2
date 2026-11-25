@@ -70,7 +70,13 @@ const FsNodeItemView = {
   },
 
   view(vnode) {
-    const { navigationHandler, fsnodeList, fsNode, renderActions } = vnode.attrs;
+    const {
+      navigationHandler,
+      fsnodeList,
+      fsNode,
+      renderLeadingActions,
+      renderActions,
+    } = vnode.attrs;
     const isCursorRow = fsnodeList.cursorId === fsNode.id;
     // Roving tabindex: exactly one row is tabbable.
     // Without a cursor the first row takes the tab stop so the list stays reachable by keyboard.
@@ -97,6 +103,7 @@ const FsNodeItemView = {
           m("span.flex-grow-1 ms-2", fsNode.name),
           m(".d-flex.align-items-center", [
             m("span.d-none d-sm-block", fsNode.type),
+            renderLeadingActions && renderLeadingActions(fsNode),
             renderActions && renderActions(fsNode),
           ]),
         ]

@@ -343,6 +343,26 @@ class FsNodeSearchResponseSchema(Schema):
     next_cursor = fields.Str(dump_only=True, allow_none=True)
 
 
+# == Favorites ==
+
+
+class FavoriteToggleRequestSchema(Schema):
+    """Toggle a favourite for a node."""
+    node_id = fields.UUID(required=True)
+
+
+class FavoriteItemSchema(Schema):
+    """Favourite list item."""
+    id = fields.UUID(dump_only=True)
+    created_at = fields.DateTime(dump_only=True)
+    fs_node = fields.Nested(FsNodeItemSchema(), dump_only=True)
+
+
+class FavoriteListResponseSchema(Schema):
+    """Favourite list response."""
+    favorites = fields.Nested(FavoriteItemSchema(), many=True, dump_only=True)
+
+
 # == Trash ==
 
 RESTORE_CONFLICT_FAIL = "fail"

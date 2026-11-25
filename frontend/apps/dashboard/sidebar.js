@@ -6,6 +6,7 @@ import {showModal} from "./bootstrap/modal";
 import { uploadFile } from "./modals/Uploader";
 import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL } from "./constants/endpoints";
 import { QuotaWidget } from "./components/QuotaWidget";
+import { FavoriteSection } from "./components/FavoriteSection";
 import Button from "@polyfile/core/ui-kit/button";
 
 
@@ -56,6 +57,18 @@ const SidebarProfileAccordion = {
 // Sidebar on left side of dashboard - only for md width
 export const DashboardSideBar = {
   view(vnode) {
+    const items = vnode.attrs.items || [];
+    const adminItems = items.filter((item) => item.id === "admin");
+    const navItems = items.filter((item) => item.id !== "admin");
+
+    const renderNavItem = (item) => m("li.nav-item", { key: item.id }, m(NavLink, {
+      href: item.url,
+      class: vnode.attrs.activeId === item.id ? "bg-primary-subtle text-primary-emphasis" : "",
+    }, [
+      item.icon && m("i.fa", { class: `${item.icon} me-2` }),
+      m("span", item.name),
+    ]));
+
     return (
       m(".app-sidebar vh-100 overflow-y-auto p-3 d-md-flex d-none flex-column border-end bg-light", [
         // Title
@@ -87,15 +100,11 @@ export const DashboardSideBar = {
         m("hr"),
 
         // Navigation Links
-        m("ul.nav nav-pills flex-column mb-auto", (vnode.attrs.items || []).map((item) => (
-          m("li.nav-item", { key: item.id }, m(NavLink, {
-            href: item.url,
-            class: vnode.attrs.activeId === item.id ? "bg-primary-subtle text-primary-emphasis" : ""
-          }, [
-            item.icon && m("i.fa", {class: `${item.icon} me-2`}),
-            m("span", item.name)
-          ]))
-        ))),
+        m("ul.nav nav-pills flex-column mb-auto", [
+          ...navItems.map(renderNavItem),
+          m(FavoriteSection, { key: "favorites" }),
+          ...adminItems.map(renderNavItem),
+        ]),
 
         // Compact quota usage, always visible; opens the details modal.
         m(".mt-auto pt-3 border-top", m(QuotaWidget)),

@@ -5,6 +5,7 @@ import {
 import { API_V1_FSNODE_BY_ID } from "../constants/endpoints";
 import Button from "@polyfile/core/ui-kit/button";
 import {DashboardFsNodeList} from "../services/DashboardFsNodeList";
+import {FavoriteList} from "../services/FavoriteList";
 import { getApiErrorDetail } from "./Errors";
 import m from "mithril";
 
@@ -39,6 +40,8 @@ const sendRequest = (vnode) => {
     DashboardFsNodeList.elements = DashboardFsNodeList.elements.filter(
       (item) => !toRemove.has(item),
     );
+    // Deleted directories may contain favourite descendants.
+    FavoriteList.refreshIfLoaded()?.catch(() => null);
   });
 }
 

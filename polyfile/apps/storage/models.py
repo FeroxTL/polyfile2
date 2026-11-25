@@ -337,6 +337,37 @@ class FsNode(AbstractFsNode):
             self.file = None
 
 
+class UserFsNodeFavorite(models.Model, StandardModelType["UserFsNodeFavorite"]):
+    """A user's favourite file or directory."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="fs_node_favorites",
+    )
+    fs_node = models.ForeignKey(
+        FsNode,
+        on_delete=models.CASCADE,
+        related_name="user_favorites",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Favorite"
+        verbose_name_plural = "Favorites"
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "fs_node"],
+                name="uniq_user_fs_node_favorite",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user} → {self.fs_node}"
+
+
 class FsNodeArchiveJob(models.Model, StandardModelType["FsNodeArchiveJob"]):
     """Background job that builds a ZIP archive for a directory snapshot."""
 

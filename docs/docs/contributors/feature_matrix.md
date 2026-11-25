@@ -65,6 +65,7 @@ Items committed for the next release; they move to the [next release journal](..
 | **File management** | Replace existing file | Done | `POST /api/v1/fs-node/touch` with `replace: true` |
 | **File management** | Conflict handling | Done | Replace, skip, or retry |
 | **File management** | Public shares | Done | Time-limited, revocable links |
+| **File management** | Favorites | Done | Collapsible sidebar section; toggle star in the file list |
 | **File management** | Public uploads | Planned | |
 | **File management** | Sharing between users | Planned | |
 | **File management** | Space limits per user / storage / group | Done | Per-user quota policies (bytes, nodes, file size, shares, concurrent uploads), resolved via override → group → default policy; opt-in via `POLYFILE_QUOTA_ENABLED` (off by default) |
