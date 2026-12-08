@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
 import { UploadManager } from "../../services/UploadManager";
+import { CopyManager } from "../../services/CopyManager";
 import {
   UploadMonitorDocked,
   UploadMonitorModal,
@@ -271,5 +272,71 @@ describe("upload monitor", () => {
     expect(element.querySelector(".modal-content")).not.toBeNull();
     expect(element.querySelector(".upload-monitor__header--modal")).not.toBeNull();
     expect(element.textContent).toContain("report.pdf");
+  });
+});
+
+describe("copy monitor", () => {
+  const copyJob = (overrides = {}) => ({
+    id: "copy-1",
+    nodeId: "11111111-1111-1111-1111-111111111111",
+    name: "docs",
+    // Copies report items, not bytes.
+    size: null,
+    parentId: null,
+    status: "copying",
+    error: null,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    CopyManager.reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    CopyManager.reset();
+    root?.remove();
+  });
+
+  const renderCopyModal = () => render(UploadMonitorModal, {
+    modalId: ["modal"],
+    modalShow: true,
+    manager: CopyManager,
+  });
+
+  it("renders the copy queue with catalog status and item progress, not bytes", () => {
+    CopyManager.visible = true;
+    CopyManager.jobs = [copyJob(), copyJob({ id: "copy-2", name: "photos" })];
+
+    const element = renderCopyModal();
+    const header = element.querySelector(".upload-monitor__header").textContent;
+
+    expect(header).toContain("Copying");
+    expect(header).toContain("item 1 of 2 items");
+    expect(element.textContent).toContain("docs");
+    expect(element.textContent).not.toContain("0 B");
+  });
+
+  it("offers retry and skip for a failed copy", () => {
+    const retry = vi.spyOn(CopyManager, "retry").mockReturnValue();
+    const skip = vi.spyOn(CopyManager, "skip").mockReturnValue();
+    CopyManager.visible = true;
+    CopyManager.jobs = [copyJob({
+      status: "error",
+      error: { code: 0, retryable: true, detail: "network error" },
+    })];
+
+    const element = renderCopyModal();
+    const buttons = Array.from(element.querySelectorAll(".alert button"));
+
+    expect(element.querySelector(".upload-monitor__header").textContent)
+      .toContain("Copy failed");
+    expect(element.textContent).toContain("Could not copy \"docs\"");
+    expect(buttons.map((button) => button.textContent)).toEqual(["Retry", "Skip"]);
+
+    buttons[0].click();
+    buttons[1].click();
+    expect(retry).toHaveBeenCalledWith(CopyManager.jobs[0]);
+    expect(skip).toHaveBeenCalledWith(CopyManager.jobs[0]);
   });
 });

@@ -1,6 +1,7 @@
 import uuid
 
 from django import http
+from django.db import transaction
 from django_hint import RequestType
 from marshmallow import Schema, fields, validate
 
@@ -81,16 +82,20 @@ class MeBlocksApiView(BaseApiView):
                 detail={"username": ["You cannot block yourself."]},
             )
 
-        block, created = UserBlock.objects.get_or_create(
-            owner=request.user,
-            blocked=blocked,
-        )
-        if created:
-            # Tear sharing down in both directions; safe to import here to
-            # avoid an accounts -> storage import at module load.
-            from polyfile.apps.storage.node_access import apply_block_effects
+        # The block row and the teardown commit together: a half-applied block
+        # would keep the old grants alive, and ``get_or_create`` would skip the
+        # teardown on every retry.
+        with transaction.atomic():
+            block, created = UserBlock.objects.get_or_create(
+                owner=request.user,
+                blocked=blocked,
+            )
+            if created:
+                # Safe to import here to avoid an accounts -> storage import at
+                # module load.
+                from polyfile.apps.storage.node_access import apply_block_effects
 
-            apply_block_effects(request.user, blocked)
+                apply_block_effects(request.user, blocked)
         return http.JsonResponse(block_payload(block), status=201 if created else 200)
 
 

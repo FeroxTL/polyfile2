@@ -7,6 +7,7 @@ gets a fresh object key and fresh bytes.
 """
 
 import uuid
+from collections import defaultdict, deque
 
 from django.db import transaction
 from django_cte import CTE, with_cte
@@ -45,11 +46,16 @@ def _active_subtree(source: FsNode) -> list[FsNode]:
     }
     # Breadth-first over the active subgraph; shared folder links (and their
     # non-existent children) are navigation-only and never copied.
+    children_by_parent: defaultdict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for node in nodes.values():
+        if node.parent_id is not None:
+            children_by_parent[node.parent_id].append(node.pk)
+
     ordered = []
-    queue = [source.pk] if source.pk in nodes else []
+    queue = deque([source.pk]) if source.pk in nodes else deque()
     seen = set()
     while queue:
-        current = queue.pop(0)
+        current = queue.popleft()
         if current in seen:
             continue
         seen.add(current)
@@ -57,7 +63,7 @@ def _active_subtree(source: FsNode) -> list[FsNode]:
         if node.is_symlink:
             continue
         ordered.append(node)
-        queue.extend(pk for pk, candidate in nodes.items() if candidate.parent_id == current)
+        queue.extend(children_by_parent.get(current, ()))
     return ordered
 
 
@@ -151,8 +157,9 @@ def copy_fs_node(
                         copy.object_key = new_key
                         copy.save(update_fields=("object_key",))
     except Exception:
-        # Rows are rolled back; the already copied objects would leak, so
-        # they are queued for deletion and the reservation is returned.
+        # Broad on purpose: whatever failed, the quota reservation is returned
+        # and the already copied objects are queued for deletion (the rows are
+        # rolled back by the atomic block).
         quota_services.release_usage(
             dest_owner, bytes_delta=total_bytes, nodes_delta=total_nodes,
         )

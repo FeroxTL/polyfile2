@@ -1,4 +1,4 @@
-import io
+﻿import io
 import tempfile
 
 from django.test import TestCase, override_settings
@@ -220,3 +220,5 @@ class CopyFsNodeTests(TestCase):
         self.assertFalse(
             FsNode.objects.filter(parent=copy, type=FsNode.TypeChoices.SYMLINK).exists(),
         )
+
+

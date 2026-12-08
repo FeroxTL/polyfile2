@@ -44,6 +44,7 @@ const OFFER = {
 const GRANT = {
   id: "grant-1",
   node_id: "node-2",
+  link_node_id: "alias-2",
   node_name: "photos",
   owner: "Bob",
   role: "viewer",
@@ -117,23 +118,16 @@ const findFilterButtons = (tree, label) => {
 };
 
 beforeEach(() => {
-  SharedFoldersList.sections = {
-    offers: [OFFER],
-    grants: [GRANT],
-    outgoing: [OUTGOING_PENDING],
-  };
-  SharedFoldersList.isLoading = {
-    offers: false, grants: false, outgoing: false,
-  };
-  SharedFoldersList.errors = {
-    offers: null, grants: null, outgoing: null,
-  };
+  SharedFoldersList.sections = { offers: [OFFER], grants: [GRANT], outgoing: [OUTGOING_PENDING] };
+  SharedFoldersList.isLoading = { offers: false, grants: false, outgoing: false };
+  SharedFoldersList.errors = { offers: null, grants: null, outgoing: null };
   SharedFoldersList.actionError = null;
   SharedFoldersList.loadAll.mockResolvedValue([]);
   SharedFoldersList.loadSection.mockResolvedValue([]);
   SharedFoldersList.act.mockReset();
   SharedFoldersList.resend.mockReset();
   SharedFoldersList.cancelOffer.mockReset();
+  navigateToFsNode.mockClear();
   navigateToFsNode.mockResolvedValue(true);
 });
 
@@ -184,6 +178,13 @@ describe("SharingDashboardFoldersView", () => {
     expect(decline).toHaveLength(1);
     decline[0].attrs.onclick();
     expect(SharedFoldersList.act).toHaveBeenCalledWith("offer-1", "decline");
+  });
+
+  it("opens incoming folders through the recipient alias", async () => {
+    findButtons(render().tree, "Open")[0].attrs.onclick();
+    await vi.waitFor(() => expect(navigateToFsNode).toHaveBeenCalledWith({
+      id: GRANT.link_node_id, type: "directory",
+    }));
   });
 
   it("shows a warning and refreshes the list when the folder cannot be opened", async () => {

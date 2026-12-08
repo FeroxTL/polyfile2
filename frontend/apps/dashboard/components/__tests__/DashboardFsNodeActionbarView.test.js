@@ -152,19 +152,25 @@ describe("DashboardFsNodeActionbarView", () => {
 
     moveLink.attrs.onclick({ preventDefault: vi.fn() });
 
-    expect(onMove).toHaveBeenCalledWith(selectedItem);
+    expect(onMove).toHaveBeenCalledWith([selectedItem]);
   });
 
-  it("disables move when several items are selected", () => {
-    const [, , , moveLink] = getActions(renderActionbar([
+  it("enables move and passes the whole selection", () => {
+    const items = [
       { name: "a.txt", type: "file", download_url: "/download/a/" },
       { name: "b.txt", type: "file", download_url: "/download/b/" },
-    ]));
+    ];
+    const onMove = vi.fn();
+    const [, , , moveLink] = getActions(renderActionbar(items, { onMove }));
 
-    expect(moveLink.attrs.className).toContain("disabled");
+    expect(moveLink.attrs.className).not.toContain("disabled");
+
+    moveLink.attrs.onclick({ preventDefault: vi.fn() });
+
+    expect(onMove).toHaveBeenCalledWith(items);
   });
 
-  it("offers the copy action for the selected item", () => {
+  it("hands the whole selection to the copy dialog", () => {
     const selectedItem = {
       name: "file.txt",
       type: "file",
@@ -176,9 +182,23 @@ describe("DashboardFsNodeActionbarView", () => {
       { onCopy },
     ));
 
+    expect(copyLink.attrs.title).toBe("Copy to");
     expect(copyLink.attrs.className).not.toContain("disabled");
     copyLink.attrs.onclick({ preventDefault: vi.fn() });
-    expect(onCopy).toHaveBeenCalledWith(selectedItem);
+    expect(onCopy).toHaveBeenCalledWith([selectedItem]);
+  });
+
+  it("hands a multi-selection to the copy dialog in one go", () => {
+    const selected = [
+      { name: "a.txt", type: "file", download_url: "/download/a/" },
+      { name: "b.txt", type: "file", download_url: "/download/b/" },
+    ];
+    const onCopy = vi.fn();
+    const [, , , , copyLink] = getActions(renderActionbar(selected, { onCopy }));
+
+    expect(copyLink.attrs.className).not.toContain("disabled");
+    copyLink.attrs.onclick({ preventDefault: vi.fn() });
+    expect(onCopy).toHaveBeenCalledWith(selected);
   });
 
   it("disables the copy action without a selection", () => {
@@ -239,7 +259,7 @@ describe("DashboardFsNodeActionbarView read-only folder", () => {
     expect(remove.attrs.onclick).toBeNull();
 
     copy.attrs.onclick({ preventDefault: vi.fn() });
-    expect(onCopy).toHaveBeenCalledWith(SELECTED);
+    expect(onCopy).toHaveBeenCalledWith([SELECTED]);
   });
 
   it("disables sharing for a non-owner inside a shared folder", () => {

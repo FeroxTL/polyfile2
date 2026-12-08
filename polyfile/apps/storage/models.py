@@ -587,7 +587,10 @@ class NodeAccessGrant(models.Model, StandardModelType["NodeAccessGrant"]):
         blank=True,
     )
     revoked_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    # When the current offer was created. Re-offering a declined/left/revoked
+    # grant refreshes it, so both the offer TTL and the daily ceiling use this
+    # timestamp as "the last time we sent an offer".
+    created_at = models.DateTimeField(default=now)
     updated_at = models.DateTimeField(auto_now=True)
 
     objects = models.Manager()

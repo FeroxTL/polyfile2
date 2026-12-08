@@ -5,6 +5,7 @@ import { DashboardFsNode } from "../models/DashboardFsNode";
 import { formatBytes } from "@polyfile/core/utils/format";
 import { DashboardFsNodeList } from "./DashboardFsNodeList";
 import { Quota, isQuotaError, refreshQuotaIfLoaded } from "./Quota";
+import { message } from "./queueMessages";
 
 const TERMINAL_STATUSES = new Set(["done", "canceled"]);
 const ACTIVE_UPLOAD_STATUSES = new Set(["queued", "creating", "uploading"]);
@@ -19,7 +20,7 @@ const PERCENT_MAX = 100;
 let jobSequence = 0;
 let redrawScheduled = false;
 
-const scheduleRedraw = () => {
+export const scheduleRedraw = () => {
   // Logical unit tests run without a DOM; Mithril's redraw loop is unavailable.
   if (typeof window === "undefined" || redrawScheduled) {
     return;
@@ -278,12 +279,27 @@ export class UploadManagerService {
       return "failed";
     }
     if (this.hasActiveUploads) {
-      return "uploading";
+      return "working";
     }
     if (this.stopped) {
       return "stopped";
     }
     return this.jobs.length > 0 ? "done" : "idle";
+  }
+
+  /**
+   * Resolve a user-facing message from the upload catalog
+   * (see {@link ./queueMessages}). Mirrors {@link NodeQueueManager#getMessage}
+   * so the shared monitor treats every queue kind identically.
+   *
+   * @param {string} key - Message key, e.g. `"working"` or `"error_network"`.
+   * @param {Object} [params] - Placeholder values for interpolated keys.
+   * @returns {string|function(Object): string} Resolved phrase, or a function
+   *   taking the params object when the key needs placeholders at render time.
+   */
+  // eslint-disable-next-line class-methods-use-this
+  getMessage(key, params) {
+    return message("upload", key, params);
   }
 
   /**

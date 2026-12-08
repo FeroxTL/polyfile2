@@ -103,14 +103,14 @@ export const DashboardFsNodeActionbarView = {
       shareAllowed = true,
     } = vnode.attrs;
     const selectedItem = selectedList.length === 1 ? selectedList[0] : null;
-    // Shared folder links can not be re-shared (no nesting of sharing), and
-    // public links can only be created by the owner of the folder.
+    // Rename and share need exactly one node; move works on the whole
+    // selection (one queue item per node). All are writes: a viewer can not
+    // do them anywhere inside a folder they do not own.
     const canShare = Boolean(selectedItem)
       && selectedItem.type !== "symlink"
       && shareAllowed;
-    // Rename, move and trash are writes; a viewer can not do them anywhere
-    // inside a folder they do not own.
-    const canMutate = Boolean(selectedItem) && canWrite;
+    const canRename = Boolean(selectedItem) && canWrite;
+    const canMove = selectedList.length > 0 && canWrite;
 
     return m(".row.app-ignore-selection", [
       renderSelection(selectedList, selectedItem),
@@ -130,7 +130,7 @@ export const DashboardFsNodeActionbarView = {
         renderAction({
           title: "Rename",
           icon: "fa-edit",
-          disabled: !canMutate,
+          disabled: !canRename,
           onClick: (event) => {
             event.preventDefault();
             if (selectedItem && onRename) {
@@ -141,22 +141,22 @@ export const DashboardFsNodeActionbarView = {
         renderAction({
           title: "Move",
           icon: "fa-arrow-right-arrow-left",
-          disabled: !canMutate,
+          disabled: !canMove,
           onClick: (event) => {
             event.preventDefault();
-            if (selectedItem && onMove) {
-              onMove(selectedItem);
+            if (selectedList.length > 0 && onMove) {
+              onMove(selectedList);
             }
           },
         }),
         renderAction({
-          title: "Copy to my files",
+          title: "Copy to",
           icon: "fa-copy",
-          disabled: !selectedItem,
+          disabled: selectedList.length === 0,
           onClick: (event) => {
             event.preventDefault();
-            if (selectedItem && onCopy) {
-              onCopy(selectedItem);
+            if (onCopy) {
+              onCopy(selectedList);
             }
           },
         }),

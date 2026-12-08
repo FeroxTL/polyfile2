@@ -13,8 +13,11 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
 
 ## Added
 
-## Changed
+- "Copy to" destination picker: a selection from the user's own tree or a shared folder can be
+  copied into any writable folder (own root or an editor share). Copies run one node at a time
+  in the file-upload monitor, which shows per-item progress and lets failed items be retried;
+  the copy charges the destination owner's quota and storage.
 
-## Security
+## Changed
 
 ## Upgrade notes

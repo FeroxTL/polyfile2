@@ -1,10 +1,13 @@
 import uuid
+from datetime import timedelta
+from unittest import mock
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from polyfile.apps.accounts.factories import UserFactory
-from polyfile.apps.accounts.models import User
+from polyfile.apps.accounts.models import User, UserBlock
 from polyfile.apps.storage import trash_service
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
@@ -119,7 +122,6 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(root_response.status_code, 200)
         root_payload = root_response.json()
         self.assertEqual(root_payload["current"]["access"]["role"], NodeAccessGrant.Role.VIEWER)
-        self.assertEqual(root_payload["current"]["access"]["root_id"], str(self.root.pk))
         self.assertEqual(root_payload["current"]["access"]["is_shared"], True)
         self.assertEqual(root_payload["current"]["parent_id"], None)
 
@@ -127,7 +129,6 @@ class NodeAccessGrantsApiTests(TestCase):
             reverse("fs_node_by_id", kwargs={"node_id": self.subdir.pk}),
         )
         self.assertEqual(child_response.status_code, 200)
-        self.assertEqual(child_response.json()["current"]["access"]["root_id"], str(self.root.pk))
         self.assertEqual(child_response.json()["ancestors"], [{"id": str(self.root.pk), "name": "shared-root"}])
         self.assertTrue(is_read_access(self.recipient, self.subdir))
 
@@ -323,6 +324,22 @@ class NodeAccessUnitTests(TestCase):
         self.assertEqual(access.ancestors, ())
         self.assertEqual(grant.is_active, True)
 
+    def test_sharing_capabilities_are_owner_only(self):
+        owner_payload = get_node_access(self.owner, self.root.pk).as_payload()
+        self.assertTrue(owner_payload["can_manage_access"])
+        self.assertTrue(owner_payload["can_manage_public_link"])
+
+        NodeAccessGrant.objects.create(
+            node=self.root,
+            user=self.other,
+            created_by=self.owner,
+            role=NodeAccessGrant.Role.VIEWER,
+            state=NodeAccessGrant.State.ACCEPTED,
+        )
+        shared_payload = get_node_access(self.other, self.root.pk).as_payload()
+        self.assertFalse(shared_payload["can_manage_access"])
+        self.assertFalse(shared_payload["can_manage_public_link"])
+
 
 class NodeAccessConsentApiTests(TestCase):
     """Consent flow: pending offers, accept/decline/leave, revoke and offer TTL."""
@@ -437,6 +454,42 @@ class NodeAccessConsentApiTests(TestCase):
         grant.refresh_from_db()
         self.assertIsNotNone(grant.link_node_id)
         self.assertTrue(FsNode.objects.filter(pk=grant.link_node_id).exists())
+
+    @override_settings(POLYFILE_SHARING_OFFER_TTL_DAYS=1)
+    def test_reoffer_refreshes_the_offer_ttl(self):
+        """Re-sending an old offer must not produce an already-expired one."""
+
+        grant_id = self._offer()
+        self.assertEqual(self._act(grant_id, "decline").status_code, 200)
+        NodeAccessGrant.objects.filter(pk=grant_id).update(
+            created_at=timezone.now() - timedelta(days=2),
+        )
+
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk}),
+            data={"user_id": self.recipient.pk, "role": "viewer"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["status"], "pending")
+
+        offers = self._incoming(status="pending").json()["items"]
+        self.assertEqual([item["id"] for item in offers], [grant_id])
+
+    @override_settings(POLYFILE_SHARING_OFFER_TTL_DAYS=1)
+    def test_accepting_an_expired_offer_is_rejected(self):
+        grant_id = self._offer()
+        NodeAccessGrant.objects.filter(pk=grant_id).update(
+            created_at=timezone.now() - timedelta(days=2),
+        )
+
+        response = self._act(grant_id, "accept")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("expired", response.json()["detail"])
+        grant = NodeAccessGrant.objects.get(pk=grant_id)
+        self.assertEqual(grant.state, "pending")
+        self.assertIsNone(grant.link_node_id)
 
     def test_leave_marks_grant_left(self):
         grant_id = self._offer(accept=True)
@@ -617,6 +670,31 @@ class NodeAccessLimitsTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertIn("daily limit", response.json()["detail"])
 
+    @override_settings(POLYFILE_SHARING_MAX_PENDING_PER_DAY=1)
+    def test_reoffer_counts_against_the_daily_limit(self):
+        """A decline/re-offer loop must not bypass the daily ceiling."""
+
+        self.client.force_login(self.owner)
+        node = FsNodeDirectoryFactory(
+            name=f"dir-{uuid.uuid4().hex}", owner=self.owner, storage=self.storage,
+        )
+        first = self._offer_to(self.recipient, node=node)
+        self.assertEqual(first.status_code, 201, first.content)
+
+        self.client.force_login(self.recipient)
+        self.assertEqual(
+            self.client.post(reverse(
+                "node_access_grant_action",
+                kwargs={"grant_id": first.json()["id"], "action": "decline"},
+            )).status_code,
+            200,
+        )
+
+        self.client.force_login(self.owner)
+        again = self._offer_to(self.recipient, node=node)
+        self.assertEqual(again.status_code, 400, again.content)
+        self.assertIn("daily limit", again.json()["detail"])
+
     @override_settings(POLYFILE_SHARING_OFFER_TTL_DAYS=0)
     def test_expired_offer_is_hidden_and_visible_to_owner(self):
         self.client.force_login(self.owner)
@@ -749,6 +827,21 @@ class NodeAccessRestrictionsTests(TestCase):
             content_type="application/json",
         ).status_code, 400)
 
+    def test_block_rolls_back_when_the_teardown_fails(self):
+        """A failed teardown must not leave a block that skips it on retry."""
+
+        with mock.patch(
+            "polyfile.apps.storage.node_access.apply_block_effects",
+            side_effect=RuntimeError("teardown failed"),
+        ), self.assertRaises(RuntimeError):
+            self._block(self.owner, self.recipient)
+
+        self.assertFalse(
+            UserBlock.objects.filter(
+                owner=self.owner, blocked=self.recipient,
+            ).exists(),
+        )
+
     def test_unblock_does_not_restore_access(self):
         grant_id = self._offer().json()["id"]
         self.assertEqual(self._accept(grant_id).status_code, 200)
@@ -794,14 +887,23 @@ class SharingDisabledTests(TestCase):
             ).status_code,
             404,
         )
+
+    def test_recipient_actions_answer_404(self):
+        """A stale offer must not be acceptable while the feature is off."""
+
+        recipient = UserFactory(storage=self.storage)
+        grant = NodeAccessGrant.objects.create(
+            node=self.root,
+            user=recipient,
+            created_by=self.owner,
+            role=NodeAccessGrant.Role.VIEWER,
+        )
+        self.client.force_login(recipient)
         self.assertEqual(
             self.client.post(
                 reverse(
                     "node_access_grant_action",
-                    kwargs={
-                        "grant_id": "11111111-1111-1111-1111-111111111111",
-                        "action": "accept",
-                    },
+                    kwargs={"grant_id": grant.pk, "action": "accept"},
                 ),
             ).status_code,
             404,

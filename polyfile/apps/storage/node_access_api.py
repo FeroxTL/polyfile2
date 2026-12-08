@@ -77,7 +77,7 @@ class NodeAccessGrantByNodeApiView(BaseApiView):
             removed = 0
             for grant in grants:
                 if grant.state == NodeAccessGrant.State.ACCEPTED and grant.revoked_at is None:
-                    node_access.revoke_grant(grant, actor=request.user)
+                    node_access.revoke_grant(grant)
                     removed += 1
                 elif grant.state == NodeAccessGrant.State.PENDING:
                     grant.delete()
@@ -88,7 +88,7 @@ class NodeAccessGrantByNodeApiView(BaseApiView):
         if grant is None:
             raise exceptions.NotFound("Access grant not found")
         if grant.state == NodeAccessGrant.State.ACCEPTED:
-            node_access.revoke_grant(grant, actor=request.user)
+            node_access.revoke_grant(grant)
         else:
             grant.delete()
         return http.HttpResponse(status=204)
@@ -248,6 +248,7 @@ class NodeAccessGrantActionApiView(BaseApiView):
         action: str,
     ) -> http.HttpResponse:
         assert request.user.is_authenticated
+        node_access.ensure_sharing_enabled()
         handler = cls.ACTIONS.get(action)
         if handler is None:
             raise exceptions.NotFound("Unknown access grant action")

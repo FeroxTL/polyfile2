@@ -87,13 +87,18 @@ const renderUser = (name) => m("span.small.text-muted ms-2", [
   ]),
 ]);
 
-const openSharedFolder = async (item) => {
-  if (!item?.node_id) {
+const openSharedFolder = async (item, { useAlias = false } = {}) => {
+  // Incoming folders are opened through the recipient's alias: the grant only
+  // exposes the owner's target UUID, and a path built from it would resolve in
+  // the recipient's own tree (the alias may carry a " (N)" suffix or have been
+  // renamed). Outgoing rows are the owner's own nodes, so they open by id.
+  const nodeId = useAlias && item?.link_node_id ? item.link_node_id : item?.node_id;
+  if (!nodeId) {
     return;
   }
-  // Open in the regular /files tree: the recipient's alias is navigated by
-  // UUID, mirroring the public links list behaviour.
-  const opened = await navigateToFsNode({ id: item.node_id, type: "directory" });
+  // Open in the regular /files tree: the alias is navigated by UUID, mirroring
+  // the public links list behaviour.
+  const opened = await navigateToFsNode({ id: nodeId, type: "directory" });
   if (opened) {
     return;
   }
@@ -154,7 +159,7 @@ const renderIncomingRows = (service) => {
     rows.push(renderFolderRow(item, m(Button, {
       type: "button",
       class: "btn-sm btn-outline-primary",
-      onclick: () => openSharedFolder(item),
+      onclick: () => openSharedFolder(item, { useAlias: true }),
     }, "Open")));
   });
 

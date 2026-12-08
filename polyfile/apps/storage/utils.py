@@ -35,6 +35,7 @@ from polyfile.apps.storage.naming import next_free_name
 from polyfile.apps.storage.node_access import (
     _OWNER_ROLE,
     NodeAccess,
+    get_many_node_access,
     get_node_access,
     visible_children,
 )
@@ -107,6 +108,22 @@ def _paginate_children(
     )
 
 
+def _attach_listing_access(user: User, children: list[FsNode]) -> None:
+    """Tag one page of listing rows with the actor's effective access.
+
+    ``get_many_node_access()`` resolves a whole page from a single grant query,
+    which is what makes per-row capabilities cheap enough to expose in listings.
+    A row without a resolved payload keeps no attribute at all and the item schema
+    then renders ``access: null`` for it, exactly like before this existed.
+    """
+
+    access_map = get_many_node_access(actor=user, children=children)
+    for node in children:
+        access = access_map.get(node.pk)
+        if access is not None:
+            node._fs_node_access = access
+
+
 def get_fs_node_with_children(
         user: User,
         path: PurePosixPath,
@@ -117,6 +134,7 @@ def get_fs_node_with_children(
         sort: str = pagination.DEFAULT_SORT,
         order: str = pagination.DEFAULT_ORDER,
         cursor_context: str | None = None,
+        resolve_children_access: bool = True,
 ) -> FsNodeWithChildren:
     """
     Retrieve FsNode (file/directory) by path and one page of its children.
@@ -129,6 +147,7 @@ def get_fs_node_with_children(
     :param sort: listing sort field.
     :param order: listing sort direction.
     :param cursor_context: cursor scope override; defaults to the owner ID.
+    :param resolve_children_access: attach per-row ``access`` payloads to children (off for public share listings).
     :raises HttpException: most of the errors.
     :return FsNodeWithChildren: current FsNode, child page and the next cursor.
     """
@@ -240,6 +259,9 @@ def get_fs_node_with_children(
     if access is not None:
         fs_node._fs_node_access = access
 
+    if resolve_children_access:
+        _attach_listing_access(user=user, children=children)
+
     return FsNodeWithChildren(
         current=fs_node,
         children=children,
@@ -258,6 +280,7 @@ def get_fs_node_with_children_by_id(
         sort: str = pagination.DEFAULT_SORT,
         order: str = pagination.DEFAULT_ORDER,
         cursor_context: str | None = None,
+        resolve_children_access: bool = True,
 ) -> FsNodeWithChildren:
     """
     Retrieve FsNode (file/directory) by its UUID and one page of its children.
@@ -269,6 +292,7 @@ def get_fs_node_with_children_by_id(
     :param sort: listing sort field.
     :param order: listing sort direction.
     :param cursor_context: cursor scope override; defaults to the owner ID.
+    :param resolve_children_access: attach per-row ``access`` payloads to children (off for public share listings).
     :raises HttpException: most of the errors.
     :return FsNodeWithChildren: current FsNode, ancestors, child page and the next cursor.
     """
@@ -355,6 +379,9 @@ def get_fs_node_with_children_by_id(
     if access is not None and access.is_shared and access.node.pk == access.root_id:
         fs_node.parent_id = None
     fs_node._fs_node_access = access
+
+    if resolve_children_access:
+        _attach_listing_access(user=user, children=children)
 
     return FsNodeWithChildren(
         current=fs_node,

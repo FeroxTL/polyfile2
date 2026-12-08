@@ -212,7 +212,7 @@ describe("QuotaService auto-refresh", () => {
 
   it("sets up an interval and a visibility listener", () => {
     const service = new QuotaService();
-    const setIntervalSpy = vi.spyOn(global, "setInterval").mockReturnValue(123);
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval").mockReturnValue(123);
     const addEventListenerSpy = vi.spyOn(document, "addEventListener");
 
     service.startAutoRefresh();
@@ -224,7 +224,7 @@ describe("QuotaService auto-refresh", () => {
 
   it("does not set up a second interval", () => {
     const service = new QuotaService();
-    const setIntervalSpy = vi.spyOn(global, "setInterval").mockReturnValue(123);
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval").mockReturnValue(123);
     service.startAutoRefresh();
     service.startAutoRefresh();
     expect(setIntervalSpy).toHaveBeenCalledTimes(1);
@@ -237,7 +237,7 @@ describe("QuotaService auto-refresh", () => {
     await service.load();
 
     let intervalCallback;
-    vi.spyOn(global, "setInterval").mockImplementation((fn) => {
+    vi.spyOn(globalThis, "setInterval").mockImplementation((fn) => {
       intervalCallback = fn;
       return 123;
     });
@@ -263,7 +263,7 @@ describe("QuotaService auto-refresh", () => {
     await service.load();
 
     let intervalCallback;
-    vi.spyOn(global, "setInterval").mockImplementation((fn) => {
+    vi.spyOn(globalThis, "setInterval").mockImplementation((fn) => {
       intervalCallback = fn;
       return 123;
     });
@@ -314,7 +314,7 @@ describe("QuotaService auto-refresh", () => {
     const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
 
     let intervalCallback;
-    vi.spyOn(global, "setInterval").mockImplementation((fn) => {
+    vi.spyOn(globalThis, "setInterval").mockImplementation((fn) => {
       intervalCallback = fn;
       return 123;
     });
@@ -330,8 +330,8 @@ describe("QuotaService auto-refresh", () => {
 
   it("cleans up the interval and listener on stop", () => {
     const service = new QuotaService();
-    vi.spyOn(global, "setInterval").mockReturnValue(123);
-    const clearIntervalSpy = vi.spyOn(global, "clearInterval");
+    vi.spyOn(globalThis, "setInterval").mockReturnValue(123);
+    const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
     const removeEventListenerSpy = vi.spyOn(document, "removeEventListener");
 
     service.startAutoRefresh();
@@ -343,8 +343,8 @@ describe("QuotaService auto-refresh", () => {
 
   it("stops auto-refresh on reset", () => {
     const service = new QuotaService();
-    vi.spyOn(global, "setInterval").mockReturnValue(123);
-    const clearIntervalSpy = vi.spyOn(global, "clearInterval");
+    vi.spyOn(globalThis, "setInterval").mockReturnValue(123);
+    const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
 
     service.startAutoRefresh();
     service.reset();

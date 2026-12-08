@@ -106,7 +106,7 @@ Before asserting that a feature exists or does not exist, verify it against the 
     - **Rename**: `PATCH /api/v1/fs-node/<uuid:node_id>/` with `{name}`. Changes only the leaf name; UUID, parent, type, object key, and public share links remain unchanged. For a symlink this renames the recipient's link, never the target.
     - **Move**: `PATCH /api/v1/fs-node/<uuid:node_id>/` with `{parent_id}`. Changes only the parent; leaf name, UUID, type, object key, public shares, and the whole subtree stay unchanged. `modified_at` is not touched. Within one owner it is a plain re-parent; across a sharing boundary (`transfer_subtree`) the owner changes with one `UPDATE owner` — bytes never move between storages.
     - **Delete**: `DELETE /api/v1/fs-node/<uuid:node_id>/`. Permanent deletion (`?permanent=true`) is reserved for the tree owner; foreign nodes answer `404` (IDOR).
-    - **Copy**: `POST /api/v1/fs-node/<uuid:node_id>/copy` with `{parent_id?}` (default: the caller's root). Duplicates rows and physical objects (fresh object keys, destination owner's storage/quota); shares, grants, favorites and upload sessions are not copied; symlinks inside the source are skipped; viewer access suffices on the source.
+    - **Copy**: `POST /api/v1/fs-node/<uuid:node_id>/copy` with `{parent_id?}` (default: the caller's root). Duplicates rows and physical objects (fresh object keys, destination owner's storage/quota); shares, grants, favorites and upload sessions are not copied; symlinks inside the source are skipped; viewer access suffices on the source. The dashboard copies selections one node at a time through this endpoint (frontend queue + progress monitor).
     - **Share**: `POST /api/shares/` with `node_id`. Sharing a symlink is rejected (no nested sharing).
 - **Validations**:
     - Active siblings must stay unique (`409 FsNodeExistsError` with `existing_node_id`).
@@ -175,6 +175,10 @@ Folder sharing without public links: the recipient gets a navigation-only symlin
 - **UploadManager.js**: Sequential uploads, per-file states (`queued`, `creating`, `uploading`, `conflict`, `error`, `done`, `canceled`), byte-weighted progress.
 - **Replacement**: `POST /api/v1/fs-node/touch` with `replace: true` reuses existing file node (UUID/Shares) but replaces content.
 - **Conflict Handling**: `409 FsNodeExistsError` includes `existing_node_id` and `existing_type`.
+
+### Copy Queue
+- **CopyManager.js**: Sequential per-node copies through `POST /api/v1/fs-node/<uuid:node_id>/copy`; states `queued`, `copying`, `done`, `error`, `canceled`. Progress is counted by items (`item i of N`, no inner-folder or byte progress). The queue pauses on the first error (`Retry`/`Skip`) and `cancelAll` stops between items — the in-flight request is not aborted, because the server finishes (and commits) the copy it already started.
+- **Monitor**: copies reuse `UploadMonitor` through the manager contract (`jobs`, `status`, `percent`, `progressText`, `labels`): the docked panel on desktop, `UploadMonitorModal` where the panel is hidden (below `md`). The "Copy to" picker only enqueues the selection and closes, so no second modal is opened on top of a closing one.
 
 ### 6.X Comparison Accuracy Guidelines
 

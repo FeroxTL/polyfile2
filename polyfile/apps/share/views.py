@@ -100,6 +100,9 @@ class GetShareDetailApiView(AnonymousApiView):
             order=params["order"],
             # Public pages have no user, so cursors are scoped to the share.
             cursor_context=f"share:{share.token}",
+            # The public schema exposes no per-row access, so do not pay for
+            # the grant lookups that would only be dropped anyway.
+            resolve_children_access=False,
         )
         # TODO: we already checked parent, can skip checking child
         if fs_node_with_children.current and getattr(fs_node_with_children.current, 'deleted_at', None) is not None:

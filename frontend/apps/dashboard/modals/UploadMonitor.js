@@ -4,17 +4,9 @@ import { Modal, closeModal } from "../bootstrap/modal";
 import { UploadManager } from "../services/UploadManager";
 import { formatBytes } from "@polyfile/core/utils/format";
 
-const STATUS_LABELS = {
-  idle: "No uploads",
-  uploading: "Uploading",
-  stopped: "Upload stopped",
-  done: "Upload complete",
-  failed: "Upload failed",
-};
-
 const STATUS_CLASSES = {
   failed: "bg-danger",
-  uploading: "bg-success",
+  working: "bg-success",
   done: "bg-success",
   stopped: "bg-secondary",
   idle: "bg-secondary",
@@ -80,7 +72,8 @@ const jobPercent = (job) => {
 
 const isFailedJob = (job) => job.status === "error" || job.status === "conflict";
 
-const jobErrorText = (job) => {
+/** @param {(string, Object) => string} msg - Queue catalog resolver. */
+const jobErrorText = (job, msg) => {
   if (job.status === "conflict") {
     return job.error?.existingType === "directory"
       ? "directory already exists"
@@ -89,12 +82,12 @@ const jobErrorText = (job) => {
   if (job.error?.code === 0) {
     return "network error";
   }
-  return job.error?.detail || "upload failed";
+  return job.error?.detail || msg("failed");
 };
 
-const jobStatusText = (job) => {
+const jobStatusText = (job, msg) => {
   if (isFailedJob(job)) {
-    return jobErrorText(job);
+    return jobErrorText(job, msg);
   }
   if (job.status === "canceled") {
     return "Canceled";
@@ -109,30 +102,30 @@ const QUOTA_ERROR_IDS = new Set([
   "TooManyConcurrentUploads",
 ]);
 
-const errorMessage = (job) => {
+const errorMessage = (job, msg) => {
   if (job.status === "conflict") {
     return job.error?.existingType === "directory"
-      ? `A directory named "${job.name}" already exists in this folder.`
-      : `File "${job.name}" already exists in this folder. Replace it?`;
+      ? msg("error_conflict_directory", { name: job.name })
+      : msg("error_conflict_file", { name: job.name });
   }
   if (job.error?.code === 0) {
-    return `Could not upload "${job.name}". Check your connection.`;
+    return msg("error_network", { name: job.name });
   }
   const { error } = job;
   if (error?.errorId === "FileTooLarge" && error.limit !== null) {
-    return `"${job.name}" is ${formatBytes(job.size)}, above the ${formatBytes(error.limit)} per-file limit.`;
+    return msg("error_too_large", { name: job.name, size: job.size, limit: error.limit });
   }
   if (error?.errorId === "QuotaExceeded"
     && error.limit !== null && error.used !== null) {
-    const format = error.dimension === "bytes" ? formatBytes : (value) => String(value);
-    const used = format(error.used);
-    const limit = format(error.limit);
-    const remaining = error.remaining !== null && error.remaining > 0
-      ? ` (${format(error.remaining)} left)`
-      : "";
-    return `${error.detail} — using ${used} of ${limit}${remaining}.`;
+    return msg("error_quota_exceeded", {
+      detail: error.detail,
+      used: error.used,
+      limit: error.limit,
+      remaining: error.remaining,
+      dimension: error.dimension,
+    });
   }
-  return error?.detail || `Could not upload "${job.name}".`;
+  return error?.detail || msg("error_default", { name: job.name });
 };
 
 /** Quota rejections point the user at storage management. */
@@ -163,6 +156,7 @@ const UploadMonitorHeader = {
   view(vnode) {
     const manager = getManager(vnode);
     const modal = vnode.attrs.mode === "modal";
+    const msg = (key, params) => manager.getMessage(key, params);
     const { status } = manager;
     const showPercent = status !== "idle";
 
@@ -181,17 +175,18 @@ const UploadMonitorHeader = {
         m(".upload-monitor__progress", { style: `width: ${manager.percent}%` }),
         m(".d-flex.align-items-center.gap-2.w-100.position-relative", [
           m(".flex-grow-1.min-width-0", [
-            m(".fw-semibold.text-truncate", STATUS_LABELS[status] || STATUS_LABELS.idle),
+            m(".fw-semibold.text-truncate", msg(status)),
             showPercent && m(
               ".small.text-white-50",
-              `${manager.percent}% · ${manager.completedCount}/${manager.totalCount} files`,
+              manager.progressText
+                || `${manager.percent}% · ${manager.completedCount}/${manager.totalCount} ${msg("progress_unit")}`,
             ),
           ]),
           manager.hasPendingWork && m(
             "button.upload-monitor__actions-toggle.btn.btn-sm.btn-link.text-white.p-1",
             {
               type: "button",
-              "aria-label": "Upload actions",
+              "aria-label": msg("menu_actions"),
               "aria-haspopup": "menu",
               "aria-expanded": vnode.state.menuOpen ? "true" : "false",
               onclick: (event) => toggleActionsMenu(vnode, event),
@@ -249,7 +244,7 @@ const UploadMonitorHeader = {
                   manager.cancelAll();
                 },
               },
-              "Cancel all uploads",
+              msg("cancel_all"),
             )),
           ]),
         ],
@@ -264,38 +259,39 @@ const renderFirstError = (manager) => {
     return null;
   }
 
+  const msg = (key, params) => manager.getMessage(key, params);
   const directoryConflict = job.status === "conflict"
     && job.error?.existingType === "directory";
   const canRetry = job.status === "error" && job.error?.retryable;
-  const message = errorMessage(job);
+  const message = errorMessage(job, msg);
 
   return m(".alert.alert-danger.mb-3.py-2", [
     m("div", message),
     isQuotaError(job) && m(
       `a.small[href=${TRASH_URL}]`,
-      "Free up space",
+      msg("quota_link"),
     ),
     m(".d-flex.gap-2.mt-2", [
       job.status === "conflict" && !directoryConflict
-        && actionButton("Replace", "btn-danger", () => manager.replace(job)),
-      canRetry && actionButton("Retry", "btn-danger", () => manager.retry(job)),
-      actionButton("Don't upload", "btn-outline-danger", () => manager.skip(job)),
+        && actionButton(msg("replace_item"), "btn-danger", () => manager.replace(job)),
+      canRetry && actionButton(msg("retry_item"), "btn-danger", () => manager.retry(job)),
+      actionButton(msg("skip_item"), "btn-outline-danger", () => manager.skip(job)),
     ]),
   ]);
 };
 
-const renderJob = (job) => m(
+const renderJob = (job, msg) => m(
   ".upload-monitor__job.d-flex.align-items-start.gap-2.border-bottom",
   { key: job.id },
   [
     m(".flex-grow-1.min-width-0", [
       m(".text-truncate", { title: job.name }, job.name),
-      m(".small.text-secondary", formatBytes(job.size)),
+      job.size !== null && m(".small.text-secondary", formatBytes(job.size)),
     ]),
     m(
       ".small.flex-shrink-0.text-end.upload-monitor__job-status",
       { class: isFailedJob(job) ? "text-danger" : "text-secondary" },
-      jobStatusText(job),
+      jobStatusText(job, msg),
     ),
   ],
 );
@@ -304,6 +300,7 @@ const UploadMonitorBody = {
   view(vnode) {
     const manager = getManager(vnode);
     const modal = vnode.attrs.mode === "modal";
+    const msg = (key, params) => manager.getMessage(key, params);
 
     return m(
       ".upload-monitor__body",
@@ -311,12 +308,27 @@ const UploadMonitorBody = {
       [
         renderFirstError(manager),
         manager.jobs.length === 0
-          ? m(".text-secondary.py-3", "No uploads")
-          : m(".upload-monitor__list", manager.jobs.map(renderJob)),
+          ? m(".text-secondary.py-3", msg("idle"))
+          : m(".upload-monitor__list", manager.jobs.map((job) => renderJob(job, msg))),
       ],
     );
   },
 };
+
+/**
+ * Whether the docked monitor panel is actually on screen.
+ *
+ * The panel is hidden below the `md` breakpoint (`d-none d-md-flex`), so on a
+ * phone or a narrow window a queue has to be shown in the monitor modal
+ * instead.
+ *
+ * @returns {boolean} True when the docked panel is visible.
+ */
+export const isDockedMonitorVisible = () => (
+  typeof window === "undefined"
+  || typeof window.matchMedia !== "function"
+  || window.matchMedia("(min-width: 768px)").matches
+);
 
 /**
  * Panel docked to the bottom-right corner on desktop, without a backdrop.

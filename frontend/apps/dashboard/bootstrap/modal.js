@@ -4,13 +4,14 @@ import { checkAnimationsDisabled, reflow } from "../../../src/util";
 
 // List of all modals
 const modals = new Set();
-let backdropCounter = 0;
 
 // Elements focused when each modal opened, restored in order on close.
 const focusStack = [];
 
 /** Modals currently rendered, in open order; the last one is top-most. */
 const visibleModals = () => Array.from(modals).filter(([, options]) => options.modalShow);
+
+const wantsBackdrop = () => visibleModals().some(([, options]) => options.modalBackdrop);
 
 export const isModalOpen = () => visibleModals().length > 0;
 
@@ -25,9 +26,6 @@ function showModal(component, options = {}) {
   options.modalId = modalArgs;
   options.modalShow = true;
   options.modalBackdrop = component?.backdrop ?? true;
-  if (options.modalBackdrop) {
-    backdropCounter++;
-  }
   if (typeof document !== "undefined") {
     focusStack.push(document.activeElement);
   }
@@ -98,7 +96,8 @@ function closeModal(modalId) {
   // Removes modal from visible and starts fade out / close animation
   const [, options] = modalId;
   if (options.modalClosing) {
-    // Already closing: repeat calls would corrupt the backdrop counter.
+    // Already closing: repeat calls would otherwise try to delete twice or
+    // remove the wrong entry from the registry.
     return;
   }
   options.modalClosing = true;
@@ -107,9 +106,6 @@ function closeModal(modalId) {
     restoreFocus();
   } else {
     options.modalShow = false;
-  }
-  if (options.modalBackdrop) {
-    backdropCounter--;
   }
 }
 
@@ -208,7 +204,7 @@ const ModalsAndBackdrop = {
       Array.from(modals).map(([component, options]) => m(component, options)),
 
       // Render backdrop
-      backdropCounter > 0 && m(".modal-backdrop fade", {
+      wantsBackdrop() && m(".modal-backdrop fade", {
         oncreate: (vnode) => {
           // Trigger a reflow to ensure the initial state is painted
           reflow(vnode.dom);
@@ -278,7 +274,12 @@ const Modal = {
         },
         onremove() {
           // Modal can be already removed by "transitionend" event.
-          removeModal(vnode.attrs.modalId);
+          // Guard against removing the wrong modal when Mithril recreates a
+          // surviving modal in a different array position while the previous
+          // one is fading out (the stale instance must not delete the live one).
+          if (vnode.attrs.modalShow === false) {
+            removeModal(vnode.attrs.modalId);
+          }
         },
       },
       vnode.children,

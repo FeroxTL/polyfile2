@@ -205,6 +205,56 @@ describe("modal removal with animations", () => {
     expect(isModalOpen()).toBe(false);
   });
 
+    it("keeps the backdrop when one modal closes and leaves a second one open", async () => {
+    vi.useFakeTimers();
+    try {
+      const SecondModal = {
+        view(vnode) {
+          return m(Modal, vnode.attrs, m(".modal-dialog", m(".modal-content", [
+            m(".modal-body", "second"),
+          ])));
+        },
+      };
+
+      const first = showModal(TestModal, { onSubmit: vi.fn() });
+      renderModals();
+      // A picker is replaced by another modal in the same event: the first one
+      // is still fading out while the second is already rendered.
+      closeModal(first);
+      showModal(SecondModal, {});
+      renderModals();
+
+      // Let the outgoing modal's fade-out fallback timer fire (no real
+      // transitions in jsdom) and settle Mithril's removal callbacks.
+      vi.advanceTimersByTime(600);
+      await Promise.resolve();
+      vi.advanceTimersByTime(50);
+      await Promise.resolve();
+      renderModals();
+      await Promise.resolve();
+      renderModals();
+
+      // The surviving modal must still be open, with a backdrop behind it.
+      expect(isModalOpen()).toBe(true);
+      expect(root.querySelector(".modal-backdrop")).not.toBe(null);
+      expect(root.querySelector(".modal-dialog").textContent).toBe("second");
+
+      closeTopModal();
+      renderModals();
+      vi.advanceTimersByTime(600);
+      await Promise.resolve();
+      vi.advanceTimersByTime(50);
+      await Promise.resolve();
+      renderModals();
+
+      expect(isModalOpen()).toBe(false);
+      expect(root.querySelector(".modal-backdrop")).toBe(null);
+      expect(root.querySelector(".modal")).toBe(null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("removes the backdrop even when no transitionend ever fires", async () => {
     vi.useFakeTimers();
     try {

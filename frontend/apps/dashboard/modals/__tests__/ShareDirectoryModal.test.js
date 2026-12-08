@@ -453,6 +453,7 @@ describe("ShareDirectoryModal users tab", () => {
 
   afterEach(() => {
     vi.mocked(NodeAccessService.load).mockClear();
+    vi.mocked(NodeAccessService.create).mockClear();
     vi.mocked(NodeAccessService.updateRole).mockClear();
     vi.mocked(NodeAccessService.remove).mockClear();
     vi.mocked(NodeAccessService.revokeAll).mockClear();
@@ -468,6 +469,18 @@ describe("ShareDirectoryModal users tab", () => {
     expect(body).toContain("Pending");
     expect(body).toContain("Revoke");
     expect(body).toContain("Cancel");
+  });
+
+  it("replaces the row instead of duplicating it when a user is shared again", async () => {
+    const updated = { ...ACCEPTED_GRANT, role: "editor" };
+    vi.mocked(NodeAccessService.create).mockResolvedValue(updated);
+    const vnode = usersVnode([ACCEPTED_GRANT, EDITOR_GRANT]);
+    vnode.state.userId = "Bob";
+
+    ShareDirectoryModal.submitUser(vnode);
+    await vi.waitFor(() => {
+      expect(vnode.state.grants).toEqual([EDITOR_GRANT, updated]);
+    });
   });
 
   it("enables the role select for pending offers and read-only records are locked", () => {

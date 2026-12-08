@@ -4,6 +4,9 @@ import { ModalsAndBackdrop } from "../bootstrap/modal";
 import { UploadMonitorDocked } from "../modals/UploadMonitor";
 import { DashboardMobileNavBarView } from "./DashboardMobileNavBarView";
 import { Quota } from "../services/Quota";
+import { UploadManager } from "../services/UploadManager";
+import { CopyManager } from "../services/CopyManager";
+import { MoveManager } from "../services/MoveManager";
 
 const getActiveId = () => {
   const { pathname } = window.location;
@@ -11,6 +14,33 @@ const getActiveId = () => {
     return "sharing";
   }
   return pathname.split("/")[1] || "files";
+};
+
+/**
+ * Docked monitor panels.
+ *
+ * Uploads, copies and moves are separate queues with identical contracts, so
+ * more than one panel can be open at once (a copy running while an upload
+ * finishes). They share one fixed stack in the bottom-right corner instead of
+ * overlapping.
+ */
+export const DockedMonitors = {
+  view() {
+    const panels = [];
+    if (MoveManager.visible) {
+      panels.push(m(UploadMonitorDocked, { manager: MoveManager }));
+    }
+    if (CopyManager.visible) {
+      panels.push(m(UploadMonitorDocked, { manager: CopyManager }));
+    }
+    if (UploadManager.visible) {
+      panels.push(m(UploadMonitorDocked));
+    }
+    if (panels.length === 0) {
+      return null;
+    }
+    return m(".upload-monitor-stack.d-none.d-md-flex.flex-column.gap-2", panels);
+  },
 };
 
 /**
@@ -39,7 +69,7 @@ export const DashboardShell = {
           ])
         ),
       ]),
-      m(UploadMonitorDocked),
+      m(DockedMonitors),
       m(ModalsAndBackdrop),
     ];
   },

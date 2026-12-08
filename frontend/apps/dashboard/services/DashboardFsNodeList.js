@@ -4,7 +4,6 @@ import {normalizePath} from "@polyfile/core/utils/urls";
 import {DashboardFsNode} from "../models/DashboardFsNode";
 import {
   API_V1_FSNODE_BY_ID,
-  API_V1_FSNODE_COPY,
 } from "../constants/endpoints";
 import {ShareService} from "./ShareService";
 
@@ -108,25 +107,6 @@ export class DashboardFsNodeListService extends FsNodeList {
         fsNode.selected = false;
       }
       return data;
-    });
-  }
-
-  /**
-   * Copy a node (with its subtree) into the caller's root.
-   *
-   * The backend duplicates rows and physical objects; the copy belongs to
-   * the current user (or the destination owner when copying through a
-   * shared folder link).
-   *
-   * @param {FsNode} fsNode - Node to copy.
-   * @param {string|null} [parentId] - Destination directory; null = root.
-   * @returns {Promise<Object>} The created copy payload.
-   */
-  // eslint-disable-next-line class-methods-use-this
-  copyFsNode(fsNode, parentId = null) {
-    return m.request(m.buildPathname(API_V1_FSNODE_COPY, { id: fsNode.id }), {
-      method: "POST",
-      body: { parent_id: parentId },
     });
   }
 

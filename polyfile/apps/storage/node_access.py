@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -49,28 +50,28 @@ class NodeAccess:
     def _can_write(self) -> bool:
         return self.role in (NodeAccessGrant.Role.EDITOR, _OWNER_ROLE)
 
-    def as_payload(self, include_node: bool = False) -> dict[str, Any]:
+    def as_payload(self) -> dict[str, Any]:
         can_write = self._can_write
         # An alias row belongs to the recipient: the link name itself can
         # always be renamed or removed, while the content inside stays gated
         # by the grant role.
-        can_manage_link = self.node.owner_id == self.actor.pk
-        payload = {
+        is_owner = self.node.owner_id == self.actor.pk
+        # Both the grant API and the public share API load the node with
+        # ``owner=actor``, and a shared folder link is never a sharing root
+        # (no nested sharing).
+        can_manage_sharing = is_owner and not self.node.is_symlink
+        return {
             "role": self.role,
             "is_shared": self.is_shared,
             "is_link": self.node.is_symlink,
-            "root_id": str(self.root_id),
             "can_read": True,
             "can_write": can_write,
-            "can_rename": can_write or can_manage_link,
-            "can_move": can_write or can_manage_link,
-            "can_trash": can_write or can_manage_link,
-            "can_manage_access": False,
-            "can_manage_public_link": False,
+            "can_rename": can_write or is_owner,
+            "can_move": can_write or is_owner,
+            "can_trash": can_write or is_owner,
+            "can_manage_access": can_manage_sharing,
+            "can_manage_public_link": can_manage_sharing,
         }
-        if include_node:
-            payload["node_id"] = str(self.node.pk)
-        return payload
 
 
 def _load_chain(node: FsNode) -> tuple[FsNode, ...]:
@@ -165,6 +166,205 @@ def get_node_access(
         access_root_id=topmost_match.pk,
         ancestors=() if topmost_match.pk == node.pk else chain[topmost_index:-1],
     )
+
+
+def _load_chains_by_levels(
+    root_ids: Iterable[uuid.UUID],
+) -> dict[uuid.UUID, tuple[uuid.UUID, ...]]:
+    """Load parent chains for many nodes with one query per level.
+
+    ``_load_chain()`` walks a single node level by level, so resolving a whole
+    page of children would repeat the same levels once per row. This variant
+    fetches whole levels in bulk and reuses the chain built one level up, which
+    makes the cost tree depth plus one instead of one walk per row.
+
+    Chains are not owner-scoped here: ``transfer_subtree()`` moves a whole
+    subtree together with its rows, so parent links never cross owners while
+    the tree is consistent, and authorization is still decided by the explicit
+    grant match below rather than by the walk itself.
+
+    Roots that are gone from ``FsNode.active`` (trashed or deleted) are left out
+    of the result entirely: callers treat a missing chain as "unreachable"
+    instead of silently granting access through a stale parent link.
+
+    :return: ``{root_id: chain}`` ordered oldest ancestor first, root last.
+    """
+
+    wanted = {pk for pk in root_ids if pk is not None}
+    parents: dict[uuid.UUID, uuid.UUID | None] = {}
+
+    while wanted:
+        rows = list(FsNode.active.filter(id__in=wanted).only("id", "parent_id"))
+        found = {row.id: row.parent_id for row in rows}
+        if not found:
+            # Everything still pending is gone from the active set.
+            break
+
+        wanted = set()
+        for node_id, parent_id in found.items():
+            parents[node_id] = parent_id
+            if parent_id is None or parent_id in parents:
+                continue
+            wanted.add(parent_id)
+
+    return {
+        root_id: _chain_up_to(root_id, parents)
+        for root_id in root_ids
+        if root_id is not None and root_id in parents
+    }
+
+
+def _chain_up_to(node_id: uuid.UUID, parents: dict[uuid.UUID, uuid.UUID | None]) -> tuple[uuid.UUID, ...]:
+    """Return the chain of ``node_id`` itself, oldest ancestor first.
+
+    Mirrors ``_load_chain()`` without loading rows, so batch resolution can
+    reuse one parent map for the whole page. Cycles are cut off at the node
+    that was already visited.
+    """
+
+    ancestors: list[uuid.UUID] = []
+    seen = {node_id}
+    current = node_id
+
+    while True:
+        parent_id = parents.get(current)
+        if parent_id is None or parent_id in seen:
+            break
+        seen.add(parent_id)
+        ancestors.append(parent_id)
+        current = parent_id
+
+    return tuple(reversed([node_id, *ancestors]))
+
+
+def _match_chain_grants(
+    chain_ids: tuple[uuid.UUID, ...],
+    grants_by_node: dict[uuid.UUID, list[NodeAccessGrant]],
+) -> tuple[str, uuid.UUID, NodeAccessGrant] | None:
+    """Pick the strongest grant that reaches ``chain_ids``.
+
+    Returns ``(role, access_root_id, matched_grants)`` or ``None`` when no
+    accepted grant on the chain belongs to this actor. The role is the max over
+    every grant found on the chain and ``access_root_id`` the outermost node
+    carrying a match, so a batched row cannot end up with a different answer
+    than ``get_node_access()`` for the same row.
+    """
+
+    matched_ids = {node_id for node_id in chain_ids if grants_by_node.get(node_id)}
+    if not matched_ids:
+        return None
+
+    matched_grants: list[NodeAccessGrant] = []
+    access_root_id: uuid.UUID | None = None
+    for node_id in reversed(chain_ids):
+        grants = grants_by_node.get(node_id) or ()
+        matched_grants.extend(grants)
+        if not grants:
+            continue
+        # Chain is ordered oldest ancestor first, so the last match while
+        # walking backwards is the outermost one.
+        access_root_id = node_id
+
+    effective_role = max(
+        (grant.role for grant in matched_grants),
+        key=lambda role: _ROLE_ORDER.get(role, -1),
+    )
+    return effective_role, access_root_id or chain_ids[-1], tuple(matched_grants)
+
+
+def get_many_node_access(
+    actor: User,
+    children: Iterable[FsNode],
+) -> dict[uuid.UUID, NodeAccess]:
+    """Batch-resolve effective access for one page of listing children.
+
+    Per-row ``get_node_access()`` costs a chain walk plus a grant query for
+    every child, so exposing the same capability payload in listings turned a
+    page into hundreds of queries. Every row here is resolved from a shared
+    parent map and a single grant lookup:
+
+    - Rows the actor owns take the owner branch without any query at all, which
+      makes an own-tree page completely free.
+    - Symlink rows resolve against their ``link_target`` chain, the same way a
+      single alias listing does. The alias row itself carries no grants, so
+      neither is it used as a grant anchor.
+    - A row with no accepted grant on its chain gets a read-only payload rather
+      than nothing: listings must never render a folder without ``access`` nor
+      claim more than the user actually holds. Each row is resolved from its own
+      ancestor chain, so the listed directory need not be passed in.
+
+    :param actor: The authenticated user whose effective permissions are
+        resolved for every row of the page.
+    :param children: Iterable of listing rows, including trashed-free active
+        ones. Rows without a primary key are skipped.
+    :return: Mapping ``{node_id: NodeAccess}`` for the rows that resolved. A
+        missing key means no payload could be attached (see above).
+    """
+
+    rows = [row for row in children if row.pk is not None]
+    resolved: dict[uuid.UUID, NodeAccess] = {}
+    if not rows or actor is None:
+        return resolved
+
+    pending_rows: list[FsNode] = []
+    for row in rows:
+        if not row.is_symlink and row.owner_id == actor.pk:
+            resolved[row.pk] = NodeAccess(actor=actor, node=row, role=_OWNER_ROLE)
+        else:
+            pending_rows.append(row)
+
+    if not pending_rows:
+        return resolved
+
+    # Aliases resolve through their target; own rows resolve through themselves.
+    target_of: dict[uuid.UUID, uuid.UUID] = {}
+    wanted_ids: set[uuid.UUID] = set()
+    for row in pending_rows:
+        if row.is_symlink and row.link_target_id is not None:
+            target_of[row.pk] = row.link_target_id
+            wanted_ids.add(row.link_target_id)
+        else:
+            wanted_ids.add(row.pk)
+
+    chains = _load_chains_by_levels(wanted_ids)
+
+    needed_ids: set[uuid.UUID] = set()
+    for chain in chains.values():
+        needed_ids.update(chain)
+
+    grants_by_node: dict[uuid.UUID, list[NodeAccessGrant]] = {}
+    if needed_ids:
+        for grant in NodeAccessGrant.active.filter(
+            _access_q(actor, tuple(sorted(needed_ids))),
+        ).only("node_id", "role", "created_at"):
+            grants_by_node.setdefault(grant.node_id, []).append(grant)
+
+    for row in pending_rows:
+        if row.is_symlink and row.link_target_id is not None:
+            chain_ids = chains.get(target_of[row.pk], ())
+        else:
+            chain_ids = chains.get(row.pk, ())
+
+        match = _match_chain_grants(chain_ids, grants_by_node) if chain_ids else None
+        if match is None:
+            # Nothing accepted reaches this row (or the target is gone).
+            resolved[row.pk] = NodeAccess(
+                actor=actor,
+                node=row,
+                role=NodeAccessGrant.Role.VIEWER.value,
+            )
+            continue
+
+        role_name, access_root_id, matched_grants = match
+        resolved[row.pk] = NodeAccess(
+            actor=actor,
+            node=row,
+            role=role_name,
+            grants=matched_grants,
+            access_root_id=access_root_id,
+        )
+
+    return resolved
 
 
 def is_read_access(actor: User, node: FsNode) -> bool:
@@ -293,8 +493,10 @@ def create_or_activate_grant(
     existing.revoked_at = None
     if not still_accepted:
         existing.state = NodeAccessGrant.State.PENDING
+        # A re-offer is a new offer: refresh its TTL and the daily ceiling.
+        existing.created_at = timezone.now()
     existing.save(
-        update_fields=("role", "revoked_at", "state", "updated_at"),
+        update_fields=("role", "revoked_at", "state", "created_at", "updated_at"),
     )
     return existing
 
@@ -401,6 +603,8 @@ def accept_grant(actor: User, grant_id: uuid.UUID) -> NodeAccessGrant:
     grant = _recipient_grant(actor, grant_id)
     if grant.state != NodeAccessGrant.State.PENDING:
         raise BadRequest(detail="Only a pending offer can be accepted")
+    if grant_status(grant) == "expired":
+        raise BadRequest(detail="This offer has expired")
     if grant.node.trashed_at is not None or grant.node.trash_retained_at is not None:
         raise BadRequest(detail="This folder is not available")
     grant.state = NodeAccessGrant.State.ACCEPTED
@@ -428,7 +632,7 @@ def leave_grant(actor: User, grant_id: uuid.UUID) -> NodeAccessGrant:
     return grant
 
 
-def revoke_grant(grant: NodeAccessGrant, *, actor: User | None = None) -> NodeAccessGrant:
+def revoke_grant(grant: NodeAccessGrant) -> NodeAccessGrant:
     if grant.revoked_at is None:
         grant.revoked_at = timezone.now()
         grant.save(update_fields=("revoked_at", "updated_at"))
@@ -534,6 +738,7 @@ def grant_payload(grant: NodeAccessGrant) -> dict[str, object]:
         "role": grant.role,
         "state": grant.state,
         "status": grant_status(grant),
+        "link_node_id": str(grant.link_node_id) if grant.link_node_id else None,
         "created_at": grant.created_at.isoformat(),
         "updated_at": grant.updated_at.isoformat(),
         "revoked_at": grant.revoked_at.isoformat() if grant.revoked_at else None,

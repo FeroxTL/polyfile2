@@ -68,7 +68,6 @@ class NodeAccessPayloadSchema(Schema):
     id = fields.UUID(dump_only=True, allow_none=True)
     role = fields.Str(dump_only=True, required=True)
     is_shared = fields.Bool(dump_only=True)
-    root_id = fields.UUID(dump_only=True, allow_none=True)
     can_read = fields.Bool(dump_only=True)
     can_write = fields.Bool(dump_only=True)
     can_rename = fields.Bool(dump_only=True)
@@ -167,7 +166,7 @@ class FsNodeItemSchema(Schema):
         access = getattr(obj, "_fs_node_access", None)
         if access is None or not obj.pk:
             return None
-        return access.as_payload(include_node=True)
+        return access.as_payload()
 
     @staticmethod
     def get_preview_urls(obj: FsNode) -> dict[str, str]:

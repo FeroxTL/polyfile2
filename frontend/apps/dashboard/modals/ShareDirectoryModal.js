@@ -573,7 +573,9 @@ const ShareDirectoryModal = {
       role: state.userRole,
     })
       .then((grant) => {
-        state.grants = [...grants, grant];
+        // The API returns the existing grant when the same user is shared
+        // again: replace that row instead of adding a duplicate.
+        state.grants = [...grants.filter((item) => item.id !== grant.id), grant];
         state.userId = "";
       })
       .catch((error) => {

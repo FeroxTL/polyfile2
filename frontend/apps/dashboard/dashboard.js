@@ -34,12 +34,16 @@ const openRenameModal = (fsNode) => {
   showModal(RenameFsNodeModal, { fsNode });
 };
 
-const openMoveModal = (fsNode) => {
-  showModal(MoveFsNodeModal, { fsNode });
+const openMoveModal = (selectedList = null) => {
+  showModal(MoveFsNodeModal, {
+    selectedList: selectedList || DashboardFsNodeList.getSelected(),
+  });
 };
 
-const openCopyModal = (fsNode) => {
-  showModal(CopyFsNodeModal, { fsNode });
+const openCopyModal = (selectedList = null) => {
+  showModal(CopyFsNodeModal, {
+    selectedList: selectedList || DashboardFsNodeList.getSelected(),
+  });
 };
 
 const openArchiveDownloadModal = (fsNode) => {

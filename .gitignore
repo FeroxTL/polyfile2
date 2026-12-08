@@ -24,6 +24,7 @@ local
 coverage/
 .playwright-mcp/
 vitest
+.vitest-*
 npm-cache
 unsloth-*
 

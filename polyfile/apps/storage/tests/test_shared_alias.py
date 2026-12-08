@@ -95,10 +95,53 @@ class AliasListingTests(AliasTestBase):
         self.assertEqual(deeper.status_code, 200, deeper.content)
         data = deeper.json()
         self.assertEqual(data["current"]["id"], str(self.subdir.pk))
-        self.assertEqual(data["current"]["access"]["root_id"], str(self.target.pk))
+        # Access is resolved through the shared target; role/is_shared capture
+        # that (the access root is internal, no longer part of the payload).
+        self.assertEqual(data["current"]["access"]["is_shared"], True)
         self.assertEqual(
             data["ancestors"],
             [{"id": str(self.alias.pk), "name": self.alias.name}],
+        )
+
+    def test_access_can_write_reflects_the_share_role_on_alias_rows(self):
+        docs = FsNodeDirectoryFactory(
+            name="Docs", owner=self.recipient, storage=self.storage,
+        )
+        FsNodeFileFactory(
+            name="notes.txt", owner=self.recipient, storage=self.storage, parent=docs,
+        )
+        self.alias.parent = docs
+        self.alias.save(update_fields=("parent",))
+
+        self.client.force_login(self.recipient)
+        response = self.client.get(
+            reverse("fs_node_by_id", kwargs={"node_id": docs.pk}),
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = {row["name"]: row for row in response.json()["children"]}
+        # ``access.can_write`` is the only write flag alias rows carry.
+        self.assertTrue(
+            rows[self.alias.name]["access"]["can_write"],
+        )
+        # A link is never a sharing root: no nested grants or public links.
+        self.assertFalse(rows[self.alias.name]["access"]["can_manage_access"])
+        self.assertFalse(
+            rows[self.alias.name]["access"]["can_manage_public_link"],
+        )
+        # A plain node has no link fields, but capabilities still answer.
+        self.assertIsNone(rows["notes.txt"]["link_target_id"])
+        self.assertTrue(rows["notes.txt"]["access"]["can_write"])
+
+        # A view-only grant disables the destination for the recipient.
+        grant = NodeAccessGrant.objects.get(node=self.target, user=self.recipient)
+        grant.role = NodeAccessGrant.Role.VIEWER
+        grant.save(update_fields=("role",))
+        response = self.client.get(
+            reverse("fs_node_by_id", kwargs={"node_id": docs.pk}),
+        )
+        rows = {row["name"]: row for row in response.json()["children"]}
+        self.assertFalse(
+            rows[self.alias.name]["access"]["can_write"],
         )
 
     def test_alias_nested_in_own_folder_keeps_breadcrumbs(self):
