@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-import { FsNodeList } from "../FsNodeList";
+import { FsNodeList, makeServerComparator } from "../FsNodeList";
+
+describe("makeServerComparator()", () => {
+  it("sorts shared folder links together with directories", () => {
+    const comparator = makeServerComparator("name", "asc");
+    const alias = { name: "S", type: "symlink" };
+    const directory = { name: "zeta", type: "directory" };
+    const file = { name: "aaa", type: "file" };
+
+    expect(comparator(alias, directory)).toBeLessThanOrEqual(0);
+    expect(comparator(alias, file)).toBeLessThan(0);
+  });
+});
 
 describe("FsNodeList.load()", () => {
   afterEach(() => {
@@ -115,6 +127,34 @@ describe("FsNodeList.load()", () => {
 
     expect(list.path).toBe("/sub");
     expect(list.pathSegments).toEqual(["sub"]);
+  });
+});
+
+describe("FsNodeList.canWrite", () => {
+  const loadCurrent = async (current) => {
+    vi.spyOn(m, "request").mockResolvedValue({
+      current,
+      ancestors: [],
+      children: [],
+    });
+    const list = new FsNodeList();
+    await list.load("/api/v1/fs-node/", { path: "/" });
+    return list;
+  };
+
+  it("is enabled for the owner and the editor of a shared folder", async () => {
+    expect((await loadCurrent({ access: { role: "owner", can_write: true } })).canWrite).toBe(true);
+    expect((await loadCurrent({ access: { role: "editor", can_write: true } })).canWrite).toBe(true);
+  });
+
+  it("is disabled for a viewer-only shared folder", async () => {
+    const list = await loadCurrent({ access: { role: "viewer", can_write: false } });
+    expect(list.canWrite).toBe(false);
+  });
+
+  it("stays enabled while the access payload has not loaded yet", async () => {
+    expect((await loadCurrent({})).canWrite).toBe(true);
+    expect(new FsNodeList().canWrite).toBe(true);
   });
 });
 

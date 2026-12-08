@@ -41,8 +41,25 @@ describe("Uploader.uploadFile()", () => {
     expect(event.target.value).toBe("");
   });
 
-  it("captures the virtual root when there is no current node", () => {
-    DashboardFsNodeList.current = null;
+  it("uploads into the shared folder link the user is browsing", () => {
+    // The listing current node is the alias; its id goes to the backend,
+    // which dereferences it to the owner's target directory.
+    DashboardFsNodeList.current = {
+      id: "aaaaaaaa-1111-1111-1111-111111111111",
+      name: "S",
+      type: "symlink",
+    };
+    const event = createEvent(["report.pdf"]);
+
+    uploadFile(event);
+
+    expect(UploadManager.enqueueFiles).toHaveBeenCalledWith(
+      [{ name: "report.pdf" }],
+      "aaaaaaaa-1111-1111-1111-111111111111",
+    );
+  });
+
+  it("captures the virtual root when there is no current node", () => {    DashboardFsNodeList.current = null;
     const event = createEvent(["report.pdf"]);
 
     uploadFile(event);

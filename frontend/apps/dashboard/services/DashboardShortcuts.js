@@ -93,7 +93,7 @@ export const createDashboardKeymap = ({ list, openRemove, onActivate, onNavigate
       m.redraw();
     },
     "Delete": (event) => {
-      if (!guard(event) || list.getSelected().length === 0) {
+      if (!guard(event) || !list.canWrite || list.getSelected().length === 0) {
         return;
       }
       event.preventDefault();
@@ -101,7 +101,7 @@ export const createDashboardKeymap = ({ list, openRemove, onActivate, onNavigate
       m.redraw();
     },
     "Shift+Delete": (event) => {
-      if (!guard(event) || list.getSelected().length === 0) {
+      if (!guard(event) || !list.canWrite || list.getSelected().length === 0) {
         return;
       }
       event.preventDefault();

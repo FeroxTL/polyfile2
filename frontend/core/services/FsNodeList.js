@@ -36,6 +36,14 @@ const compareValues = (a, b) => {
 };
 
 /**
+ * Whether the node is grouped with directories (directories and symlinks).
+ *
+ * @param {{type: string}} node - FsNode-like object.
+ * @returns {boolean} `true` for directories and symlinks.
+ */
+const isDirectoryNode = (node) => node.type === "directory" || node.type === "symlink";
+
+/**
  * Client-side comparator matching the canonical server-side listing order.
  *
  * Used only for optimistic inserts and in-place updates: paginated listings
@@ -46,8 +54,8 @@ const compareValues = (a, b) => {
  * @returns {Function} Comparator for two FsNode-like objects.
  */
 export const makeServerComparator = (sort, order) => (a, b) => {
-  const aDirectory = a.type === "directory";
-  const bDirectory = b.type === "directory";
+  const aDirectory = isDirectoryNode(a);
+  const bDirectory = isDirectoryNode(b);
   if (aDirectory !== bDirectory) {
     return aDirectory ? -1 : 1;
   }
@@ -136,6 +144,19 @@ export class FsNodeList {
 
   get is_loading() {
     return this.xhr !== null && this.xhr.readyState !== XHR_READY_STATE_DONE;
+  }
+
+  /**
+   * Whether creating nodes in the current directory is allowed.
+   *
+   * Mirrors the server-side `current.access.can_write` flag (owner or editor
+   * of a shared folder). The flag is only a UX hint: unknown (null) access
+   * keeps the actions enabled, and the backend is the real gate.
+   *
+   * @returns {boolean}
+   */
+  get canWrite() {
+    return this.current?.access?.can_write !== false
   }
 
   /**

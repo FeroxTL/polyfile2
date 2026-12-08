@@ -13,6 +13,7 @@ from polyfile.apps.storage.models import (
     FsNodeArchiveJob,
     FsNodeDeletionJob,
     FsStorage,
+    NodeAccessGrant,
     PendingObjectDeletion,
 )
 
@@ -36,7 +37,7 @@ class FsNodeAdmin(admin.ModelAdmin):
         "display_is_trash_retained",
     )
     list_filter = ("storage", "type", "deleted_at", "trashed_at", "trash_retained_at")
-    raw_id_fields = ("storage", "owner", "parent")
+    raw_id_fields = ("storage", "owner", "parent", "link_target", "trashed_by")
     readonly_fields = (
         "size",
         "mime_type",
@@ -101,6 +102,25 @@ class PendingObjectDeletionAdmin(admin.ModelAdmin):
     search_fields = ("object_key", "node_uuid")
     readonly_fields = ("created_at",)
     date_hierarchy = "created_at"
+
+
+@admin.register(NodeAccessGrant)
+class NodeAccessGrantAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "node",
+        "user",
+        "role",
+        "state",
+        "link_node",
+        "revoked_at",
+        "created_by",
+        "updated_at",
+    )
+    list_filter = ("role", "state", "revoked_at")
+    raw_id_fields = ("node", "user", "created_by", "link_node")
+    search_fields = ("id", "node__name", "user__username")
+    readonly_fields = ("created_at", "updated_at")
 
 
 @admin.register(FsNodeArchiveJob)

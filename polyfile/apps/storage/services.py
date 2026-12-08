@@ -16,12 +16,19 @@ from polyfile.core.exceptions import PermissionDenied
 
 def has_download_access(user, fs_node: FsNode) -> bool:
     """
-    Check if user has access to download the file.
+    Check if user may download the node.
 
-    Currently only owner can download. In the future, this can be extended
-    to support shared access, group permissions, etc.
+    ``owner`` remains the canonical owner. Authenticated users may also access
+    active personal ``NodeAccessGrant`` records. Public links still use
+    ``skip_permission_check`` in ``serve_file`` and do not pass an arbitrary
+    authenticated actor here.
     """
-    return isinstance(user, User) and fs_node.owner_id == user.id
+    if not isinstance(user, User):
+        return False
+    from polyfile.apps.storage.node_access import is_read_access
+
+    return is_read_access(user, fs_node)
+
 
 def serve_file(request: HttpRequest, fs_node: FsNode, skip_permission_check: bool = False) -> HttpResponseBase:
     """Serve static files below a given point in the directory structure."""
@@ -31,7 +38,7 @@ def serve_file(request: HttpRequest, fs_node: FsNode, skip_permission_check: boo
         raise Http404(_('Directory indexes are not allowed here.'))
 
     if not skip_permission_check and not has_download_access(request.user, fs_node):
-        # We assume the user is provided in the request (e.g. via auth)
+        # We assume the user is provided in the request (e.g., via auth)
         # If it's a public share, we handle the user context in the view
         raise PermissionDenied(_('You do not have access to this file'))
 

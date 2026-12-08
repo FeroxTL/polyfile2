@@ -173,6 +173,62 @@ describe("modal keybindings", () => {
   });
 });
 
+describe("modal removal with animations", () => {
+  beforeEach(() => {
+    // Animations enabled: closing fades out before the node is detached.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  });
+
+  const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+  it("removes the dialog and the backdrop once the fade ends", async () => {
+    const modalId = showModal(TestModal, { onSubmit: vi.fn() });
+    renderModals();
+    closeModal(modalId);
+    renderModals();
+
+    // A redraw while the fade is running must not arm a second listener.
+    renderModals();
+    const dialog = root.querySelector(".modal");
+    const backdrop = root.querySelector(".modal-backdrop");
+    expect(dialog).not.toBe(null);
+    expect(backdrop).not.toBe(null);
+
+    dialog.dispatchEvent(new TransitionEvent("transitionend", { bubbles: true }));
+    backdrop.dispatchEvent(new TransitionEvent("transitionend", { bubbles: true }));
+    await flush();
+    renderModals();
+    await flush();
+
+    expect(root.querySelector(".modal-backdrop")).toBe(null);
+    expect(root.querySelector(".modal")).toBe(null);
+    expect(isModalOpen()).toBe(false);
+  });
+
+  it("removes the backdrop even when no transitionend ever fires", async () => {
+    vi.useFakeTimers();
+    try {
+      const modalId = showModal(TestModal, { onSubmit: vi.fn() });
+      renderModals();
+      closeModal(modalId);
+      renderModals();
+      expect(root.querySelector(".modal-backdrop")).not.toBe(null);
+
+      // The transition may have finished before the listener was attached.
+      const fadeTimeoutMs = 1000;
+      vi.advanceTimersByTime(fadeTimeoutMs);
+      await Promise.resolve();
+      renderModals();
+      await Promise.resolve();
+
+      expect(root.querySelector(".modal-backdrop")).toBe(null);
+      expect(isModalOpen()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("modal focus management", () => {
   it("restores focus to the previously focused element on close", () => {
     const button = document.createElement("button");

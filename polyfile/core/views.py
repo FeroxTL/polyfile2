@@ -1,16 +1,26 @@
 import json
 from dataclasses import asdict
 from pathlib import PurePosixPath
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 from django.contrib.auth.decorators import login_required
-from django.http import FileResponse, Http404, HttpRequest, HttpResponse
+from django.http import (
+    FileResponse,
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseRedirect,
+)
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.static import serve
 
 from polyfile.apps.accounts.models import User
 from polyfile.apps.accounts.utils import get_sidebar_urls
-from polyfile.apps.storage.managers import get_fs_node_by_path_name
+from polyfile.apps.storage.managers import (
+    get_fs_node_ancestors,
+    get_fs_node_by_path_name,
+)
 from polyfile.apps.storage.models import FsNode
 
 
@@ -46,6 +56,32 @@ def dashboard_view(request: HttpRequest) -> HttpResponse:
     return render(request, "file_list.html", context={
         "dashboard_urls": dashboard_urls,
     })
+
+
+@login_required
+def sharing_folder_redirect_view(request: HttpRequest, node_id: str) -> HttpResponse:
+    """Redirect legacy ``/sharing/folders/<uuid>`` links into the /files tree.
+
+    The shared folder now lives as the recipient's alias in their own tree;
+    the redirect goes to its display path. Without an alias (no grant, not
+    accepted or a foreign UUID) the folders list is shown instead.
+    """
+    alias = FsNode.objects.filter(
+        owner=request.user,
+        link_target_id=node_id,
+        type=FsNode.TypeChoices.SYMLINK,
+        deleted_at__isnull=True,
+        trashed_at__isnull=True,
+        trash_retained_at__isnull=True,
+    ).first()
+    if alias is None:
+        return HttpResponseRedirect(reverse("sharing_dashboard_folders"))
+
+    names = [
+        *(ancestor.name for ancestor in get_fs_node_ancestors(request.user, alias.pk)),
+        alias.name,
+    ]
+    return HttpResponseRedirect(quote(f"/files/{'/'.join(names)}", safe="/"))
 
 
 def serve_docs(request, path: str, document_root: str) -> HttpResponse | FileResponse:

@@ -16,6 +16,7 @@ export class ShareListService {
     this.status = DEFAULT_STATUS;
     this.isLoading = false;
     this.error = null;
+    this.actionError = null;
   }
 
   load(options = {}) {
@@ -28,6 +29,7 @@ export class ShareListService {
     this.pageSize = pageSize;
     this.isLoading = true;
     this.error = null;
+    this.actionError = null;
 
     const query = {
       status,

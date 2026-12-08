@@ -15,7 +15,9 @@ from polyfile.apps.storage import (
     search_service,
     trash_service,
 )
+from polyfile.apps.storage.copy_service import copy_fs_node
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
+from polyfile.apps.storage.node_access import get_node_access
 from polyfile.apps.storage.trash_service import (
     empty_trash,
     purge_trash_entry,
@@ -117,8 +119,10 @@ class FsNodeListApiView(BaseApiView):
             )
 
         fs_node = trash_fs_node(user=request.user, node_id=node_id)
+        with schemas.ShareUrlRequestContext(request):
+            data = schemas.TrashEntrySchema().dump(fs_node)
         return http.JsonResponse(
-            data=schemas.TrashEntrySchema().dump(fs_node),
+            data=data,
             status=200,
         )
 
@@ -216,10 +220,11 @@ class FsNodePreviewApiView(BaseApiView):
             raise exceptions.NotFound('Preview variant not found.')
 
         try:
-            fs_node = FsNode.active.get(id=node_id, owner=request.user)
+            access = get_node_access(request.user, node_id)
         except FsNode.DoesNotExist:
             raise exceptions.NotFound('Preview not found.')
 
+        fs_node = access.node
         path = preview_service.get_preview(fs_node, variant)
         if path is None:
             raise exceptions.NotFound('Preview not found.')
@@ -290,6 +295,32 @@ class FsNodeCreateApiView(CreateApiView):
         return schemas.FsNodeItemSchema().dump(cls.create_node(request))
 
 
+class FsNodeCopyApiView(BaseApiView):
+    """Copy a node (with its subtree) into the caller's tree."""
+
+    serializer_class = schemas.FsNodeCopyRequestSchema
+
+    @classmethod
+    def post(cls, request: RequestType, node_id: uuid.UUID) -> http.JsonResponse:
+        """Copy the node; ``parent_id`` defaults to the caller's root."""
+        assert request.user.is_authenticated and isinstance(request.user, User)
+
+        try:
+            params = cls.load_params(request)
+        except marshmallow.ValidationError as e:
+            raise exceptions.FieldValidationError(detail=e.messages)
+
+        copy = copy_fs_node(
+            user=request.user,
+            node_id=node_id,
+            parent_id=params["parent_id"],
+        )
+        return cls.json_response(
+            schemas.FsNodeItemSchema().dump(copy),
+            status=201,
+        )
+
+
 class FsNodeMkdirApiView(FsNodeCreateApiView):
     """Create FsNode(type=directory)."""
     fs_node_type = FsNode.TypeChoices.DIRECTORY
@@ -331,9 +362,10 @@ class TrashListApiView(BaseApiView):
         """List the user's visible trash entries, newest first."""
         assert request.user.is_authenticated and isinstance(request.user, User)
 
-        data = schemas.TrashListResponseSchema().dump({
-            "entries": trash_service.get_trash_roots(request.user),
-        })
+        with schemas.ShareUrlRequestContext(request):
+            data = schemas.TrashListResponseSchema().dump({
+                "entries": trash_service.get_trash_roots(request.user),
+            })
         return http.JsonResponse(data=data)
 
 

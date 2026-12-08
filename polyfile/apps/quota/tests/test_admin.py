@@ -101,6 +101,12 @@ class UserAdminQuotaTests(QuotaAdminTestCase):
                 "username": user.username,
                 "date_joined_0": "2024-01-01",
                 "date_joined_1": "00:00:00",
+                # The privacy settings inline ships with the user page too;
+                # its management form must be present for the POST to save.
+                "settings-TOTAL_FORMS": "0",
+                "settings-INITIAL_FORMS": "0",
+                "settings-MIN_NUM_FORMS": "0",
+                "settings-MAX_NUM_FORMS": "0",
                 "quota_override-TOTAL_FORMS": "0",
                 "quota_override-INITIAL_FORMS": "0",
                 "quota_override-MIN_NUM_FORMS": "0",

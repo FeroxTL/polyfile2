@@ -102,6 +102,40 @@ describe("TrashDashboardView", () => {
     expect(buttons).toHaveLength(1);
   });
 
+  it("hides 'Empty trash' when every entry belongs to a foreign tree", () => {
+    TrashList.entries = [{ ...ENTRY_A, is_shared: true, can_purge: false }];
+    const vnode = { state: { service: TrashList } };
+    expect(findButtons(render(vnode))).toHaveLength(0);
+  });
+
+  it("marks entries trashed inside shared folders", () => {
+    TrashList.entries = [{
+      ...ENTRY_A,
+      is_shared: true,
+      owner: "Alice",
+      trashed_by: "Bob",
+      can_purge: false,
+    }];
+    const vnode = { state: { service: TrashList } };
+    const text = treeText(render(vnode));
+
+    expect(text).toContain("Shared");
+    expect(text).toContain("deleted by Bob");
+  });
+
+  it("disables permanent deletion for entries the user can not purge", () => {
+    TrashList.entries = [{ ...ENTRY_A, is_shared: true, can_purge: false }];
+    TrashList.toggleSelected(ENTRY_A.id);
+    const vnode = { state: { service: TrashList } };
+
+    const buttons = findButtons(render(vnode));
+    const deletePermanently = buttons.find((button) => (
+      JSON.stringify(button.children).includes("Delete permanently")
+    ));
+
+    expect(deletePermanently.attrs.disabled).toBe(true);
+  });
+
   it("shows restore/delete actions when entries are selected", () => {
     TrashList.entries = [ENTRY_A, ENTRY_B];
     TrashList.toggleSelected(ENTRY_A.id);

@@ -4,7 +4,8 @@ import { NavLink } from "./bootstrap/navlink";
 import Collapse from "./bootstrap/collapse";
 import {showModal} from "./bootstrap/modal";
 import { uploadFile } from "./modals/Uploader";
-import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL } from "./constants/endpoints";
+import { DashboardFsNodeList } from "./services/DashboardFsNodeList";
+import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL, SETTINGS_SECURITY_DASHBOARD_URL } from "./constants/endpoints";
 import { QuotaWidget } from "./components/QuotaWidget";
 import { FavoriteSection } from "./components/FavoriteSection";
 import Button from "@polyfile/core/ui-kit/button";
@@ -32,6 +33,9 @@ const SidebarProfileAccordion = {
               class: "accordion-collapse",
             }, m("div", [
               m("ul.list-group list-group-flush", [
+                m("li.list-group-item", m(NavLink, {
+                  href: SETTINGS_SECURITY_DASHBOARD_URL,
+                }, "Settings")),
                 m("li.list-group-item", m(Button, {
                   selector: "button",
                   class: "nav-link text-danger",
@@ -60,6 +64,8 @@ export const DashboardSideBar = {
     const items = vnode.attrs.items || [];
     const adminItems = items.filter((item) => item.id === "admin");
     const navItems = items.filter((item) => item.id !== "admin");
+    const { canWrite } = DashboardFsNodeList;
+    const readOnlyHint = canWrite ? null : "This folder is read-only";
 
     const renderNavItem = (item) => m("li.nav-item", { key: item.id }, m(NavLink, {
       href: item.url,
@@ -86,13 +92,21 @@ export const DashboardSideBar = {
 
         // Upload and Create Buttons
         m(".pt-3 border-top", [
-          m("label.btn btn-primary w-100 mb-2", [
+          m("label.btn btn-primary w-100 mb-2", {
+            class: canWrite ? "" : "disabled",
+            title: readOnlyHint,
+          }, [
             m("span.fa fa-upload[aria-hidden=true]"), " ", "Upload",
             m("input.visually-hidden w-100[type=file][multiple]", {
+              disabled: !canWrite,
+              tabindex: canWrite ? null : "-1",
               onchange: uploadFile,
             }),
           ]),
           m("button.btn btn-outline-secondary w-100", {
+            class: canWrite ? "" : "disabled",
+            disabled: !canWrite,
+            title: readOnlyHint,
             onclick: () => showModal(CreateDirectoryModal),
           }, [m("span.fa fa-folder-plus[aria-hidden=true]"), " ", "Create"]),
         ]),

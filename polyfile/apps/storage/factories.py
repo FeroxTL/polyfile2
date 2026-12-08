@@ -6,6 +6,7 @@ from polyfile.apps.storage.models import (
     FsNodeArchiveItem,
     FsNodeArchiveJob,
     FsStorage,
+    NodeAccessGrant,
     PendingObjectDeletion,
 )
 from polyfile.contrib.backends.base import StorageBackend
@@ -66,6 +67,17 @@ class FsNodeFileFactory(FsNodeDirectoryFactory):
     name = factory.Faker("file_name", extension='')
     size = factory.Faker("random_int")
     mime_type = factory.Faker("mime_type")
+
+
+class NodeAccessGrantFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = NodeAccessGrant
+
+    node = factory.SubFactory(FsNodeDirectoryFactory)
+    user = factory.SubFactory(UserFactory)
+    role = NodeAccessGrant.Role.VIEWER
+    state = NodeAccessGrant.State.ACCEPTED
+    created_by = factory.SubFactory(UserFactory)
 
 
 class PendingObjectDeletionFactory(factory.django.DjangoModelFactory):

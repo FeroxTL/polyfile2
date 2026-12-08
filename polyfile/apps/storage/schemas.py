@@ -62,6 +62,22 @@ class PathField(fields.Field[str]):
 # == FsNode list ==
 
 
+class NodeAccessPayloadSchema(Schema):
+    """Effective access context for an FsNode response."""
+
+    id = fields.UUID(dump_only=True, allow_none=True)
+    role = fields.Str(dump_only=True, required=True)
+    is_shared = fields.Bool(dump_only=True)
+    root_id = fields.UUID(dump_only=True, allow_none=True)
+    can_read = fields.Bool(dump_only=True)
+    can_write = fields.Bool(dump_only=True)
+    can_rename = fields.Bool(dump_only=True)
+    can_move = fields.Bool(dump_only=True)
+    can_trash = fields.Bool(dump_only=True)
+    can_manage_access = fields.Bool(dump_only=True)
+    can_manage_public_link = fields.Bool(dump_only=True)
+
+
 class FsNodeListPaginationRequestParams(typing.TypedDict):
     """Pagination params shared by FsNode listings."""
     limit: int
@@ -111,6 +127,8 @@ class FsNodeItemSchema(Schema):
     parent_id = fields.UUID(dump_only=True, allow_none=True)
     name = fields.Str(required=True, allow_none=False)
     type = fields.Str(dump_only=True)
+    link_target_id = fields.Method("get_link_target_id", dump_only=True, allow_none=True)
+    link_state = fields.Method("get_link_state", dump_only=True, allow_none=True)
     created_at = fields.DateTime(dump_only=True)
     modified_at = fields.DateTime(dump_only=True)
     size = fields.Int(dump_only=True)
@@ -119,6 +137,37 @@ class FsNodeItemSchema(Schema):
     file = fields.Method("get_file", dump_only=True)
     download_url = fields.Method('get_download_url', dump_only=True)
     preview_urls = fields.Method('get_preview_urls', dump_only=True)
+    access = fields.Method("get_access", dump_only=True, allow_none=True)
+
+    @staticmethod
+    def get_link_target_id(obj: FsNode) -> str | None:
+        if obj.is_symlink and obj.link_target_id:
+            return str(obj.link_target_id)
+        return None
+
+    @staticmethod
+    def get_link_state(obj: FsNode) -> str | None:
+        if not obj.is_symlink:
+            return None
+        target = obj.link_target
+        if (
+            target is None
+            or target.deleted_at is not None
+            or target.trashed_at is not None
+            or target.trash_retained_at is not None
+            or not target.is_directory
+            or target.is_symlink
+        ):
+            return "broken"
+        return "ok"
+
+    @staticmethod
+    def get_access(obj: FsNode):
+        """Return server-computed capabilities, never trust the client."""
+        access = getattr(obj, "_fs_node_access", None)
+        if access is None or not obj.pk:
+            return None
+        return access.as_payload(include_node=True)
 
     @staticmethod
     def get_preview_urls(obj: FsNode) -> dict[str, str]:
@@ -160,6 +209,10 @@ class FsNodeItemSchema(Schema):
         except ObjectDoesNotExist:
             return None
 
+        # Recipients of a personal grant must not see the owner's public link.
+        if obj.owner_id is not None and obj.owner_id != request.user.pk:
+            return None
+
         # TODO: convert to nested schema
         return {
             "id": str(share.token),
@@ -176,6 +229,46 @@ class FsNodeItemWithShareSchema(FsNodeItemSchema):
 
 class FsNodeCurrentSchema(FsNodeItemSchema):
     """FsNode list response - current node."""
+    owner = fields.Method("get_owner", dump_only=True, allow_none=True)
+    shared_with_count = fields.Method(
+        "get_shared_with_count", dump_only=True, allow_none=True,
+    )
+
+    @staticmethod
+    def get_shared_with_count(obj: FsNode) -> int | None:
+        """Number of recipients with accepted access; owner-only intel."""
+        request = ShareUrlRequestContext.get(None)
+        user = getattr(request, "user", None) if request is not None else None
+        if (
+            obj.pk is None
+            or obj._state.adding
+            or obj.is_symlink
+            or user is None
+            or not user.is_authenticated
+            or obj.owner_id != user.pk
+        ):
+            return None
+        return obj.access_grants.filter(
+            state="accepted",
+            revoked_at__isnull=True,
+        ).count()
+
+    @staticmethod
+    def get_owner(obj: FsNode) -> str | None:
+        """Owner display name.
+
+        Only exposed to authenticated viewers inside a listing request; the
+        anonymous public share pages never see it. For a shared folder link
+        the content owner is reported, not the link owner.
+        """
+        request = ShareUrlRequestContext.get(None)
+        user = getattr(request, "user", None) if request is not None else None
+        if obj.owner_id is None or user is None or not user.is_authenticated:
+            return None
+        owner = obj.owner
+        if obj.is_symlink and obj.link_target_id and obj.link_target is not None:
+            owner = obj.link_target.owner
+        return owner.full_name
 
 
 class FsNodeCurrentWithShareSchema(FsNodeCurrentSchema):
@@ -234,6 +327,11 @@ class FsNodeCreateByNameRequestSchema(Schema):
 class FsNodeTouchRequestSchema(FsNodeCreateByNameRequestSchema):
     """File upload session params: create or replace an existing file node."""
     replace = fields.Bool(load_default=False)
+
+
+class FsNodeCopyRequestSchema(Schema):
+    """Copy params: destination directory UUID; None means the virtual root."""
+    parent_id = fields.UUID(required=False, allow_none=True, load_default=None)
 
 
 class FsNodeUpdateRequestSchema(Schema):
@@ -371,12 +469,42 @@ RESTORE_CONFLICT_CHOICES = (RESTORE_CONFLICT_FAIL, RESTORE_CONFLICT_RENAME)
 
 
 class TrashEntrySchema(Schema):
-    """Trash list item: name, type (icon) and the deletion date."""
+    """Trash list item: name, type (icon), the deletion date and sharing info."""
     id = fields.UUID(dump_only=True)
     name = fields.Str(dump_only=True)
     type = fields.Str(dump_only=True)
     trashed_at = fields.DateTime(dump_only=True)
     trash_purge_after = fields.DateTime(dump_only=True)
+    owner = fields.Method("get_owner_name", dump_only=True)
+    trashed_by = fields.Method("get_trashed_by_name", dump_only=True, allow_none=True)
+    is_shared = fields.Method("get_is_shared", dump_only=True)
+    can_purge = fields.Method("get_can_purge", dump_only=True)
+
+    @classmethod
+    def _viewer(cls):
+        request = ShareUrlRequestContext.get(None)
+        user = getattr(request, "user", None) if request is not None else None
+        if user is not None and user.is_authenticated:
+            return user
+        return None
+
+    @classmethod
+    def get_owner_name(cls, obj) -> str:
+        return obj.owner.full_name
+
+    @classmethod
+    def get_trashed_by_name(cls, obj) -> str | None:
+        return obj.trashed_by.full_name if obj.trashed_by_id else None
+
+    @classmethod
+    def get_is_shared(cls, obj) -> bool:
+        viewer = cls._viewer()
+        return viewer is not None and obj.owner_id != viewer.pk
+
+    @classmethod
+    def get_can_purge(cls, obj) -> bool:
+        viewer = cls._viewer()
+        return viewer is not None and obj.owner_id == viewer.pk
 
 
 class TrashListResponseSchema(Schema):

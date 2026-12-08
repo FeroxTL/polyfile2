@@ -41,9 +41,20 @@ const renderEntry = (service, entry) => m(
       }),
     ),
     m("span.flex-grow-1.text-truncate", { title: entry.name, style: "min-width: 0;" }, entry.name),
+    entry.is_shared && m(
+      "span.badge.text-bg-info.me-2.flex-shrink-0",
+      { title: `Owner: ${entry.owner || "—"}` },
+      "Shared",
+    ),
+    entry.trashed_by && entry.owner !== entry.trashed_by && m(
+      "span.small.text-muted.text-nowrap.me-2.d-none.d-md-inline",
+      `deleted by ${entry.trashed_by}`,
+    ),
     m("span.text-nowrap.ms-2.d-none.d-sm-inline", formatDate(entry.trashed_at)),
   ],
 );
+
+const canPurgeSelection = (selected) => selected.every((entry) => entry.can_purge !== false);
 
 const renderActionBar = (service, selected) => m(
   ".card.text-bg-dark.sticky-top.app-ignore-selection",
@@ -68,6 +79,10 @@ const renderActionBar = (service, selected) => m(
         m(Button, {
           type: "button",
           class: "btn-sm btn-outline-light",
+          disabled: !canPurgeSelection(selected),
+          title: canPurgeSelection(selected)
+            ? null
+            : "Only the owner of the folder can delete these entries permanently.",
           onclick: () => {
             showTrashConfirmModal({
               entries: selected,
@@ -92,8 +107,9 @@ const renderHeader = (service) => m(
   ".d-flex.justify-content-between.align-items-center.mb-3",
   [
     m("h4.mb-0", "Trash"),
-    // Nothing to empty: the action would be a no-op.
-    service.entries.length > 0 && m(Button, {
+    // Nothing to empty: the action would be a no-op. Entries the user
+    // trashed inside foreign trees are purged by their owner, not here.
+    service.entries.some((entry) => entry.can_purge !== false) && m(Button, {
       type: "button",
       class: "btn-outline-danger",
       onclick: () => {

@@ -53,9 +53,9 @@ class ShareFsNodeCurrentSchema(ShareFsNodeItemSchema, FsNodeCurrentSchema):
 
 class ShareFsNodeListResponseSchema(Schema):
     """FsNode list response in SharedNode schema."""
-    current = fields.Nested(ShareFsNodeCurrentSchema())
+    current = fields.Nested(ShareFsNodeCurrentSchema(exclude=("access",)))
     ancestors = fields.Nested(FsNodeAncestorSchema(), many=True, dump_only=True)
-    children = fields.Nested(ShareFsNodeItemSchema(), many=True)
+    children = fields.Nested(ShareFsNodeItemSchema(exclude=("access",)), many=True)
     next_cursor = fields.Str(dump_only=True, allow_none=True)
 
 

@@ -85,6 +85,25 @@ else:
 # 0 or a negative value disables automatic purging.
 POLYFILE_TRASH_TTL_DAYS = env.int("POLYFILE_TRASH_TTL_DAYS", 30)
 
+# Sharing: feature switch. When True the sharing section is hidden and the
+# sharing API answers 404.
+POLYFILE_SHARING_DISABLED = env.bool("POLYFILE_SHARING_DISABLED", False)
+
+# Sharing: offer limits (server policy, not a user setting).
+POLYFILE_SHARING_MAX_PENDING_PER_DAY = env.int(
+    "POLYFILE_SHARING_MAX_PENDING_PER_DAY", 5,
+)
+POLYFILE_SHARING_MAX_PENDING_PER_PAIR = env.int(
+    "POLYFILE_SHARING_MAX_PENDING_PER_PAIR", 3,
+)
+POLYFILE_SHARING_MAX_PENDING_PER_RECIPIENT = env.int(
+    "POLYFILE_SHARING_MAX_PENDING_PER_RECIPIENT", 10,
+)
+# Offers older than this are considered expired without a background worker.
+POLYFILE_SHARING_OFFER_TTL_DAYS = env.int(
+    "POLYFILE_SHARING_OFFER_TTL_DAYS", 30,
+)
+
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../components/DashboardShell", () => ({ DashboardShell: {} }));
+vi.mock("../../components/DashboardShell", () => ({
+  DashboardShell: { view: (vnode) => vnode.children },
+}));
 vi.mock("../../modals/PermanentDeleteShareModal", () => ({
   showPermanentDeleteShareModal: vi.fn(),
 }));
@@ -26,6 +28,7 @@ const createService = () => ({
   pageSize: 25,
   isLoading: false,
   error: null,
+  actionError: null,
   load: vi.fn().mockResolvedValue({}),
   revoke: vi.fn().mockResolvedValue(),
   deletePermanent: vi.fn().mockResolvedValue(),
@@ -93,7 +96,7 @@ describe("SharesDashboardView actions", () => {
       root_fs_node: { id: "33333333-3333-3333-3333-333333333333", type: "directory" },
     };
 
-    await SharesDashboardView.navigateToNode(share);
+    await SharesDashboardView.navigateToNode(createVnode(), share);
 
     expect(navigateToFsNode).toHaveBeenCalledWith(share.root_fs_node);
   });
@@ -101,9 +104,35 @@ describe("SharesDashboardView actions", () => {
   it("does not navigate when the share has no node id", async () => {
     vi.mocked(navigateToFsNode).mockResolvedValue(false);
 
-    await SharesDashboardView.navigateToNode({ id: "token", root_fs_node: {} });
+    await SharesDashboardView.navigateToNode(
+      createVnode(),
+      { id: "token", root_fs_node: {} },
+    );
 
     expect(navigateToFsNode).toHaveBeenCalledWith(null);
+  });
+
+  it("shows a warning and reloads when the link target is gone", async () => {
+    vi.mocked(navigateToFsNode).mockResolvedValue(false);
+    const service = createService();
+    service.load.mockResolvedValue({});
+    const vnode = createVnode(service);
+    const share = {
+      id: "token",
+      root_fs_node: { id: "33333333-3333-3333-3333-333333333333", type: "directory" },
+    };
+
+    await SharesDashboardView.navigateToNode(vnode, share);
+
+    expect(service.load).toHaveBeenCalledWith({
+      status: "active",
+      page: 2,
+      pageSize: 25,
+    });
+    expect(service.actionError).toBe("This folder is no longer available.");
+    expect(
+      JSON.stringify(SharesDashboardView.view(vnode)),
+    ).toContain("This folder is no longer available.");
   });
 
   it("opens the share modal with share data and callbacks", () => {

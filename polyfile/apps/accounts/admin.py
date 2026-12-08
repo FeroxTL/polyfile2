@@ -3,8 +3,18 @@ from django.contrib.auth.admin import UserAdmin
 from django.utils.timezone import now
 from django.utils.translation import gettext as _
 
-from polyfile.apps.accounts.models import ApiKey, User
+from polyfile.apps.accounts.models import ApiKey, User, UserSettings
 from polyfile.apps.quota.models import QuotaMembership, UserQuotaOverride
+
+
+class UserSettingsInline(admin.StackedInline):
+    """Per-user privacy settings (created lazily, at most one per user)."""
+
+    model = UserSettings
+    extra = 0
+    max_num = 1
+    verbose_name = _("Privacy settings")
+    verbose_name_plural = _("Privacy settings")
 
 
 class UserQuotaOverrideInline(admin.StackedInline):
@@ -28,7 +38,7 @@ class UserQuotaMembershipInline(admin.StackedInline):
 
 @admin.register(User)
 class StorageAdmin(UserAdmin):
-    inlines = (UserQuotaOverrideInline, UserQuotaMembershipInline)
+    inlines = (UserSettingsInline, UserQuotaOverrideInline, UserQuotaMembershipInline)
     fieldsets = UserAdmin.fieldsets[:2] + (
             (_('Storage'), {'fields': ('storage',)}),
     ) + UserAdmin.fieldsets[2:]

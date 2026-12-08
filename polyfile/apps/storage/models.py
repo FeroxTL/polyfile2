@@ -203,6 +203,9 @@ class FsNode(AbstractFsNode):
     class TypeChoices(models.TextChoices):
         DIRECTORY = "directory", "Directory"
         FILE = "file", "File"
+        SYMLINK = "symlink", "Symlink"
+
+    SYMLINK_MIME_TYPE = "inode/symlink"
 
     name = models.CharField(
         verbose_name="Name",
@@ -235,6 +238,14 @@ class FsNode(AbstractFsNode):
         # Can not create directory in file (not a database constraint, should be validated with `FsNode.clean_fields()`)
         limit_choices_to={"type": TypeChoices.DIRECTORY},
     )
+    link_target = models.ForeignKey(
+        "self",
+        related_name="+",
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+        limit_choices_to={"type": TypeChoices.DIRECTORY},
+    )
     created_at = models.DateTimeField(
         verbose_name="Creation date",
         auto_now_add=True,
@@ -255,6 +266,13 @@ class FsNode(AbstractFsNode):
     # Trash (recycle bin) state. Trashed nodes stay attached to the tree but
     # are excluded from the `active` manager until restored or purged.
     trashed_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    trashed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="+",
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+    )
     # UUID of the trash operation: nodes trashed together share one batch.
     # Restoring an entry restores exactly one batch, which keeps the restored
     # subtree free of internal name conflicts.
@@ -322,13 +340,18 @@ class FsNode(AbstractFsNode):
 
     @property
     def is_directory(self) -> bool:
-        """Check if node is directory."""
-        return self.type == self.TypeChoices.DIRECTORY
+        """Check if node is a directory or a navigable directory link."""
+        return self.type in (self.TypeChoices.DIRECTORY, self.TypeChoices.SYMLINK)
 
     @property
     def is_file(self) -> bool:
         """Check if node is file."""
         return self.type == self.TypeChoices.FILE
+
+    @property
+    def is_symlink(self) -> bool:
+        """Check if node is a link to a directory."""
+        return self.type == self.TypeChoices.SYMLINK
 
     def clean(self):
         super().clean()
@@ -508,6 +531,89 @@ class FsNodeArchiveItem(models.Model, StandardModelType["FsNodeArchiveItem"]):
         if self.storage_id is None or not self.object_key:
             return None
         return StorageObjectRef(self.storage_id, self.object_key)
+
+
+class NodeAccessGrant(models.Model, StandardModelType["NodeAccessGrant"]):
+    """A personal access grant to a node, active only after recipient consent."""
+
+    class ActiveManager(models.Manager):
+        def get_queryset(self):
+            return super().get_queryset().filter(
+                state=NodeAccessGrant.State.ACCEPTED,
+                revoked_at__isnull=True,
+                node__deleted_at__isnull=True,
+                node__trashed_at__isnull=True,
+                node__trash_retained_at__isnull=True,
+            )
+
+    class Role(models.TextChoices):
+        VIEWER = "viewer", "Viewer"
+        EDITOR = "editor", "Editor"
+
+    class State(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        DECLINED = "declined", "Declined"
+        LEFT = "left", "Left"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    node = models.ForeignKey(
+        "storage.FsNode",
+        on_delete=models.CASCADE,
+        related_name="access_grants",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="node_access_grants",
+    )
+    role = models.CharField(max_length=16, choices=Role)
+    state = models.CharField(
+        max_length=16,
+        choices=State,
+        default=State.PENDING,
+        db_index=True,
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_node_access_grants",
+    )
+    link_node = models.OneToOneField(
+        "storage.FsNode",
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        verbose_name = "Node access grant"
+        verbose_name_plural = "Node access grants"
+        indexes = [
+            models.Index(fields=("user", "node"), name="node_grant_user_node_idx"),
+            models.Index(fields=("user", "state"), name="node_grant_user_state_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["node", "user"],
+                name="uniq_node_access_grant_user",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.node} → {self.user}: {self.role} ({self.state})"
+
+    @property
+    def is_active(self) -> bool:
+        """Mirror request-time active status for display/API code."""
+        return self.state == self.State.ACCEPTED and self.revoked_at is None
 
 
 class TempUpload(models.Model, StandardModelType['TempUpload']):

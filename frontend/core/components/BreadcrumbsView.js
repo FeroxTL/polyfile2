@@ -34,7 +34,32 @@ export class BreadcrumbsView {
     }
 
     const pathArray = ["", ...this.FsNodeList.pathSegments];
-    const nodes = this.FsNodeList.breadcrumbNodes || [];
+    const { breadcrumbNodes: nodes = [] } = this.FsNodeList;
+    const { current } = this.FsNodeList;
+    const access = current.access || {};
+    const ownerChip = current.owner && (access.is_shared || access.is_link)
+      ? m("span.small.text-muted.text-nowrap", [
+        m("i.fa.fa-user.me-1[aria-hidden=true]"),
+        current.owner,
+      ])
+      : null;
+    const sharedChip = current.shared_with_count > 0
+      ? m("span.badge.text-bg-secondary.text-nowrap", {
+        title: `Shared with ${current.shared_with_count} user(s)`,
+      }, [
+        m("i.fa.fa-user-group.me-1[aria-hidden=true]"),
+        String(current.shared_with_count),
+      ])
+      : null;
+    // Server-computed write access: the chip appears only when the answer is
+    // an explicit "no", so listings without an access payload stay untouched.
+    const readOnlyChip = access.can_write === false
+      ? m("span.small.text-muted.text-nowrap", {
+        title: "This folder is read-only",
+      }, [
+        m("i.fa.fa-lock[aria-hidden=true]"),
+      ])
+      : null;
 
     return (
       m("div.card",
@@ -50,6 +75,9 @@ export class BreadcrumbsView {
                 node: nodes[index - 1],
               })
             ))),
+            ownerChip,
+            sharedChip,
+            readOnlyChip,
             vnode.attrs.actions,
           ]
         )

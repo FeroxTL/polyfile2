@@ -228,7 +228,10 @@ const RestoreMonitorModal = {
       Modal,
       vnode.attrs,
       m(".modal-dialog.modal-dialog-scrollable", m(".modal-content", [
-        m(Modal.modalHeader, { ...vnode.attrs, title: "Restore from Trash" }),
+        m(Modal.modalHeader, {
+          ...vnode.attrs,
+          title: finished ? "Restored from Trash" : "Restore from Trash",
+        }),
         m(".modal-body", [
           m("ul.list-group", jobs.map((job) => this.renderJob(vnode, job))),
           implicit.length > 0 && m("p.text-muted.small.mt-3", implicit.map(

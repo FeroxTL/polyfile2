@@ -7,12 +7,19 @@ vi.mock("../../bootstrap/modal", () => ({
 }));
 
 import { closeModal } from "../../bootstrap/modal";
+import Button from "@polyfile/core/ui-kit/button";
+import { NodeAccessService } from "../../services/NodeAccessService";
 import {
   PRESET_CUSTOM,
   PRESET_NEVER,
   toDateTimeLocalValue,
 } from "../ShareExpiration";
-import { ShareDirectoryModal, isShareActive, resolveShareStatus } from "../ShareDirectoryModal";
+import {
+  ShareDirectoryModal,
+  renderTabs as renderShareTabs,
+  isShareActive,
+  resolveShareStatus,
+} from "../ShareDirectoryModal";
 
 // Mock ShareService
 const { mockCreate, mockRevoke } = vi.hoisted(() => ({
@@ -24,6 +31,16 @@ vi.mock("../../services/ShareService", () => ({
   ShareService: {
     create: mockCreate,
     revoke: mockRevoke,
+  },
+}));
+
+vi.mock("../../services/NodeAccessService", () => ({
+  NodeAccessService: {
+    load: vi.fn(() => Promise.resolve([])),
+    create: vi.fn(),
+    updateRole: vi.fn(),
+    remove: vi.fn(),
+    revokeAll: vi.fn(),
   },
 }));
 
@@ -403,5 +420,193 @@ describe("share expiration helpers", () => {
     const value = "2030-01-02T03:04";
 
     expect(toDateTimeLocalValue(new Date(value).toISOString())).toBe(value);
+  });
+});
+
+const ACCEPTED_GRANT = {
+  id: "g-accepted",
+  recipient_user: "Bob",
+  user_id: 7,
+  role: "viewer",
+  state: "accepted",
+};
+const EDITOR_GRANT = {
+  id: "g-editor",
+  recipient_user: "Carol",
+  role: "editor",
+  state: "accepted",
+};
+const PENDING_GRANT = {
+  id: "g-pending",
+  recipient_user: "Dave",
+  role: "viewer",
+  state: "pending",
+};
+
+describe("ShareDirectoryModal users tab", () => {
+  const usersVnode = (grants) => {
+    const vnode = createVnode();
+    vnode.state.activeTab = "users";
+    vnode.state.grants = grants;
+    return vnode;
+  };
+
+  afterEach(() => {
+    vi.mocked(NodeAccessService.load).mockClear();
+    vi.mocked(NodeAccessService.updateRole).mockClear();
+    vi.mocked(NodeAccessService.remove).mockClear();
+    vi.mocked(NodeAccessService.revokeAll).mockClear();
+  });
+
+  it("renders recipients with role selects and per-user actions", () => {
+    const body = JSON.stringify(
+      ShareDirectoryModal.renderBody(usersVnode([ACCEPTED_GRANT, PENDING_GRANT])),
+    );
+
+    expect(body).toContain("Bob");
+    expect(body).toContain("Dave");
+    expect(body).toContain("Pending");
+    expect(body).toContain("Revoke");
+    expect(body).toContain("Cancel");
+  });
+
+  it("enables the role select for pending offers and read-only records are locked", () => {
+    const pendingBody = JSON.stringify(
+      ShareDirectoryModal.renderBody(usersVnode([PENDING_GRANT])),
+    );
+    expect(pendingBody).not.toContain("\"disabled\":true");
+
+    const declinedBody = JSON.stringify(
+      ShareDirectoryModal.renderBody(usersVnode([
+        { ...ACCEPTED_GRANT, state: "declined" },
+      ])),
+    );
+    expect(declinedBody).toContain("\"disabled\":true");
+  });
+
+  it("shows a saving spinner and flashes the row after a role change", async () => {
+    vi.useFakeTimers();
+    const grant = { ...ACCEPTED_GRANT };
+    // The oninit load re-populates the list asynchronously; keep it in sync.
+    NodeAccessService.load.mockResolvedValue([grant]);
+    NodeAccessService.updateRole.mockResolvedValue({ role: "editor" });
+
+    const vnode = usersVnode([grant]);
+
+    ShareDirectoryModal.changeGrantRole(vnode, grant, "editor");
+
+    expect(vnode.state.savingGrantId).toBe("g-accepted");
+    let body = JSON.stringify(ShareDirectoryModal.renderBody(vnode));
+    expect(body).toContain("grant-row-saving");
+
+    // Microtasks flush first: the row flashes "saved", the select is enabled.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vnode.state.savingGrantId).toBeNull();
+    expect(vnode.state.savedGrantId).toBe("g-accepted");
+    body = JSON.stringify(ShareDirectoryModal.renderBody(vnode));
+    expect(body).toContain("grant-row-saved");
+
+    // The flash fades out after the feedback window.
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(vnode.state.savedGrantId).toBeNull();
+  });
+
+  it("does not flash the row when the role change fails", async () => {
+    const grant = { ...ACCEPTED_GRANT };
+    NodeAccessService.updateRole.mockRejectedValue({ response: { detail: "Denied" } });
+
+    const vnode = usersVnode([grant]);
+    ShareDirectoryModal.changeGrantRole(vnode, grant, "editor");
+
+    await vi.waitFor(() => {
+      expect(vnode.state.grantActionError).toBe("Denied");
+    });
+    expect(vnode.state.savingGrantId).toBeNull();
+    expect(vnode.state.savedGrantId).toBeNull();
+  });
+
+  it("changes a role optimistically and rolls back on failure", async () => {
+    const grant = { ...ACCEPTED_GRANT };
+    NodeAccessService.updateRole.mockRejectedValue({ response: { detail: "Denied" } });
+
+    const vnode = usersVnode([grant]);
+    ShareDirectoryModal.changeGrantRole(vnode, grant, "editor");
+
+    expect(grant.role).toBe("editor");
+
+    await vi.waitFor(() => {
+      expect(grant.role).toBe("viewer");
+      expect(vnode.state.grantActionError).toBe("Denied");
+    });
+    expect(NodeAccessService.updateRole).toHaveBeenCalledWith(
+      vnode.attrs.nodeId, "g-accepted", "editor",
+    );
+  });
+
+  it("removes one recipient and reloads the list", async () => {
+    NodeAccessService.remove.mockResolvedValue({});
+    NodeAccessService.load.mockResolvedValue([EDITOR_GRANT]);
+
+    const vnode = usersVnode([ACCEPTED_GRANT, EDITOR_GRANT]);
+    ShareDirectoryModal.removeGrant(vnode, ACCEPTED_GRANT);
+
+    await vi.waitFor(() => {
+      expect(vnode.state.grants).toEqual([EDITOR_GRANT]);
+    });
+    expect(NodeAccessService.remove).toHaveBeenCalledWith(vnode.attrs.nodeId, "g-accepted");
+  });
+
+  it("revokes everyone and reloads the list", async () => {
+    NodeAccessService.revokeAll.mockResolvedValue({ removed: 2 });
+    NodeAccessService.load.mockResolvedValue([]);
+
+    const vnode = usersVnode([ACCEPTED_GRANT, EDITOR_GRANT]);
+    ShareDirectoryModal.revokeAllGrants(vnode);
+
+    await vi.waitFor(() => {
+      expect(vnode.state.grants).toEqual([]);
+      expect(vnode.state.revokingAll).toBe(false);
+    });
+    expect(NodeAccessService.revokeAll).toHaveBeenCalledWith(vnode.attrs.nodeId);
+  });
+
+  it("shows the recipients count badge on the Users tab", () => {
+    const vnode = usersVnode([ACCEPTED_GRANT, PENDING_GRANT]);
+    const activeTabs = JSON.stringify(renderShareTabs(vnode, "users"));
+    const inactiveTabs = JSON.stringify(renderShareTabs(vnode, "public-link"));
+
+    // The badge variant follows the tab state: light on the blue active
+    // button, primary-colored on the white inactive one.
+    expect(activeTabs).toContain("text-bg-light");
+    expect(inactiveTabs).toContain("text-bg-secondary");
+    expect(activeTabs).toContain('"children":"2"');
+  });
+
+  it("hides the Users tab badge when the list is empty", () => {
+    const vnode = usersVnode([]);
+    const tabs = JSON.stringify(renderShareTabs(vnode, "users"));
+
+    expect(tabs).not.toContain("badge");
+    // The toggle spans half of the modal width (Bootstrap-style utility).
+    expect(tabs).toContain("min-v-50");
+  });
+
+  it("shows 'Revoke from everyone' in the users-tab footer and plain Revoke on the link tab", () => {
+    const usersFooter = JSON.stringify(
+      ShareDirectoryModal.renderFooter(usersVnode([ACCEPTED_GRANT])),
+    );
+    expect(usersFooter).toContain("Revoke from everyone");
+    expect(usersFooter).not.toContain("Create link");
+
+    const emptyFooter = JSON.stringify(
+      ShareDirectoryModal.renderFooter(usersVnode([])),
+    );
+    expect(emptyFooter).toContain("\"disabled\":true");
+
+    const linkFooter = JSON.stringify(
+      ShareDirectoryModal.renderFooter(createVnode()),
+    );
+    expect(linkFooter).toContain("Revoke");
+    expect(linkFooter).not.toContain("Revoke from everyone");
   });
 });

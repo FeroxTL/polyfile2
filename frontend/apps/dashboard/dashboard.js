@@ -2,6 +2,7 @@
 import m from "mithril";
 import { FILES_DASHBOARD_URL } from "./constants/endpoints";
 import { showModal } from "./bootstrap/modal";
+import { CopyFsNodeModal } from "./modals/CopyFsNodeModal";
 import { MoveFsNodeModal } from "./modals/MoveFsNodeModal";
 import { RemoveFsNodeModalComponent } from "./modals/RemoveFsNodeModal";
 import { RenameFsNodeModal } from "./modals/RenameFsNodeModal";
@@ -22,6 +23,7 @@ const openShareModal = (fsNode) => {
     share: fsNode.share,
     nodeId: fsNode.id,
     type: fsNode.type,
+    defaultTab: fsNode.share ? null : "users",
     onUpdate: (shareData) => {
       fsNode.share = shareData;
     },
@@ -34,6 +36,10 @@ const openRenameModal = (fsNode) => {
 
 const openMoveModal = (fsNode) => {
   showModal(MoveFsNodeModal, { fsNode });
+};
+
+const openCopyModal = (fsNode) => {
+  showModal(CopyFsNodeModal, { fsNode });
 };
 
 const openArchiveDownloadModal = (fsNode) => {
@@ -114,10 +120,17 @@ const DashboardView = {
       selectedList.length > 0
         ? m(".card.text-bg-dark.sticky-top", m(".card-body.p-2.ps-3", m(DashboardFsNodeActionbarView, {
           selectedList,
+          // UX hints from the server-computed access of the current folder;
+          // the backend stays the real gate.
+          canWrite: DashboardFsNodeList.canWrite,
+          shareAllowed: !["viewer", "editor"].includes(
+            DashboardFsNodeList.current?.access?.role,
+          ),
           onClose: () => DashboardFsNodeList.clearSelection(),
           onShare: openShareModal,
           onRename: openRenameModal,
           onMove: openMoveModal,
+          onCopy: openCopyModal,
           onRemove: () => openRemoveModal(false),
           onDownload: openArchiveDownloadModal,
         })))
@@ -151,5 +164,6 @@ export {
   dashboardBreadcrumbHandler,
   navigateToParent,
   openMoveModal,
+  openCopyModal,
   openRemoveModal,
 };

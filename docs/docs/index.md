@@ -118,7 +118,7 @@ files. The full sequence, including the wheel-based installation, is in
 
 ## Project status
 
-Polyfile is at an early stage. Version `0.1.0` established the core file tree and web UI; the upcoming `0.2.0`
-adds public sharing, signed download tokens and asynchronous recursive deletion. Expect rough edges and changing
-APIs — see the [Release notes](releases/index.md) for what has shipped and the
-[Feature Matrix](contributors/feature_matrix.md) for what comes next.
+Polyfile is at an early stage. Version `0.1.0` established the core file tree and web UI; the recently released `0.2.0`
+adds public sharing with signed download tokens, asynchronous recursive deletion, quotas, favorites and user-to-user
+folder sharing. Expect rough edges and changing APIs — see the [Release notes](releases/index.md) for what has
+shipped and the [Feature Matrix](contributors/feature_matrix.md) for what comes next.

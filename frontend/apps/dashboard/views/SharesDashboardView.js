@@ -5,6 +5,7 @@ import { showPermanentDeleteShareModal } from "../modals/PermanentDeleteShareMod
 import { showModal } from "../bootstrap/modal";
 import { ShareDirectoryModal } from "../modals/ShareDirectoryModal";
 import { navigateToFsNode } from "../utils/navigateToFsNode";
+import { renderTabs } from "./SharingDashboardView";
 import Button from "@polyfile/core/ui-kit/button";
 
 const STATUS_OPTIONS = [
@@ -19,10 +20,14 @@ const formatDate = (value) => {
     return null;
   }
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+};
+
+// Mithril cannot schedule a redraw outside a mounted component (e.g. in tests).
+const scheduleRedraw = () => {
+  if (typeof window !== "undefined") {
+    m.redraw();
   }
-  return date.toLocaleString();
 };
 
 const getNodeName = (share) => share?.root_fs_node?.name || "—";
@@ -44,9 +49,22 @@ const SharesDashboardView = {
    * The share list API intentionally omits node paths; resolve the path lazily
    * from the by-id endpoint (which returns the ancestor chain) on navigation.
    */
-  async navigateToNode(share) {
+  async navigateToNode(vnode, share) {
     const node = share?.root_fs_node?.id ? share.root_fs_node : null;
-    await navigateToFsNode(node);
+    const opened = await navigateToFsNode(node);
+    if (opened) {
+      return;
+    }
+    // The target vanished (trashed/deleted since the list was loaded):
+    // refresh the list and tell the user instead of failing silently.
+    const { service } = vnode.state;
+    await service.load({
+      status: service.status,
+      page: service.page,
+      pageSize: service.pageSize,
+    }).catch(() => null);
+    service.actionError = "This folder is no longer available.";
+    scheduleRedraw();
   },
 
   revokeShare(vnode, share) {
@@ -81,6 +99,7 @@ const SharesDashboardView = {
       share,
       nodeId: share?.root_fs_node?.id || null,
       type: getNodeType(share),
+      defaultTab: "public-link",
       onUpdate: (data) => {
         if (data === null) {
           Object.assign(share, {
@@ -143,7 +162,7 @@ const SharesDashboardView = {
       ondblclick: (e) => {
         e.preventDefault();
         e.stopPropagation();
-        this.navigateToNode(share);
+        this.navigateToNode(vnode, share);
       },
     }, [
       m("span.fsnode-icon me-2 flex-shrink-0", m("i.h5 mb-0 fa", { class: iconClass })),
@@ -182,9 +201,13 @@ const SharesDashboardView = {
         m(".d-flex justify-content-between align-items-center mb-3", [
           m("h4.mb-0", "Public links"),
         ]),
+        m(".mb-3", renderTabs("links")),
         this.renderFilters(vnode, service),
         service.isLoading && m(".text-muted", "Loading..."),
         service.error && m(".alert alert-danger", "Failed to load public links."),
+        !service.isLoading && !service.error && service.actionError && m(
+          ".alert.alert-warning", service.actionError,
+        ),
         !service.isLoading && !service.error && this.renderList(vnode, service),
       ]),
     ]);

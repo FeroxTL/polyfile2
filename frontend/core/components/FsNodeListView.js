@@ -206,7 +206,8 @@ export class FsNodeListView {
       this.fsnodeList.current?.type !== "file" && m(FsNodeSortControl, {fsnodeList: this.fsnodeList}),
 
       // Empty State
-      this.fsnodeList.elements.length === 0 && !this.fsnodeList.hasMore && m(this.EmptyListView),
+      this.fsnodeList.elements.length === 0 && !this.fsnodeList.hasMore
+        && m(this.EmptyListView, {fsnodeList: this.fsnodeList}),
 
       // List Mapping
       m("ul.list-group user-select-none", {

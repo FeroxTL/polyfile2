@@ -19,15 +19,16 @@ notice. Do not use Polyfile as the only copy of important data.
 - **Ideas** — not committed and not scheduled; may change or never be implemented.
 - **N/A** — not applicable; Polyfile does not use this technology.
 
-## Next release — 0.2.0
+## Next release — 0.3.0
 
 Items committed for the next release; they move to the [next release journal](../releases/next.md) as they are completed.
 
 | Area | Feature |
 | --- | --- |
 | Authentication | Temporary IP ban after repeated failed logins |
-| File management | Trash bin with scheduled cleanup |
-| SPA | Dashboard keyboard shortcuts (multi-select, Delete/Shift+Delete, modal Enter/Escape) |
+
+Everything else committed for this release is tracked in the
+[release journal](../releases/next.md).
 
 ## All features
 
@@ -67,7 +68,7 @@ Items committed for the next release; they move to the [next release journal](..
 | **File management** | Public shares | Done | Time-limited, revocable links |
 | **File management** | Favorites | Done | Collapsible sidebar section; toggle star in the file list |
 | **File management** | Public uploads | Planned | |
-| **File management** | Sharing between users | Planned | |
+| **File management** | Sharing between users | Done | Folder grants with roles (viewer/editor), symlink aliases in the recipient's tree, copy to my files |
 | **File management** | Space limits per user / storage / group | Done | Per-user quota policies (bytes, nodes, file size, shares, concurrent uploads), resolved via override → group → default policy; opt-in via `POLYFILE_QUOTA_ENABLED` (off by default) |
 | **File management** | Access tokens with per-node permissions | Planned | |
 | **File management** | User settings | Planned | |

@@ -29,7 +29,15 @@ from polyfile.apps.accounts.models import User
 from polyfile.apps.quota import services as quota_services
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_subtree
-from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
+from polyfile.apps.storage.models import (
+    FsNode,
+    FsNodeDeletionJob,
+    NodeAccessGrant,
+    TempUpload,
+)
+from polyfile.apps.storage.naming import next_free_name
+from polyfile.apps.storage.node_access import materialize_grant_alias
+from polyfile.apps.storage.resolver import ensure_can_write, resolve_node
 from polyfile.apps.storage.schemas import (
     RESTORE_CONFLICT_CHOICES,
     RESTORE_CONFLICT_FAIL,
@@ -37,10 +45,6 @@ from polyfile.apps.storage.schemas import (
 )
 from polyfile.apps.storage.utils import DeletionMode, mark_subtree_for_deletion
 from polyfile.core import exceptions
-
-# "name (1000)" is the longest generated suffix: 7 characters.
-_RENAME_MAX_BASE_LENGTH = 255 - len(" (1000)")
-_RENAME_MAX_ATTEMPTS = 1000
 
 
 @dataclass
@@ -66,11 +70,18 @@ def get_trash_root_filter() -> Q:
 
 
 def get_trash_roots(user: User | None = None):
-    """Queryset of visible trash entry roots, newest first."""
+    """Queryset of visible trash entry roots, newest first.
+
+    With a user, entries of the user's own tree and entries the user trashed
+    inside foreign trees (``trashed_by``) are visible; purge paths enforce
+    ownership separately.
+    """
     queryset = FsNode.trash.all()
     if user is not None:
-        queryset = queryset.filter(owner=user)
-    return queryset.filter(get_trash_root_filter()).order_by("-trashed_at")
+        queryset = queryset.filter(Q(owner=user) | Q(trashed_by=user))
+    return queryset.filter(get_trash_root_filter()).select_related(
+        "owner", "trashed_by",
+    ).order_by("-trashed_at")
 
 
 def trash_fs_node(user: User, node_id: uuid.UUID) -> FsNode:
@@ -79,36 +90,77 @@ def trash_fs_node(user: User, node_id: uuid.UUID) -> FsNode:
 
     The subtree is marked with a fresh ``trash_batch_id``; nodes that are
     already trashed (nested entries) keep their own batch and TTL. Shares are
-    revoked, temp uploads are cancelled and archive jobs are released.
+    revoked, temp uploads are cancelled and archive jobs are released. The
+    trash entry belongs to the node's owner; ``trashed_by`` records who
+    removed it (a recipient with an editor grant).
+
+    A shared folder link (alias) is not trashed: removing it leaves the
+    share — the alias row is deleted at once and its grant is marked ``left``.
 
     :raises HttpException: If the node is not an accessible active node.
-    :return: The trashed root node.
+    :return: The trashed root node (or the removed alias instance).
     """
-    try:
-        fs_node = FsNode.active.get(id=node_id, owner=user)
-    except FsNode.DoesNotExist:
-        raise exceptions.FsNodeNotFoundError(
-            detail=f'Can not access node "{node_id}" - no such file or directory',
-        )
+    fs_node, access = resolve_node(user, node_id)
+    ensure_can_write(access)
 
+    if fs_node.is_symlink:
+        with transaction.atomic():
+            NodeAccessGrant.objects.filter(link_node=fs_node).update(
+                state=NodeAccessGrant.State.LEFT,
+                link_node=None,
+                updated_at=now(),
+            )
+            FsNode.objects.filter(pk=fs_node.pk, type=FsNode.TypeChoices.SYMLINK).delete()
+        return fs_node
+
+    owner = fs_node.owner
     trashed_time = now()
     batch_id = uuid.uuid4()
     with transaction.atomic():
         # Recurse over all objects: the subtree may contain nested trash
         # entries, which must keep their own batch and TTL.
-        cte = _subtree_cte(fs_node, user)
+        cte = _subtree_cte(fs_node, owner)
         rows = with_cte(cte, select=cte.join(FsNode, pk=cte.col.pk).values("pk"))
         subtree_ids = [row["pk"] for row in rows]
+
+        # Shared folder links inside the subtree are never trashed: they
+        # carry no data and their grants are marked as left immediately.
+        alias_ids = list(
+            FsNode.objects.filter(
+                pk__in=subtree_ids, type=FsNode.TypeChoices.SYMLINK,
+            ).values_list("pk", flat=True)
+        )
 
         FsNode.objects.filter(
             pk__in=subtree_ids,
             trashed_at__isnull=True,
             trash_retained_at__isnull=True,
-        ).update(
+        ).exclude(pk__in=alias_ids).update(
             trashed_at=trashed_time,
+            trashed_by=user,
             trash_batch_id=batch_id,
             trash_purge_after=trashed_time + get_trash_ttl(),
         )
+        if alias_ids:
+            NodeAccessGrant.objects.filter(link_node_id__in=alias_ids).update(
+                state=NodeAccessGrant.State.LEFT,
+                link_node=None,
+                updated_at=trashed_time,
+            )
+            FsNode.objects.filter(pk__in=alias_ids).delete()
+        # Aliases pointing into the trashed subtree lose their link row, but
+        # their grants stay accepted: restoring the subtree re-materializes
+        # the aliases.
+        link_alias_ids = list(
+            FsNode.objects.filter(link_target_id__in=subtree_ids)
+            .values_list("pk", flat=True)
+        )
+        if link_alias_ids:
+            NodeAccessGrant.objects.filter(link_node_id__in=link_alias_ids).update(
+                link_node=None,
+                updated_at=trashed_time,
+            )
+            FsNode.objects.filter(pk__in=link_alias_ids).delete()
         # Revoke shares
         SharedNode.objects.filter(root_fs_node_id__in=subtree_ids, revoked_at__isnull=True).update(
             revoked_at=trashed_time,
@@ -122,10 +174,10 @@ def trash_fs_node(user: User, node_id: uuid.UUID) -> FsNode:
     return fs_node
 
 
-def _subtree_cte(fs_node: FsNode, user: User):
+def _subtree_cte(fs_node: FsNode, owner: User):
     """Recursive CTE selecting ``fs_node`` and all its descendants."""
     return CTE.recursive(
-        lambda cte: FsNode.objects.filter(pk=fs_node.pk, owner=user)
+        lambda cte: FsNode.objects.filter(pk=fs_node.pk, owner=owner)
         .values("pk")
         .union(
             cte.join(FsNode, parent_id=cte.col.pk).values("pk"),
@@ -134,15 +186,33 @@ def _subtree_cte(fs_node: FsNode, user: User):
     )
 
 
-def _get_trash_entry(user: User, entry_id: uuid.UUID) -> FsNode:
-    """Fetch a visible trash entry root owned by ``user``."""
+def _get_trash_entry(
+        user: User,
+        entry_id: uuid.UUID,
+        *,
+        require_owner: bool = False,
+) -> FsNode:
+    """Fetch a trash entry root visible to ``user``.
+
+    The entry's tree always belongs to ``entry.owner``; ``require_owner``
+    restricts purge operations to the tree owner.
+    """
     try:
-        entry = FsNode.trash.get(id=entry_id, owner=user)
+        entry = FsNode.trash.get(id=entry_id)
     except FsNode.DoesNotExist:
         raise exceptions.FsNodeNotFoundError(
             detail=f'Can not access trash entry "{entry_id}" - no such entry',
         )
-    if not _is_trash_root(user, entry):
+    if require_owner:
+        if entry.owner_id != user.pk:
+            raise exceptions.FsNodeNotFoundError(
+                detail=f'Can not access trash entry "{entry_id}" - no such entry',
+            )
+    elif entry.owner_id != user.pk and entry.trashed_by_id != user.pk:
+        raise exceptions.FsNodeNotFoundError(
+            detail=f'Can not access trash entry "{entry_id}" - no such entry',
+        )
+    if not _is_trash_root(entry.owner, entry):
         # Only top-level entries can be restored or purged.
         raise exceptions.FsNodeNotFoundError(
             detail=f'Can not access trash entry "{entry_id}" - no such entry',
@@ -150,11 +220,11 @@ def _get_trash_entry(user: User, entry_id: uuid.UUID) -> FsNode:
     return entry
 
 
-def _is_trash_root(user: User, entry: FsNode) -> bool:
+def _is_trash_root(owner: User, entry: FsNode) -> bool:
     """Invariant I2: the entry is not nested inside another trash entry."""
     if entry.parent_id is None:
         return True
-    parent = FsNode.objects.filter(pk=entry.parent_id, owner=user).only(
+    parent = FsNode.objects.filter(pk=entry.parent_id, owner=owner).only(
         "trashed_at", "trash_batch_id", "trash_retained_at"
     ).first()
     if parent is None:
@@ -189,20 +259,32 @@ def restore_fs_node(
         raise exceptions.BadRequest(detail=f'Unknown on_conflict value: "{on_conflict}"')
 
     entry = _get_trash_entry(user, entry_id)
+    owner = entry.owner
 
     restored_entries: list[FsNode] = []
     notices: list[dict] = []
     with transaction.atomic():
-        _restore_entry(user, entry, on_conflict, restored_entries, notices)
+        _restore_entry(owner, entry, on_conflict, restored_entries, notices)
     # The batch UPDATE happened in SQL; refresh every returned node.
     entry.refresh_from_db()
     for restored in restored_entries:
         restored.refresh_from_db()
+
+    # Accepted grants on the restored nodes re-materialize the recipients'
+    # aliases (they were removed when the subtree was trashed).
+    restored_ids = [entry.pk, *[restored.pk for restored in restored_entries]]
+    for grant in NodeAccessGrant.objects.filter(
+        node_id__in=restored_ids,
+        state=NodeAccessGrant.State.ACCEPTED,
+        revoked_at__isnull=True,
+    ):
+        materialize_grant_alias(grant)
+
     return RestoreResult(node=entry, restored_entries=restored_entries, notices=notices)
 
 
 def _restore_entry(
-        user: User,
+        owner: User,
         entry: FsNode,
         on_conflict: str,
         restored_entries: list[FsNode],
@@ -213,17 +295,17 @@ def _restore_entry(
     The entry itself is not added to ``restored_entries``; only implicitly
     restored ancestors are reported there (by ``_ensure_ancestors_active``).
     """
-    _ensure_ancestors_active(user, entry, restored_entries, notices)
+    _ensure_ancestors_active(owner, entry, restored_entries, notices)
     # A merge on the way may have re-parented the entry into another directory.
     entry.refresh_from_db()
 
-    if FsNode.active.filter(parent_id=entry.parent_id, name=entry.name, owner=user).exists():
+    if FsNode.active.filter(parent_id=entry.parent_id, name=entry.name, owner=owner).exists():
         if on_conflict == RESTORE_CONFLICT_RENAME:
-            entry.name = _next_free_name(user, entry.parent_id, entry.name)
+            entry.name = next_free_name(owner, entry.parent_id, entry.name)
             entry.save(update_fields=("name",))
             notices.append({"type": "renamed", "name": entry.name})
         else:
-            existing = FsNode.active.get(parent_id=entry.parent_id, name=entry.name, owner=user)
+            existing = FsNode.active.get(parent_id=entry.parent_id, name=entry.name, owner=owner)
             raise exceptions.FsNodeExistsError(
                 detail=f'{existing.get_type_display()} named "{existing.name}" already exists',
                 extra={
@@ -232,15 +314,16 @@ def _restore_entry(
                 },
             )
 
-    FsNode.objects.filter(owner=user, trash_batch_id=entry.trash_batch_id).update(
+    FsNode.objects.filter(owner=owner, trash_batch_id=entry.trash_batch_id).update(
         trashed_at=None,
+        trashed_by=None,
         trash_batch_id=None,
         trash_purge_after=None,
     )
 
 
 def _ensure_ancestors_active(
-        user: User,
+        owner: User,
         node: FsNode,
         restored_entries: list[FsNode],
         notices: list[dict],
@@ -248,22 +331,22 @@ def _ensure_ancestors_active(
     """Make the whole parent chain of ``node`` active."""
     if node.parent_id is None:
         return
-    parent = FsNode.objects.filter(pk=node.parent_id, owner=user).first()
+    parent = FsNode.objects.filter(pk=node.parent_id, owner=owner).first()
     if parent is None:
         # Defensive: a dangling parent cannot exist for a trashed node.
         return
     if parent.trash_retained_at is not None:
-        _unhide(user, parent, restored_entries, notices)
+        _unhide(owner, parent, restored_entries, notices)
     elif parent.trashed_at is not None:
-        batch_root = _find_batch_root(user, parent)
+        batch_root = _find_batch_root(owner, parent)
         # Implicit chain restores rename on conflict to keep the restore
         # seamless; the event is reported to the user.
-        _restore_entry(user, batch_root, RESTORE_CONFLICT_RENAME, restored_entries, notices)
+        _restore_entry(owner, batch_root, RESTORE_CONFLICT_RENAME, restored_entries, notices)
         restored_entries.append(batch_root)
 
 
 def _unhide(
-        user: User,
+        owner: User,
         retained: FsNode,
         restored_entries: list[FsNode],
         notices: list[dict],
@@ -279,12 +362,12 @@ def _unhide(
     into it (directories) or renamed (when the sibling is a file). Only the
     path of the restored entry is un-hidden.
     """
-    _ensure_ancestors_active(user, retained, restored_entries, notices)
+    _ensure_ancestors_active(owner, retained, restored_entries, notices)
     # An ancestor merge may have re-parented this node.
     retained.refresh_from_db()
 
     conflict = FsNode.active.filter(
-        parent_id=retained.parent_id, name=retained.name, owner=user
+        parent_id=retained.parent_id, name=retained.name, owner=owner
     ).first()
     if conflict is not None:
         if conflict.is_directory and retained.is_directory:
@@ -302,23 +385,23 @@ def _unhide(
                     detail=f'Can not merge "{retained.name}" - it is still referenced by an archive snapshot',
                 ) from exc
             # The scaffolding row is gone: return its node slot to the quota.
-            quota_services.release_nodes(user, 1)
+            quota_services.release_nodes(owner, 1)
             notices.append({"type": "merged", "name": conflict.name})
             # The merge target's chain is already active.
             return
         # A directory can not be merged into a file: rename instead.
-        retained.name = _next_free_name(user, retained.parent_id, retained.name)
+        retained.name = next_free_name(owner, retained.parent_id, retained.name)
         notices.append({"type": "renamed", "name": retained.name})
 
     retained.trash_retained_at = None
     retained.save(update_fields=("trash_retained_at", "name"))
 
 
-def _find_batch_root(user: User, node: FsNode) -> FsNode:
+def _find_batch_root(owner: User, node: FsNode) -> FsNode:
     """Topmost trashed node sharing ``node``'s trash batch."""
     current = node
     while current.parent_id is not None:
-        parent = FsNode.objects.filter(pk=current.parent_id, owner=user).only(
+        parent = FsNode.objects.filter(pk=current.parent_id, owner=owner).only(
             "trashed_at", "trash_batch_id"
         ).first()
         if parent is None or not parent.trashed_at or parent.trash_batch_id != current.trash_batch_id:
@@ -327,37 +410,23 @@ def _find_batch_root(user: User, node: FsNode) -> FsNode:
     return current
 
 
-def _next_free_name(user: User, parent_id: uuid.UUID | None, base_name: str) -> str:
+def _next_free_name(owner: User, parent_id: uuid.UUID | None, base_name: str) -> str:
     """First free ``base (N)`` name among the active siblings."""
-    base = base_name[:_RENAME_MAX_BASE_LENGTH]
-    taken = set(
-        FsNode.active.filter(parent_id=parent_id, owner=user)
-        .filter(name__startswith=f"{base} (")
-        .values_list("name", flat=True)
-    )
-    if base_name != base and base_name in taken:
-        taken.discard(base_name)
-    for attempt in range(1, _RENAME_MAX_ATTEMPTS + 1):
-        candidate = f"{base} ({attempt})"
-        if candidate not in taken:
-            return candidate
-    raise exceptions.FsNodeExistsError(
-        detail=f'Can not find a free name for "{base_name}"',
-    )
+    return next_free_name(owner, parent_id, base_name)
 
 
 def purge_trash_entry(user: User, entry_id: uuid.UUID) -> FsNodeDeletionJob:
     """
     Permanently remove a trash entry.
 
-    The entry's own batch is tombstoned and physically removed by the worker.
-    Nested trash entries (foreign batches) survive and stay visible; their
-    ancestors inside the subtree (including the entry root itself) become
-    retained scaffolding.
+    Only the tree owner can purge. The entry's own batch is tombstoned and
+    physically removed by the worker. Nested trash entries (foreign batches)
+    survive and stay visible; their ancestors inside the subtree (including
+    the entry root itself) become retained scaffolding.
 
-    :raises HttpException: Unknown entry.
+    :raises HttpException: Unknown entry or an entry of a foreign tree.
     """
-    entry = _get_trash_entry(user, entry_id)
+    entry = _get_trash_entry(user, entry_id, require_owner=True)
     try:
         return mark_subtree_for_deletion(user, entry, deletion_mode=DeletionMode.PURGE)
     except FsNode.DoesNotExist as exc:
@@ -368,14 +437,17 @@ def purge_trash_entry(user: User, entry_id: uuid.UUID) -> FsNodeDeletionJob:
 
 def empty_trash(user: User) -> list[FsNodeDeletionJob]:
     """
-    Purge every visible trash entry of the user.
+    Purge every trash entry of the user's own tree.
 
     Creates one deletion job per entry. Entries nested inside other entries
     are protected by the marking algorithm and are handled by their own jobs;
-    the reaper cleans up the scaffolding afterwards.
+    the reaper cleans up the scaffolding afterwards. Entries the user trashed
+    inside foreign trees are never purged here: their owner decides.
     """
     jobs: list[FsNodeDeletionJob] = []
-    # Materialize the entry list first: purging mutates the structure.
+    # Materialize the entry list first: purging mutates the structure. The
+    # per-entry owner-scoped fetch below skips entries the user trashed in
+    # foreign trees: their owner decides when they are purged.
     entry_ids = list(get_trash_roots(user).values_list("pk", flat=True))
     for entry_id in entry_ids:
         try:

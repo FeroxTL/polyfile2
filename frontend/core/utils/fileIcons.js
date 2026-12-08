@@ -109,6 +109,11 @@ function extensionIconClass(name) {
  * @returns {string} A FontAwesome icon class (e.g. "fa-file-zipper").
  */
 export function getFsNodeIconClass(fsNode) {
+  // A shared folder link looks like a folder but gets its own icon so the
+  // user can tell it apart from a real directory.
+  if (fsNode.type === "symlink") {
+    return "fa-folder-tree";
+  }
   if (fsNode.type === "directory") {
     return "fa-folder";
   }

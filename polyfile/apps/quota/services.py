@@ -378,6 +378,9 @@ def calculate_usage(user_id: int) -> tuple[int, int]:
     aggregate = (
         FsNode.objects
         .filter(owner_id=user_id, deleted_at__isnull=True)
+        # Shared folder links carry no data and must not consume the
+        # recipient's node quota.
+        .exclude(type=FsNode.TypeChoices.SYMLINK)
         .aggregate(bytes=models.Sum("size"), nodes=models.Count("pk"))
     )
     return aggregate["bytes"] or 0, aggregate["nodes"] or 0

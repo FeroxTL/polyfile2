@@ -32,6 +32,8 @@ const pressKey = (init) => {
 const makeList = (selectedCount = 0, overrides = {}) => ({
   elements: [],
   is_loading: false,
+  // The keymap ignores mutating shortcuts unless write access is explicit.
+  canWrite: true,
   selectAll: vi.fn(),
   getSelected: vi.fn(() => Array.from({ length: selectedCount }, (_, index) => ({ id: String(index) }))),
   ...overrides,
@@ -146,6 +148,29 @@ describe("createDashboardKeymap()", () => {
     pressKey({ key: "Delete", code: "Delete" });
 
     expect(openRemove).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it("ignores Delete in a read-only folder", () => {
+    const list = makeList(2, { canWrite: false });
+    const openRemove = vi.fn();
+    const unsubscribe = installDashboardShortcuts({ list, openRemove });
+
+    pressKey({ key: "Delete", code: "Delete" });
+    pressKey({ key: "Delete", code: "Delete", shiftKey: true });
+
+    expect(openRemove).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it("keeps Delete working when the listing has no access payload yet", () => {
+    const list = makeList(2, { canWrite: true });
+    const openRemove = vi.fn();
+    const unsubscribe = installDashboardShortcuts({ list, openRemove });
+
+    pressKey({ key: "Delete", code: "Delete" });
+
+    expect(openRemove).toHaveBeenCalledWith(false);
     unsubscribe();
   });
 

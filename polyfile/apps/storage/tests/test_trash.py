@@ -424,7 +424,20 @@ class TrashApiTests(TrashTestCase):
             [str(second.pk), str(first.pk)],
         )
         entry = data["entries"][0]
-        self.assertEqual(set(entry), {"id", "name", "type", "trashed_at", "trash_purge_after"})
+        self.assertEqual(
+            set(entry),
+            {
+                "id",
+                "name",
+                "type",
+                "trashed_at",
+                "trash_purge_after",
+                "owner",
+                "trashed_by",
+                "is_shared",
+                "can_purge",
+            },
+        )
 
     def test_trash_list_hides_other_users_entries(self) -> None:
         other = UserFactory(storage=self.storage)
@@ -646,8 +659,9 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
             self.user, node.pk, on_conflict=RESTORE_CONFLICT_RENAME
         ).node
 
+        # The plain truncated base (248 chars) is free and is used as-is.
+        self.assertNotEqual(restored.name, long_name)
         self.assertLessEqual(len(restored.name), 255)
-        self.assertTrue(restored.name.endswith("(1)"))
 
     def test_purge_unknown_entry_returns_404(self) -> None:
         with self.assertRaises(FsNodeNotFoundError):

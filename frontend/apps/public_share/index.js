@@ -5,7 +5,13 @@ import {loadData, ShareDetailView} from "./ShareDetailView";
 // This behavior is supported by backend
 m.route.prefix = "";
 
-m.route(document.body, "/error", {
+// Same as the dashboard: mount into a dedicated container so untracked
+// whitespace text nodes from the server template can not break Mithril's
+// sibling-walk removal on route changes.
+const mountRoot = document.createElement("div");
+document.body.appendChild(mountRoot);
+
+m.route(mountRoot, "/error", {
   "/error": {
     // TODO
     view() {

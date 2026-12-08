@@ -8,24 +8,26 @@ Polyfile's data model is built around representing a user file tree that can spa
 `FsStorage` holds configuration for a storage backend (which backend class to use and its options). A [User](authentication_accounts.md) can be linked to a specific `FsStorage`. This allows different users/storages to be configured independently.
 
 ### FsNode
-`FsNode` is the central entity representing both files and directories in the logical tree. 
+`FsNode` is the central entity representing files, directories and shared-folder links (symlinks) in the logical tree. 
 
 - **Directories are virtual**: creating a directory does not necessarily create physical directories on disk in all backends - the tree structure is maintained in the database via parent-child relationships.
 - **Files live in backends**: the actual content of files is stored by the [storage backend](storage_backends.md) (e.g., [FileSystemBackend](storage_backends.md#file-system-backend)). `FsNode` keeps metadata (name, size, mime type, md5) and a reference to the file in that backend.
 - **Multi-backend capable**: different nodes can be associated with different `FsStorage` instances (via the `storage` relation), enabling flexible storage layouts.
+- **Symlinks are navigation only**: `type="symlink"` nodes (`link_target` FK, mime `inode/symlink`) represent a folder shared with the user inside their own tree. They carry no content, have no database children, are never trashed or tombstoned and do not count towards the node quota. See [personal sharing](#nodeaccessgrant).
 
 ### Deletion model
 When deleting nodes, especially directories with subtrees, the system uses a tombstone approach. Nodes are marked as deleted (`deleted_at`) and assigned to a [FsNodeDeletionJob](#fsnodedeletionjob). Physical removal from backends and final cleanup from the database is handled asynchronously by the deletion worker - see [Recursive deletion/background jobs](recursive_deletion_background_jobs.md) for full details.
 
 ### Trash
-Before a node is tombstoned it usually goes through the Trash. `FsNode` carries four trash fields:
+Before a node is tombstoned it usually goes through the Trash. `FsNode` carries five trash fields:
 
 - `trashed_at` - when the node was moved to the trash;
+- `trashed_by` - who moved it there: the owner themselves, or a recipient with an editor grant trashing an entry inside a foreign tree;
 - `trash_batch_id` - the delete operation; a subtree deleted in one request shares one batch, and restoring an entry restores exactly that batch;
 - `trash_purge_after` - the denormalized TTL (`POLYFILE_TRASH_TTL_DAYS`, default 30 days);
 - `trash_retained_at` - the node is a directory kept only as the *path* to trashed descendants. Retained nodes are invisible both in the file manager and in the trash.
 
-Three managers reflect the states: `FsNode.active` (visible nodes), `FsNode.trash` (restorable entries) and `FsNode.objects` (everything). The partial unique constraints require `deleted_at`, `trashed_at` and `trash_retained_at` to be `NULL`, so a trashed or retained node never blocks a same-name active sibling. Paths are never stored twice: because a trashed node stays attached to its parent, restoring it returns it to the exact path held in the tree.
+Three managers reflect the states: `FsNode.active` (visible nodes), `FsNode.trash` (restorable entries) and `FsNode.objects` (everything). The partial unique constraints require `deleted_at`, `trashed_at` and `trash_retained_at` to be `NULL`, so a trashed or retained node never blocks a same-name active sibling. Paths are never stored twice: because a trashed node stays attached to its parent, restoring it returns it to the exact path held in the tree. The trash list shows the user's own entries and entries the user trashed in foreign trees (`trashed_by`); restoring is allowed for both, while purging and emptying the trash are reserved for the tree owner.
 
 ### FsNodeDeletionJob
 `FsNodeDeletionJob` tracks asynchronous deletion of a subtree. It maintains status (e.g., pending/running/done/failed/timeout/cancelled), progress counters, locking information for the worker, and error details. For detailed behavior, states, and the worker algorithm, refer to [Recursive deletion/background jobs](recursive_deletion_background_jobs.md).
@@ -37,6 +39,14 @@ A replacement (`replace: true` on touch) reuses the existing `FsNode` and refres
 
 ### PendingObjectDeletion
 `PendingObjectDeletion` is a durable outbox for physical objects whose database rows are already gone or no longer referenced. The [deletion worker](recursive_deletion_background_jobs.md) drains it in batches and records failures in `attempts` and `last_error` for retries. Entries are created when recursive deletion removes file nodes and when a replaced file switches to a fresh object key.
+
+### NodeAccessGrant
+`NodeAccessGrant` implements user-to-user sharing of directories (distinct from the public, token-based sharing in `apps/share`). The recipient of an accepted grant gets a navigation-only `FsNode` symlink ("alias") in their own tree; the grant remains the single source of authorization.
+
+- `node` - the shared directory (owned by the sender); `user` - the recipient; `role` - `viewer` or `editor`; `created_by` - the sender.
+- `state` - `pending` → `accepted` → `left | declined`; `revoked_at` marks an owner-side revocation (re-issuing returns the grant to `pending`). Grants never expire; pending offers age out via `POLYFILE_SHARING_OFFER_TTL_DAYS`.
+- `link_node` - OneToOne to the recipient's alias symlink, created on accept (dedup `name (N)` at their root), deleted immediately on revoke/leave/block/target trash, and re-created on target restore. `manage.py materialize_access_grants` recreates missing aliases idempotently.
+- Writes inside the shared folder (mkdir/touch/upload/rename/move/trash) are resolved through the alias to the target owner's tree: quota and storage follow the **folder owner**; moves across the boundary change the subtree owner without moving bytes (`transfer_subtree`).
 
 ## Tree structure, paths and ancestors
 

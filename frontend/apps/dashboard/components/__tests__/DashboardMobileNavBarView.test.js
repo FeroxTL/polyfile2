@@ -6,6 +6,8 @@ import { CreateDirectoryModal } from "../../modals/CreateDirectoryModal";
 import { UploadMonitorModal } from "../../modals/UploadMonitor";
 import { UploadManager } from "../../services/UploadManager";
 import { Quota } from "../../services/Quota";
+import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
+import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardMobileNavBarView } from "../DashboardMobileNavBarView";
 
 vi.mock("../../bootstrap/modal", async () => {
@@ -122,6 +124,56 @@ describe("DashboardMobileNavBarView top bar", () => {
     element.querySelector("button[aria-label='Create folder']").click();
 
     expect(showModal).toHaveBeenCalledTimes(1);
+    expect(showModal).toHaveBeenCalledWith(CreateDirectoryModal);
+  });
+});
+
+describe("DashboardMobileNavBarView read-only folder", () => {
+  beforeEach(setupMocks);
+  afterEach(() => {
+    teardownMocks();
+    DashboardFsNodeList.current = null;
+  });
+
+  it("disables Upload and Create when the current folder is read-only", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    DashboardFsNodeList.current = new DashboardFsNode({
+      access: { role: "viewer", can_write: false },
+    });
+
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+    const label = element.querySelector("label[aria-label='Upload files']");
+    const input = element.querySelector("input[type='file']");
+    const create = element.querySelector("button[aria-label='Create folder']");
+
+    expect(label.className).toContain("disabled");
+    expect(input.disabled).toBe(true);
+    expect(create.disabled).toBe(true);
+    expect(create.getAttribute("title")).toBe("This folder is read-only");
+    expect(label.getAttribute("title")).toBe("This folder is read-only");
+
+    // The create button must not open the modal even if it is clicked.
+    create.click();
+    expect(showModal).not.toHaveBeenCalled();
+  });
+
+  it("keeps Upload and Create enabled in a writable folder", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    DashboardFsNodeList.current = new DashboardFsNode({
+      access: { role: "owner", can_write: true },
+    });
+
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+    const label = element.querySelector("label[aria-label='Upload files']");
+    const input = element.querySelector("input[type='file']");
+    const create = element.querySelector("button[aria-label='Create folder']");
+
+    expect(label.className).not.toContain("disabled");
+    expect(input.disabled).toBe(false);
+    expect(create.disabled).toBe(false);
+    expect(create.getAttribute("title")).toBeNull();
+
+    create.click();
     expect(showModal).toHaveBeenCalledWith(CreateDirectoryModal);
   });
 });

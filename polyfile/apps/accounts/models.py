@@ -37,6 +37,57 @@ class User(AbstractUser, StandardModelType['User']):
         return f'{self.first_name} {self.last_name}'.strip() or self.username
 
 
+class UserSettings(models.Model, StandardModelType["UserSettings"]):
+    """Per-user privacy settings, created lazily on first access."""
+
+    class WhoCanShare(models.TextChoices):
+        EVERYONE = "everyone"
+        NOBODY = "nobody"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="settings",
+    )
+    who_can_share = models.CharField(
+        max_length=8,
+        choices=WhoCanShare.choices,
+        default=WhoCanShare.EVERYONE,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class UserBlock(models.Model, StandardModelType["UserBlock"]):
+    """One user's decision to block another user."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocks",
+    )
+    blocked = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocked_by",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        constraints = (
+            models.UniqueConstraint(
+                fields=("owner", "blocked"),
+                name="accounts_userblock_owner_blocked_unique",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(owner=models.F("blocked")),
+                name="accounts_userblock_no_self_block",
+            ),
+        )
+
+
 class ApiKey(models.Model, StandardModelType["ApiKey"]):
     """Hashed API credential owned by a user.
 

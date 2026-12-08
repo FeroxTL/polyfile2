@@ -100,7 +100,10 @@ def _sort_expression(sort: str) -> models.Expression:
 
 def _rank_expression() -> models.Expression:
     return Case(
-        When(type=FsNode.TypeChoices.DIRECTORY, then=Value(0)),
+        When(
+            type__in=(FsNode.TypeChoices.DIRECTORY, FsNode.TypeChoices.SYMLINK),
+            then=Value(0),
+        ),
         default=Value(1),
         output_field=IntegerField(),
     )

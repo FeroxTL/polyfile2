@@ -1,6 +1,7 @@
 import m from "mithril";
 import { NavLink } from "../bootstrap/navlink";
 import Collapse from "../bootstrap/collapse";
+import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { uploadFile } from "../modals/Uploader";
 import { showModal } from "../bootstrap/modal";
 import { CreateDirectoryModal } from "../modals/CreateDirectoryModal";
@@ -17,18 +18,25 @@ export const DashboardMobileNavBarView = {
 
   view(vnode) {
     const { state, attrs } = vnode;
+    const { canWrite } = DashboardFsNodeList;
+    const readOnlyHint = canWrite ? null : "This folder is read-only";
 
     return (
       m("nav.navbar bg-light d-md-none", [
         m("a.navbar-brand[href=#]", "Polyfile"),
         m(".d-flex.align-items-center.ms-auto", [
           m(".btn-group.me-2[role=group][aria-label=File actions]", [
-            m("label.btn.btn-outline-primary[aria-label=Upload files]", [
+            m("label.btn.btn-outline-primary[aria-label=Upload files]", {
+              class: canWrite ? "" : "disabled",
+              title: readOnlyHint,
+            }, [
               m("span.fa.fa-upload[aria-hidden=true]"),
               m("span.d-none.d-sm-inline.ms-1", "Upload"),
               m("input.visually-hidden", {
                 type: "file",
                 multiple: true,
+                disabled: !canWrite,
+                tabindex: canWrite ? null : "-1",
                 onchange: uploadFile,
               }),
             ]),
@@ -41,6 +49,9 @@ export const DashboardMobileNavBarView = {
             ]),
           ]),
           m("button.btn.btn-outline-secondary.me-2[type=button][aria-label=Create folder]", {
+            class: canWrite ? "" : "disabled",
+            disabled: !canWrite,
+            title: readOnlyHint,
             onclick: () => showModal(CreateDirectoryModal),
           }, [
             m("span.fa.fa-folder-plus[aria-hidden=true]"),

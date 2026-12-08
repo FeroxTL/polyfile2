@@ -3,6 +3,32 @@ import { describe, expect, it } from "vitest";
 import FsNode from "../FsNode";
 
 describe("FsNode model", () => {
+  it("stores the shared-folder link fields", () => {
+    const alias = new FsNode({
+      id: "11111111-1111-1111-1111-111111111111",
+      name: "S",
+      type: "symlink",
+      link_target_id: "22222222-2222-2222-2222-222222222222",
+      link_state: "ok",
+      access: { is_link: true, role: "editor" },
+      owner: "Alice",
+    });
+
+    expect(alias.link_target_id).toBe("22222222-2222-2222-2222-222222222222");
+    expect(alias.link_state).toBe("ok");
+    expect(alias.access.is_link).toBe(true);
+    expect(alias.owner).toBe("Alice");
+  });
+
+  it("defaults the link and access fields for plain nodes", () => {
+    const node = new FsNode({ name: "docs", type: "directory" });
+
+    expect(node.link_target_id).toBeNull();
+    expect(node.link_state).toBeNull();
+    expect(node.access).toBeNull();
+    expect(node.owner).toBeNull();
+  });
+
   it("stores the UUID identity fields", () => {
     const node = new FsNode({
       id: "11111111-1111-1111-1111-111111111111",

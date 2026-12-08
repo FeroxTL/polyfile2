@@ -1,6 +1,6 @@
 import m from "mithril";
 
-const INTERNAL_URLS = ["/files/", "/shares"]
+const INTERNAL_URLS = ["/files/", "/shares", "/sharing/links", "/sharing/folders", "/settings/security"]
 
 // Navigation link element for sidebar
 const NavLink = {

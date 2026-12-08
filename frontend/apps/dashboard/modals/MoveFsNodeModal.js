@@ -2,6 +2,7 @@ import m from "mithril";
 
 import { FsNodeList, AUTO_LOAD_MAX_ELEMENTS } from "@polyfile/core/services/FsNodeList";
 import Button from "@polyfile/core/ui-kit/button";
+import { getFsNodeIconClass } from "@polyfile/core/utils/fileIcons";
 import { Modal, closeModal } from "../bootstrap/modal";
 import { API_V1_FSNODE, API_V1_FSNODE_BY_ID } from "../constants/endpoints";
 import { DashboardFsNode } from "../models/DashboardFsNode";
@@ -12,11 +13,14 @@ import { Quota, isQuotaError } from "../services/Quota";
 /**
  * Directory rows shown by the move picker.
  *
+ * Shared folder links (symlinks) are directories too: the backend resolves
+ * the destination and enforces the editor role.
+ *
  * @param {FsNodeList} list - Loaded picker list.
  * @returns {Array} Directory nodes only.
  */
 const getDirectories = (list) => (
-  list.elements.filter((node) => node.type === "directory")
+  list.elements.filter((node) => node.type === "directory" || node.type === "symlink")
 );
 
 /**
@@ -305,7 +309,7 @@ const renderDirectories = (vnode) => {
         },
       },
       [
-        m("span.fa.fa-folder[aria-hidden=true]"),
+        m("span.fa[aria-hidden=true]", { class: getFsNodeIconClass(directory) }),
         m("span.flex-grow-1.text-start", directory.name),
         m("span.fa.fa-chevron-right[aria-hidden=true]"),
       ],

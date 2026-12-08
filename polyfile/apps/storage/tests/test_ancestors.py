@@ -176,8 +176,8 @@ class FsNodeQueryShapeTests(TestCase):
         self.assertFalse(
             any("WITH RECURSIVE" in query["sql"].upper() for query in captured.captured_queries),
         )
-        # One lookup per path segment; a file has no children query.
-        self.assertEqual(len(captured.captured_queries), 3)
+        # One lookup per path segment, plus one paginated child-page query.
+        self.assertEqual(len(captured.captured_queries), 4)
 
 
 class FsNodeListApiAncestorsTests(TestCase):

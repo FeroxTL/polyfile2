@@ -42,6 +42,16 @@ def download_file_view(request: RequestType, pk: uuid.UUID):
     except FsNode.DoesNotExist:
         raise NotFound('File not found')
 
+    if fs_node.is_symlink:
+        # A link is always a directory: archive its target, not the (empty)
+        # link row.
+        try:
+            fs_node = fs_node.link_target
+        except FsNode.DoesNotExist:
+            raise NotFound('File not found')
+        if fs_node is None:
+            raise NotFound('File not found')
+
     if fs_node.is_directory:
         job = archive.create_archive_job(request.user, fs_node)
         status_url = request.build_absolute_uri(

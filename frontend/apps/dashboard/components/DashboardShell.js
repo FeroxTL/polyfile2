@@ -7,8 +7,8 @@ import { Quota } from "../services/Quota";
 
 const getActiveId = () => {
   const { pathname } = window.location;
-  if (pathname === "/shares") {
-    return "shares";
+  if (pathname.startsWith("/sharing")) {
+    return "sharing";
   }
   return pathname.split("/")[1] || "files";
 };

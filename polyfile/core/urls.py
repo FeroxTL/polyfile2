@@ -13,7 +13,12 @@ from polyfile.apps.storage.views import (
     upload_file_view,
 )
 from polyfile.core import api
-from polyfile.core.views import dashboard_view, fs_node_browse_view, serve_docs
+from polyfile.core.views import (
+    dashboard_view,
+    fs_node_browse_view,
+    serve_docs,
+    sharing_folder_redirect_view,
+)
 
 # APIs
 api_patterns = [
@@ -38,9 +43,21 @@ public_page_patterns = [
         name="index",
     ),
     path("files<path:path>", fs_node_browse_view, name="fs_node_browse"),
-    path("shares", dashboard_view, name="shares_dashboard"),
+    path(
+        "shares",
+        RedirectView.as_view(pattern_name="sharing_dashboard_links"),
+        name="shares_dashboard",
+    ),
+    path("sharing/links", dashboard_view, name="sharing_dashboard_links"),
+    path("sharing/folders", dashboard_view, name="sharing_dashboard_folders"),
+    path(
+        "sharing/folders/<uuid:node_id>",
+        sharing_folder_redirect_view,
+        name="sharing_dashboard_folder",
+    ),
     path("trash", dashboard_view, name="trash_dashboard"),
     path("search", dashboard_view, name="search_dashboard"),
+    path("settings/security", dashboard_view, name="settings_security_dashboard"),
 ]
 
 urlpatterns: list[URLPattern | URLResolver] = [

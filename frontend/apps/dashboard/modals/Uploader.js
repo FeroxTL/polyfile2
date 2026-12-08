@@ -16,6 +16,13 @@ const uploadFile = (event) => {
     return;
   }
 
+  // UX-only mirror of the server check: the upload into a read-only folder
+  // would be rejected with 403 anyway, the input is already disabled.
+  if (!DashboardFsNodeList.canWrite) {
+    event.target.value = "";
+    return;
+  }
+
   const parentId = DashboardFsNodeList.current?.id ?? null;
   UploadManager.enqueueFiles(files, parentId);
 

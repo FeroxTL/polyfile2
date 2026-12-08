@@ -9,6 +9,11 @@ describe("getFsNodeIconClass", () => {
     expect(getFsNodeIconClass({ name: "docs", type: "directory" })).toBe("fa-folder");
   });
 
+  it("returns the link icon for shared folder links", () => {
+    expect(getFsNodeIconClass({ name: "S", type: "symlink", mime_type: "inode/symlink" }))
+      .toBe("fa-folder-tree");
+  });
+
   it("returns the generic file icon when nothing matches", () => {
     expect(getFsNodeIconClass(makeFile("data.bin", "application/octet-stream"))).toBe("fa-file");
     expect(getFsNodeIconClass(makeFile("noextension"))).toBe("fa-file");

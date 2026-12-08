@@ -46,6 +46,46 @@ function restoreFocus() {
   }
 }
 
+// Fallback for a fade-out that never reports `transitionend`: the CSS
+// transition may have finished before the listener was attached (a redraw
+// during the fade re-arms the removal hook), so the element would otherwise
+// stay in the DOM forever.
+const FADE_TIMEOUT_MS = 500;
+
+/**
+ * Fade an element out and resolve once it may be detached.
+ *
+ * The promise is cached on the element: a redraw that tries to remove the
+ * same node again joins the original fade instead of arming a second listener
+ * that can never fire.
+ */
+function waitForFadeOut(dom) {
+  if (dom._fadeOutPromise) {
+    return dom._fadeOutPromise;
+  }
+  dom.classList.remove("show");
+  dom._fadeOutPromise = new Promise((resolve) => {
+    let timer = null;
+    const controller = new AbortController();
+    const finish = () => {
+      controller.abort();
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      resolve();
+    };
+    const onTransitionEnd = (event) => {
+      // Ignore bubbled transitions of nested elements.
+      if (event.target === dom) {
+        finish();
+      }
+    };
+    dom.addEventListener("transitionend", onTransitionEnd, { signal: controller.signal });
+    timer = setTimeout(finish, FADE_TIMEOUT_MS);
+  });
+  return dom._fadeOutPromise;
+}
+
 function removeModal(modalId) {
   if (modals.delete(modalId)) {
     restoreFocus();
@@ -177,13 +217,9 @@ const ModalsAndBackdrop = {
         },
 
         onbeforeremove: (vnode) => (
-          // If animations are disabled hide immediately
-          !checkAnimationsDisabled() &&
-            // Start fade out animation
-            new Promise((resolve) => {
-              vnode.dom.classList.remove("show");
-              vnode.dom.addEventListener("transitionend", resolve);
-            })
+          // If animations are disabled hide immediately, else fade out and
+          // detach once the fade is over (or the timeout fired).
+          !checkAnimationsDisabled() && waitForFadeOut(vnode.dom)
         ),
       })
     ]
@@ -232,18 +268,13 @@ const Modal = {
         },
         onbeforeremove: (v) => {
           // If fading is disabled by settings or animations disabled by user
-          if (!vnode.dom.classList.contains("fade") || checkAnimationsDisabled()) {return null}
+          if (!v.dom.classList.contains("fade") || checkAnimationsDisabled()) {return null}
 
-          return new Promise((resolve) => {
-            // Start fade out animation
-            v.dom.classList.remove("show");
-            // Remove element from dom only after transition is finished
-            v.dom.addEventListener("transitionend", () => {
-              resolve();
-              // Remove modal from list
-              removeModal(vnode.attrs.modalId);
-            });
-          })
+          // Fade out, then drop the modal from the registry (onremove also
+          // does it, the fade may end after Mithril detached the node).
+          return waitForFadeOut(v.dom).then(() => {
+            removeModal(vnode.attrs.modalId);
+          });
         },
         onremove() {
           // Modal can be already removed by "transitionend" event.

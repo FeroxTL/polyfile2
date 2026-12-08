@@ -3,6 +3,10 @@ import { Modal, closeModal } from "../bootstrap/modal";
 import Button from "@polyfile/core/ui-kit/button";
 import { Input } from "@polyfile/core/ui-kit/input";
 import { ShareService } from "../services/ShareService";
+import { NodeAccessService } from "../services/NodeAccessService";
+
+const SHARES_TAB = "public-link";
+const USERS_TAB = "users";
 import {
   EXPIRATION_PRESETS,
   PRESET_CUSTOM,
@@ -18,6 +22,8 @@ const ERROR_CODE_ZERO = 0;
 const COPY_FEEDBACK_TIMEOUT_MS = 2000;
 const SAVED_FEEDBACK_TIMEOUT_MS = 2000;
 const AUTO_SAVE_DEBOUNCE_MS = 500;
+// How long the changed grant row flashes after a successful role change.
+const GRANT_SAVED_FEEDBACK_MS = 1600;
 
 const STATUS_ACTIVE = "active";
 const STATUS_REVOKED = "revoked";
@@ -37,6 +43,12 @@ const STATUS_BADGES = {
   [STATUS_EXPIRED]: { label: "Expired", className: "text-bg-warning" },
   [STATUS_REVOKED]: { label: "Revoked", className: "text-bg-secondary" },
 };
+
+/** Whether the owner may still change a grant's role on the backend. */
+const canChangeRole = (grant) => (
+  grant.state === "pending"
+  || (grant.state === "accepted" && !grant.revoked_at)
+);
 
 /**
  * Resolve the lifecycle status of a share.
@@ -117,6 +129,30 @@ function SharedNode(data) {
   this.revokedAt = data.revoked_at;
 }
 
+export const renderTabs = (vnode, activeTab) => m(".modal-tabs.mt-3.mb-3.border-bottom.pb-3", [
+  m(".d-flex.justify-content-center", [
+    m(".btn-group.min-v-50", { role: "group" }, [
+      m(Button, {
+        type: "button",
+        class: activeTab === SHARES_TAB ? "btn-primary" : "btn-outline-primary",
+        onclick: () => { vnode.state.activeTab = SHARES_TAB; },
+      }, "Public link"),
+      m(Button, {
+        type: "button",
+        class: activeTab === USERS_TAB ? "btn-primary" : "btn-outline-primary",
+        onclick: () => { vnode.state.activeTab = USERS_TAB; },
+      }, [
+        "Users",
+        (vnode.state.grants || []).length > 0 && m("span.badge.ms-1", {
+          // The tab button flips between a blue and a white background: the
+          // badge variant swaps with it to stay readable in both states.
+          class: activeTab === USERS_TAB ? "text-bg-light" : "text-bg-secondary",
+        }, String((vnode.state.grants || []).length)),
+      ]),
+    ]),
+  ]),
+]);
+
 const ShareDirectoryModal = {
   oninit(vnode) {
     const { share } = vnode.attrs;
@@ -140,6 +176,22 @@ const ShareDirectoryModal = {
     state.copied = false;
     state.copyError = null;
     state.revoked = false;
+    state.activeTab = vnode.attrs.defaultTab === USERS_TAB ? USERS_TAB : SHARES_TAB;
+    state.userId = "";
+    state.userRole = "viewer";
+    state.sharingUserError = null;
+    state.sharingUser = false;
+    state.grants = [];
+    state.grantActionError = null;
+    state.revokingAll = false;
+    state.savingGrantId = null;
+    state.savedGrantId = null;
+    state.savedGrantTimer = null;
+    NodeAccessService.load(vnode.attrs.nodeId).then((grants) => {
+      state.grants = grants;
+    }).catch(() => {
+      state.grants = [];
+    });
   },
 
   onremove(vnode) {
@@ -149,6 +201,7 @@ const ShareDirectoryModal = {
     }
     clearTimeout(vnode.state.saveTimer);
     clearTimeout(vnode.state.savedTimer);
+    clearTimeout(vnode.state.savedGrantTimer);
   },
 
   submit(vnode) {
@@ -505,22 +558,219 @@ const ShareDirectoryModal = {
     ]);
   },
 
+  submitUser(vnode) {
+    const {state} = vnode;
+    const {grants} = state;
+    if (state.sharingUser || !state.userId) {
+      state.sharingUserError = "Enter a username.";
+      return;
+    }
+
+    state.sharingUser = true;
+    state.sharingUserError = null;
+    NodeAccessService.create(vnode.attrs.nodeId, {
+      username: state.userId,
+      role: state.userRole,
+    })
+      .then((grant) => {
+        state.grants = [...grants, grant];
+        state.userId = "";
+      })
+      .catch((error) => {
+        state.sharingUserError = error?.response?.detail || error.message;
+      })
+      .finally(() => { state.sharingUser = false; });
+  },
+
+  reloadGrants(vnode) {
+    return NodeAccessService.load(vnode.attrs.nodeId).then((grants) => {
+      vnode.state.grants = grants;
+    }).catch(() => {
+      vnode.state.grants = [];
+    });
+  },
+
+  /** Optimistically change a recipient's role; roll back on failure.
+
+  The row shows a spinner while saving and flashes briefly after success.
+  */
+  changeGrantRole(vnode, grant, role) {
+    const {state} = vnode;
+    state.grantActionError = null;
+    state.savingGrantId = grant.id;
+    state.savedGrantId = null;
+    const previous = grant.role;
+    grant.role = role;
+    NodeAccessService.updateRole(vnode.attrs.nodeId, grant.id, role)
+      .then((data) => {
+        grant.role = data?.role || role;
+        state.savedGrantId = grant.id;
+        clearTimeout(state.savedGrantTimer);
+        state.savedGrantTimer = setTimeout(() => {
+          state.savedGrantId = null;
+          scheduleRedraw();
+        }, GRANT_SAVED_FEEDBACK_MS);
+      })
+      .catch((error) => {
+        grant.role = previous;
+        state.grantActionError = error?.response?.detail || error.message;
+      })
+      .finally(() => {
+        state.savingGrantId = null;
+        scheduleRedraw();
+      });
+  },
+
+  removeGrant(vnode, grant) {
+    const {state} = vnode;
+    state.grantActionError = null;
+    NodeAccessService.remove(vnode.attrs.nodeId, grant.id)
+      .then(() => this.reloadGrants(vnode))
+      .catch((error) => {
+        state.grantActionError = error?.response?.detail || error.message;
+      })
+      .finally(scheduleRedraw);
+  },
+
+  revokeAllGrants(vnode) {
+    const {state} = vnode;
+    state.grantActionError = null;
+    state.revokingAll = true;
+    NodeAccessService.revokeAll(vnode.attrs.nodeId)
+      .then(() => this.reloadGrants(vnode))
+      .catch((error) => {
+        state.grantActionError = error?.response?.detail || error.message;
+      })
+      .finally(() => {
+        state.revokingAll = false;
+        scheduleRedraw();
+      });
+  },
+
+  renderUsersSection(vnode) {
+    const {state} = vnode;
+    return m(".mb-3", [      state.sharingUserError && m(".alert alert-danger", state.sharingUserError),
+      state.grantActionError && m(".alert alert-danger", state.grantActionError),
+      m(".row", [
+        m(".col", m(Input, {
+          type: "text",
+          placeholder: "Username",
+          value: state.userId,
+          oninput: (event) => { state.userId = event.target.value; },
+        })),
+        m(".col-auto", m("select.form-select", {
+          value: state.userRole,
+          onchange: (event) => { state.userRole = event.target.value; },
+        }, [
+          m("option", {value: "viewer"}, "Viewer"),
+          m("option", {value: "editor"}, "Editor"),
+        ])),
+        m(".col-auto", m(Button, {
+          type: "button",
+          class: "btn-outline-secondary",
+          disabled: state.sharingUser,
+          onclick: () => this.submitUser(vnode),
+        }, state.sharingUser ? "Sharing…" : "Share")),
+      ]),
+      m(".form-text", "The access stays until the owner revokes it or you remove the folder."),
+      m("ul.list-group mt-2", (state.grants || []).length === 0
+        ? [m("li.list-group-item.text-center.text-muted",
+          "You have not shared this folder with anyone yet.")]
+        : (state.grants || []).map((grant) => m(
+          this.grantRowClass(state, grant),
+          { key: grant.id },
+          this.grantRowChildren(vnode, state, grant),
+        ))),
+    ]);
+  },
+
+  /** Row selector with the saving-spinner / saved-flash feedback classes. */
+  grantRowClass(state, grant) {
+    if (state.savingGrantId === grant.id) {
+      return "li.list-group-item.d-flex.align-items-center.grant-row-saving";
+    }
+    if (state.savedGrantId === grant.id) {
+      return "li.list-group-item.d-flex.align-items-center.grant-row-saved";
+    }
+    return "li.list-group-item.d-flex.align-items-center";
+  },
+
+  grantRowChildren(vnode, state, grant) {
+    return [
+      m("span.flex-grow-1.text-truncate.me-2", grant.recipient_user || "-"),
+      grant.state === "pending" && m(
+        "span.badge.text-bg-warning.me-2.flex-shrink-0", "Pending",
+      ),
+      state.savingGrantId === grant.id && m(
+        "span.spinner-border.spinner-border-sm.me-2.flex-shrink-0[role=status]",
+        m("span.visually-hidden", "Saving"),
+      ),
+      m("select.form-select.form-select-sm.w-auto.me-2", {
+        value: grant.role,
+        // Pending offers and accepted grants can be re-role'd; revoked,
+        // declined and left records are read-only history.
+        disabled: state.revokingAll
+          || state.savingGrantId === grant.id
+          || !canChangeRole(grant),
+        "aria-label": `Role for ${grant.recipient_user || "user"}`,
+        onchange: (event) => this.changeGrantRole(
+          vnode, grant, event.target.value,
+        ),
+      }, [
+        m("option", {value: "viewer"}, "Viewer"),
+        m("option", {value: "editor"}, "Editor"),
+      ]),
+      m(Button, {
+        type: "button",
+        class: "btn-outline-danger btn-sm flex-shrink-0",
+        disabled: state.revokingAll,
+        onclick: () => this.removeGrant(vnode, grant),
+      }, grant.state === "pending" ? "Cancel" : "Revoke"),
+    ];
+  },
+
   renderBody(vnode) {
     const { state } = vnode;
+    const showLinkSection = state.activeTab === SHARES_TAB;
+    const showUsersSection = state.activeTab === USERS_TAB;
+
     return m(".modal-body", [
       state.error && m(".alert alert-danger", state.error),
       state.copyError && m(".alert alert-warning", state.copyError),
       state.revoked && m(".alert alert-success", "The share link has been revoked."),
-      state.share && this.renderStatusNotice(vnode),
-      !state.share && !state.loading && this.renderCreateBody(vnode),
-      state.share && this.renderShareLink(vnode),
-      state.share && this.renderExpiration(vnode),
+      showLinkSection && state.share && this.renderStatusNotice(vnode),
+      showLinkSection && !state.share && !state.loading && this.renderCreateBody(vnode),
+      showLinkSection && state.share && this.renderShareLink(vnode),
+      showLinkSection && state.share && this.renderExpiration(vnode),
+      showUsersSection && this.renderUsersSection(vnode),
       state.loading && m(".spinner-border text-primary", {}),
     ]);
   },
 
   renderFooter(vnode) {
     const { state } = vnode;
+
+    if (state.activeTab === USERS_TAB) {
+      const hasActiveGrants = (state.grants || []).some(
+        (grant) => grant.state === "accepted" || grant.state === "pending",
+      );
+      return m(".modal-footer", [
+        m(Button, {
+          type: "button",
+          class: "btn-outline-danger me-auto",
+          disabled: !hasActiveGrants || state.revokingAll,
+          title: hasActiveGrants
+            ? "Revoke access for every recipient of this folder"
+            : "No active recipients",
+          onclick: () => this.revokeAllGrants(vnode),
+        }, state.revokingAll ? "Revoking…" : "Revoke from everyone"),
+        m(Button, {
+          type: "button",
+          class: "btn-secondary",
+          onclick: () => closeModal(vnode.attrs.modalId),
+        }, "Close"),
+      ]);
+    }
 
     if (!state.share) {
       return m(".modal-footer", [
@@ -561,6 +811,7 @@ const ShareDirectoryModal = {
         m(".modal-dialog",
           m(".modal-content", [
             m(Modal.modalHeader, { ...vnode.attrs, title }),
+            renderTabs(vnode, state.activeTab),
             m("form.has-validation", {
               onsubmit: (e) => {
                 e.preventDefault();

@@ -217,6 +217,21 @@ describe("getDirectories()", () => {
       "photos",
     ]);
   });
+
+  it("offers shared folder links as move destinations", () => {
+    const list = makeList({
+      elements: [
+        { id: "1", name: "docs", type: "directory" },
+        { id: "2", name: "S", type: "symlink" },
+        { id: "3", name: "file.txt", type: "file" },
+      ],
+    });
+
+    expect(getDirectories(list).map((node) => node.name)).toEqual([
+      "docs",
+      "S",
+    ]);
+  });
 });
 
 describe("getBreadcrumbItems()", () => {

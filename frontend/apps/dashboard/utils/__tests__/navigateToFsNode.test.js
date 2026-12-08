@@ -33,6 +33,18 @@ describe("navigateToFsNode()", () => {
     expect(DashboardFsNodeList.consumePendingPath("/root_dir/nested")).toBe(true);
   });
 
+  it("opens a shared folder link like a directory", async () => {
+    const loadByNodeId = vi.spyOn(DashboardFsNodeList, "loadByNodeId").mockResolvedValue();
+    DashboardFsNodeList.current = { id: "alias-id", name: "S", type: "symlink" };
+    const set = vi.spyOn(m.route, "set").mockReturnValue();
+
+    const ok = await navigateToFsNode({ id: "alias-id", type: "symlink" });
+
+    expect(ok).toBe(true);
+    expect(loadByNodeId).toHaveBeenCalledWith("alias-id");
+    expect(set).toHaveBeenCalledWith(FILES_DASHBOARD_URL, { path: "/S" });
+  });
+
   it("navigates to the parent directory for a file", async () => {
     const request = vi.spyOn(m, "request").mockResolvedValue({
       current: {

@@ -32,20 +32,35 @@ directory clean; set `POLYFILE_DATA_DIR` to an absolute, persistent path in prod
 Directory downloads are built asynchronously into a ZIP archive. Archives are stored outside
 `MEDIA_ROOT`/`FsStorage` so they keep a separate lifecycle and access policy.
 
-| Variable                        | Type   | Default                        | Description                                                                |
-|---------------------------------|--------|--------------------------------|----------------------------------------------------------------------------|
-| `ARCHIVE_ROOT`                  | `path` | `<POLYFILE_DATA_DIR>/archives` | Local directory for built ZIP archives.                                    |
-| `ARCHIVE_ACCEL_PREFIX`          | `str`  | empty (Django `FileResponse`)  | nginx `X-Accel-Redirect` prefix, for example `/_archives/`.                |
-| `DIRECTORY_ARCHIVE_TTL`         | `str`  | `24h`                          | Hard lifetime of a ready archive (`30s`, `15m`, `24h`, `7d`).              |
-| `DIRECTORY_ARCHIVE_MAX_FILES`   | `int`  | `10000`                        | Maximum number of files in one directory archive.                          |
+| Variable                        | Type   | Default                        | Description                                                                                             |
+|---------------------------------|--------|--------------------------------|---------------------------------------------------------------------------------------------------------|
+| `ARCHIVE_ROOT`                  | `path` | `<POLYFILE_DATA_DIR>/archives` | Local directory for built ZIP archives.                                                                 |
+| `ARCHIVE_ACCEL_PREFIX`          | `str`  | empty (Django `FileResponse`)  | nginx `X-Accel-Redirect` prefix, for example `/_archives/`.                                             |
+| `DIRECTORY_ARCHIVE_TTL`         | `str`  | `24h`                          | Hard lifetime of a ready archive (`30s`, `15m`, `24h`, `7d`).                                           |
+| `DIRECTORY_ARCHIVE_MAX_FILES`   | `int`  | `10000`                        | Maximum number of files in one directory archive.                                                       |
 | `DIRECTORY_ARCHIVE_MAX_SIZE`    | `str`  | `10GB`                         | Maximum total source size in one directory archive (`512MB`, `10GB`). Units are binary (`1KB` = 1024B). |
-| `DIRECTORY_ARCHIVE_RETRY_AFTER` | `int`  | `2`                            | `Retry-After`/polling interval in seconds while an archive is being built. |
+| `DIRECTORY_ARCHIVE_RETRY_AFTER` | `int`  | `2`                            | `Retry-After`/polling interval in seconds while an archive is being built.                              |
 
 ## Trash
 
-| Variable                | Type  | Default | Description                                                                          |
-|-------------------------|-------|---------|--------------------------------------------------------------------------------------|
+| Variable                  | Type  | Default | Description                                                                                          |
+|---------------------------|-------|---------|------------------------------------------------------------------------------------------------------|
 | `POLYFILE_TRASH_TTL_DAYS` | `int` | `30`    | How many days a trash entry is kept before it is purged. `0` or negative disables automatic purging. |
+
+## Sharing (personal grants)
+
+User-to-user sharing of folders. Personal access grants never expire: access
+lives while the grant exists and disappears when it is revoked, declined or
+left. (Time-limited links are a separate feature: public `SharedNode` links
+have their own expiration.)
+
+| Variable                                     | Type   | Default | Description                                                                        |
+|----------------------------------------------|--------|---------|------------------------------------------------------------------------------------|
+| `POLYFILE_SHARING_DISABLED`                  | `bool` | `False` | When `True` the sharing section is hidden and the sharing API answers `404`.       |
+| `POLYFILE_SHARING_MAX_PENDING_PER_DAY`       | `int`  | `5`     | Maximum new sharing offers one user may send per day.                              |
+| `POLYFILE_SHARING_MAX_PENDING_PER_PAIR`      | `int`  | `3`     | Maximum pending offers from one sender to one recipient.                           |
+| `POLYFILE_SHARING_MAX_PENDING_PER_RECIPIENT` | `int`  | `10`    | Maximum pending offers a recipient can have in total.                              |
+| `POLYFILE_SHARING_OFFER_TTL_DAYS`            | `int`  | `30`    | Pending offers older than this are considered expired without a background worker. |
 
 ## Quotas
 
@@ -54,11 +69,11 @@ links, concurrent upload sessions) are **disabled by default** so a release neve
 changes behavior by itself. Policies, groups and per-user overrides are managed in
 the Django admin; see [Configuration for deployment](configuration_for_deployment.md#quotas).
 
-| Variable                            | Type   | Default | Description                                                                                              |
-|-------------------------------------|--------|---------|----------------------------------------------------------------------------------------------------------|
-| `POLYFILE_QUOTA_ENABLED`            | `bool` | `False` | Master switch for quota enforcement. When `False`, all checks are skipped and no usage rows are written. |
-| `POLYFILE_QUOTA_UPLOAD_SESSION_TTL` | `str`  | `1h`    | How long an unfinished upload session counts towards the concurrent-upload limit (`30s`, `1h`). Stale sessions are purged by `purge_stale_uploads`. |
-| `POLYFILE_QUOTA_RECONCILE_BATCH_SIZE` | `int` | `500`  | Users per batch in the `recalculate_quota_usage` reconciliation command.                                  |
+| Variable                              | Type   | Default | Description                                                                                                                                         |
+|---------------------------------------|--------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `POLYFILE_QUOTA_ENABLED`              | `bool` | `False` | Master switch for quota enforcement. When `False`, all checks are skipped and no usage rows are written.                                            |
+| `POLYFILE_QUOTA_UPLOAD_SESSION_TTL`   | `str`  | `1h`    | How long an unfinished upload session counts towards the concurrent-upload limit (`30s`, `1h`). Stale sessions are purged by `purge_stale_uploads`. |
+| `POLYFILE_QUOTA_RECONCILE_BATCH_SIZE` | `int`  | `500`   | Users per batch in the `recalculate_quota_usage` reconciliation command.                                                                            |
 
 ## Debug Toolbar
 

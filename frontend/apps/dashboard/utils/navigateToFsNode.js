@@ -31,7 +31,7 @@ export async function navigateToFsNode(node) {
     return false;
   }
 
-  if (node.type === "directory") {
+  if (node.type === "directory" || node.type === "symlink") {
     await DashboardFsNodeList.loadByNodeId(node.id);
     if (DashboardFsNodeList.has_error || DashboardFsNodeList.current === null) {
       return false;

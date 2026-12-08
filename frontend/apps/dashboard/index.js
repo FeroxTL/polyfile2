@@ -2,12 +2,16 @@ import {
   FILES_DASHBOARD_URL,
   DEFAULT_ROOT_URL,
   SEARCH_DASHBOARD_URL,
-  SHARES_DASHBOARD_URL,
+  SETTINGS_SECURITY_DASHBOARD_URL,
+  SHARING_DASHBOARD_FOLDERS_URL,
+  SHARING_DASHBOARD_LINKS_URL,
   TRASH_DASHBOARD_URL,
 } from "./constants/endpoints";
 import { DashboardView } from "./dashboard";
 import { loadDashboardRoute } from "./route";
 import { SearchDashboardView } from "./views/SearchDashboardView";
+import { SecuritySettingsDashboardView } from "./views/SecuritySettingsDashboardView";
+import { SharingDashboardFoldersView } from "./views/SharingDashboardView";
 import { SharesDashboardView } from "./views/SharesDashboardView";
 import { TrashDashboardView } from "./views/TrashDashboardView";
 import m from "mithril";
@@ -35,7 +39,15 @@ let initialFsNode = readInitialFsNode();
 // This behavior is supported by backend
 m.route.prefix = "";
 
-m.route(document.body, DEFAULT_ROOT_URL, {
+// Mount into a dedicated container instead of <body>: the server template
+// leaves whitespace text nodes around the script tags, and an untracked node
+// next to the mounted tree breaks Mithril's sibling-walk removal on route
+// changes (the last node of the old page - e.g. a modal backdrop - would stay
+// in the DOM forever).
+const mountRoot = document.createElement("div");
+document.body.appendChild(mountRoot);
+
+m.route(mountRoot, DEFAULT_ROOT_URL, {
   [FILES_DASHBOARD_URL]: {
     onmatch: (args) => {
       loadDashboardRoute(args.path, initialFsNode);
@@ -44,6 +56,8 @@ m.route(document.body, DEFAULT_ROOT_URL, {
     }
   },
   [SEARCH_DASHBOARD_URL]: SearchDashboardView,
-  [SHARES_DASHBOARD_URL]: SharesDashboardView,
+  [SETTINGS_SECURITY_DASHBOARD_URL]: SecuritySettingsDashboardView,
+  [SHARING_DASHBOARD_LINKS_URL]: SharesDashboardView,
+  [SHARING_DASHBOARD_FOLDERS_URL]: SharingDashboardFoldersView,
   [TRASH_DASHBOARD_URL]: TrashDashboardView,
 });

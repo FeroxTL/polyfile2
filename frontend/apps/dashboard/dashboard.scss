@@ -118,3 +118,26 @@ label.btn:focus-within:has(> input[type=file]) {
   max-width: 45%;
   overflow-wrap: anywhere;
 }
+
+// Share modal: recipient role change feedback.
+@keyframes grant-row-saving {
+  50% { opacity: 0.55; }
+}
+
+.list-group-item.grant-row-saving {
+  animation: grant-row-saving 0.9s ease-in-out infinite;
+}
+
+@keyframes grant-row-saved-flash {
+  from { background-color: rgba(25, 135, 84, 0.28); }
+  to { background-color: transparent; }
+}
+
+.list-group-item.grant-row-saved {
+  animation: grant-row-saved-flash 1.2s ease-out;
+}
+
+// Width utilities (Bootstrap-style): half of the parent width.
+.min-v-50 {
+  min-width: 50% !important;
+}
