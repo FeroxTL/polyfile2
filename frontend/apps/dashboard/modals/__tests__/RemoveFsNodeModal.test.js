@@ -2,14 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
 vi.mock("../../bootstrap/modal", () => ({
-  Modal: {},
+  // The view tests walk the vnode tree, so only the components referenced
+  // while building it need to exist; rendering is not exercised here.
+  Modal: { view: () => null, modalHeader: { view: () => null } },
   closeModal: vi.fn(),
   showModal: vi.fn(),
 }));
 
 import { closeModal } from "../../bootstrap/modal";
+import Button from "@polyfile/core/ui-kit/button";
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
+import { Spinner } from "../../bootstrap/spinner";
 import { RemoveFsNodeModalComponent, sendRemoveFsNodesRequest } from "../RemoveFsNodeModal";
 
 const NODE_A = "11111111-1111-1111-1111-111111111111";
@@ -17,8 +21,25 @@ const NODE_B = "22222222-2222-2222-2222-222222222222";
 
 const createVnode = (removeList, permanent = false) => ({
   attrs: { modalId: ["modal"] },
-  state: { removeList, error: null, permanent },
+  state: { removeList, error: null, permanent, loading: false },
 });
+
+/** Collects every vnode in a tree so component output can be inspected. */
+const collectVnodes = (node, found) => {
+  if (Array.isArray(node)) {
+    node.forEach((child) => collectVnodes(child, found));
+    return found;
+  }
+  if (typeof node === "object" && node !== null) {
+    found.push(node);
+    collectVnodes(node.children, found);
+  }
+  return found;
+};
+
+const findSubmitButton = (vnodes) => vnodes.find(
+  (node) => node.tag === Button && node.attrs?.type === "submit",
+);
 
 describe("sendRemoveFsNodesRequest()", () => {
   beforeEach(() => {
@@ -118,5 +139,75 @@ describe("RemoveFsNodeModalComponent.oninit", () => {
     RemoveFsNodeModalComponent.oninit(vnode);
 
     expect(vnode.state.permanent).toBe(false);
+  });
+});
+
+describe("sendRemoveFsNodesRequest() loading state", () => {
+  beforeEach(() => {
+    DashboardFsNodeList.elements = [];
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(closeModal).mockClear();
+  });
+
+  it("marks the modal as loading while requests are in flight", async () => {
+    const resolveRequests = [];
+    vi.spyOn(m, "request").mockImplementation(
+      () => new Promise((resolve) => { resolveRequests.push(resolve); }),
+    );
+    const vnode = createVnode([new DashboardFsNode({ id: NODE_A, name: "a.txt" })]);
+
+    sendRemoveFsNodesRequest(vnode);
+    expect(vnode.state.loading).toBe(true);
+
+    // Settle the in-flight request and confirm loading is cleared afterwards.
+    resolveRequests.forEach((resolve) => resolve({}));
+    await vi.waitFor(() => { expect(vnode.state.loading).toBe(false); });
+    expect(closeModal).toHaveBeenCalledWith(vnode.attrs.modalId);
+  });
+
+  it("stays idle when nothing is selected", async () => {
+    const request = vi.spyOn(m, "request");
+    const vnode = createVnode([]);
+
+    await sendRemoveFsNodesRequest(vnode);
+
+    expect(request).not.toHaveBeenCalled();
+    expect(vnode.state.loading).toBe(false);
+  });
+});
+
+describe("RemoveFsNodeModalComponent view", () => {
+  const buildViewVnode = (loading) => ({
+    attrs: { modalId: ["modal"] },
+    state: {
+      removeList: [new DashboardFsNode({ id: NODE_A, name: "a.txt" })],
+      error: null,
+      permanent: false,
+      loading,
+    },
+  });
+
+  it("disables the submit button and shows a spinner while loading", () => {
+    const vnodes = collectVnodes(RemoveFsNodeModalComponent.view(buildViewVnode(true)), []);
+    const submit = findSubmitButton(vnodes);
+
+    expect(submit).toBeDefined();
+    expect(submit.attrs.disabled).toBe(true);
+    expect(vnodes.some((node) => node.tag === Spinner)).toBe(true);
+    // Convention (AGENTS.md §7): spinner comes first, then the label.
+    expect(submit.children[0].tag).toBe(Spinner);
+    expect(submit.children[1]).toBe("Move to Trash");
+  });
+
+  it("keeps the button enabled and hides the spinner otherwise", () => {
+    const vnodes = collectVnodes(RemoveFsNodeModalComponent.view(buildViewVnode(false)), []);
+    const submit = findSubmitButton(vnodes);
+
+    expect(submit).toBeDefined();
+    expect(submit.attrs.disabled).toBe(false);
+    expect(vnodes.some((node) => node.tag === Spinner)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import {
   closeModal,
 } from "../bootstrap/modal";
 import Button from "@polyfile/core/ui-kit/button";
+import { Spinner } from "../bootstrap/spinner";
 import { Input } from "@polyfile/core/ui-kit/input";
 import { getFsNodeNameErrors } from "@polyfile/core/utils/validation";
 import { getApiErrorDetail } from "./Errors";
@@ -38,6 +39,9 @@ const sendRequest = (vnode) => {
     return Promise.resolve();
   }
 
+  // Only the API path makes a request; prompt mode and early exits never load.
+  vnode.state.loading = true;
+
   return DashboardFsNodeList.renameFsNode(
     vnode.state.fsNode,
     vnode.state.valueStream(),
@@ -52,6 +56,8 @@ const sendRequest = (vnode) => {
     } else {
       vnode.state.error = error;
     }
+  }).finally(() => {
+    vnode.state.loading = false;
   });
 };
 
@@ -65,6 +71,7 @@ const RenameFsNodeModal = {
     );
     vnode.state.fieldErrors = [];
     vnode.state.error = null;
+    vnode.state.loading = false;
   },
 
   view(vnode) {
@@ -107,10 +114,17 @@ const RenameFsNodeModal = {
                   class: "btn-secondary",
                   onclick: () => closeModal(vnode.attrs.modalId),
                 }, "Cancel"),
+                // Spinner goes before the label; see AGENTS.md §7.
                 m(
                   Button,
-                  { type: "submit", disabled: !canSubmit },
-                  vnode.attrs.confirmLabel ?? "Rename",
+                  {
+                    type: "submit",
+                    disabled: !canSubmit || Boolean(vnode.state.loading),
+                  },
+                  [
+                    vnode.state.loading && m(Spinner, {class: "spinner-border-sm me-1"}),
+                    vnode.attrs.confirmLabel ?? "Rename",
+                  ],
                 ),
               ]),
             ]),

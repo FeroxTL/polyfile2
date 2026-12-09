@@ -2,6 +2,7 @@ import m from "mithril";
 
 import { Modal, closeModal, showModal } from "../bootstrap/modal";
 import Button from "@polyfile/core/ui-kit/button";
+import { Spinner } from "../bootstrap/spinner";
 
 const getErrorDetail = (error) => {
   const detail = error?.response?.detail;
@@ -77,7 +78,10 @@ const TrashConfirmModal = {
               type: "submit",
               class: "btn-danger",
               disabled: vnode.state.loading,
-            }, confirmLabel || "Delete permanently"),
+            }, [
+              vnode.state.loading && m(Spinner, {class: "spinner-border-sm me-1"}),
+              confirmLabel || "Delete permanently",
+            ]),
           ]),
         ]),
       ]))

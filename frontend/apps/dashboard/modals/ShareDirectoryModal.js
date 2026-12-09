@@ -1,6 +1,7 @@
 import m from "mithril";
 import { Modal, closeModal } from "../bootstrap/modal";
 import Button from "@polyfile/core/ui-kit/button";
+import { Spinner } from "../bootstrap/spinner";
 import { Input } from "@polyfile/core/ui-kit/input";
 import { ShareService } from "../services/ShareService";
 import { NodeAccessService } from "../services/NodeAccessService";
@@ -672,7 +673,7 @@ const ShareDirectoryModal = {
           class: "btn-outline-secondary",
           disabled: state.sharingUser,
           onclick: () => this.submitUser(vnode),
-        }, state.sharingUser ? "Sharing…" : "Share")),
+        }, [state.sharingUser && m(Spinner, {class: "spinner-border-sm me-1"}), "Share"])),
       ]),
       m(".form-text", "The access stays until the owner revokes it or you remove the folder."),
       m("ul.list-group mt-2", (state.grants || []).length === 0
@@ -745,7 +746,6 @@ const ShareDirectoryModal = {
       showLinkSection && state.share && this.renderShareLink(vnode),
       showLinkSection && state.share && this.renderExpiration(vnode),
       showUsersSection && this.renderUsersSection(vnode),
-      state.loading && m(".spinner-border text-primary", {}),
     ]);
   },
 
@@ -765,7 +765,7 @@ const ShareDirectoryModal = {
             ? "Revoke access for every recipient of this folder"
             : "No active recipients",
           onclick: () => this.revokeAllGrants(vnode),
-        }, state.revokingAll ? "Revoking…" : "Revoke from everyone"),
+        }, [state.revokingAll && m(Spinner, {class: "spinner-border-sm me-1"}), "Revoke from everyone"]),
         m(Button, {
           type: "button",
           class: "btn-secondary",
@@ -784,7 +784,7 @@ const ShareDirectoryModal = {
         m(Button, {
           type: "submit",
           disabled: state.loading,
-        }, "Create link"),
+        }, [state.loading && m(Spinner, {class: "spinner-border-sm me-1"}), "Create link"]),
       ]);
     }
 
@@ -794,7 +794,7 @@ const ShareDirectoryModal = {
         class: "btn-outline-danger me-auto",
         disabled: state.loading || state.saving,
         onclick: () => this.revoke(vnode),
-      }, "Revoke"),
+      }, [state.loading && m(Spinner, {class: "spinner-border-sm me-1"}), "Revoke"]),
       m(Button, {
         type: "button",
         class: "btn-secondary",

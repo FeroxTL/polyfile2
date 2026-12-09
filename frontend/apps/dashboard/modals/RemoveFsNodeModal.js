@@ -4,6 +4,7 @@ import {
 } from "../bootstrap/modal";
 import { API_V1_FSNODE_BY_ID } from "../constants/endpoints";
 import Button from "@polyfile/core/ui-kit/button";
+import {Spinner} from "../bootstrap/spinner";
 import {DashboardFsNodeList} from "../services/DashboardFsNodeList";
 import {FavoriteList} from "../services/FavoriteList";
 import { getApiErrorDetail } from "./Errors";
@@ -17,6 +18,8 @@ const sendRequest = (vnode) => {
   }
 
   const permanent = Boolean(vnode.state.permanent);
+
+  vnode.state.loading = true;
 
   // Delete by UUID: permanent items get 202 Accepted, trashed items 200.
   const requests = vnode.state.removeList.map((item) =>
@@ -42,12 +45,15 @@ const sendRequest = (vnode) => {
     );
     // Deleted directories may contain favourite descendants.
     FavoriteList.refreshIfLoaded()?.catch(() => null);
+  }).finally(() => {
+    vnode.state.loading = false;
   });
 }
 
 const RemoveFsNodeModalComponent = {
   oninit(vnode) {
     vnode.state.error = null;
+    vnode.state.loading = false;
     // Shift+Delete pre-checks the box; the user must still confirm.
     vnode.state.permanent = Boolean(vnode.attrs.permanent);
     vnode.state.removeList = DashboardFsNodeList.elements.filter(item => item.selected);
@@ -86,7 +92,14 @@ const RemoveFsNodeModalComponent = {
                 // Focus Cancel for the pre-checked permanent case so a stray
                 // Enter cannot confirm the irreversible action.
                 m(Button, { type: "button", class: "btn-secondary", autofocus: permanent, onclick: () => {closeModal(vnode.attrs.modalId)}}, "Cancel"),
-                m(Button, { type: "submit", class: permanent ? "btn-danger" : "btn-primary" }, label),
+                m(Button,
+                  {
+                    type: "submit",
+                    class: permanent ? "btn-danger" : "btn-primary",
+                    disabled: vnode.state.loading,
+                  },
+                  // Spinner goes before the label; see AGENTS.md §7.
+                  [vnode.state.loading && m(Spinner, {class: "spinner-border-sm me-1"}), label]),
               ]),
             ]),
           ])

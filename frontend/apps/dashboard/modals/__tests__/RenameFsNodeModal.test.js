@@ -169,6 +169,33 @@ describe("sendRenameFsNodeRequest()", () => {
     expect(closeModal).not.toHaveBeenCalled();
   });
 
+  it("marks the modal as loading while the rename request is in flight", async () => {
+    const fsNode = makeNode();
+    DashboardFsNodeList.elements = [fsNode];
+    const deferred = {};
+    vi.spyOn(m, "request").mockImplementation(
+      () => new Promise((resolve) => { deferred.resolve = resolve; }),
+    );
+    const vnode = {
+      attrs: { modalId: ["modal"], fsNode },
+      state: {
+        fsNode,
+        valueStream: stream("new.txt"),
+        fieldErrors: [],
+        error: null,
+        loading: false,
+      },
+    };
+
+    sendRenameFsNodeRequest(vnode);
+    expect(vnode.state.loading).toBe(true);
+
+    deferred.resolve({ id: NODE_ID, name: "new.txt", modified_at: "2026-02-01T00:00:00Z" });
+    await vi.waitFor(() => {
+      expect(vnode.state.loading).toBe(false);
+    });
+  });
+
   it("prefills the suggested name of an upload instead of a node's name", () => {
     const vnode = { attrs: { name: "a.txt (1)" }, state: {} };
 
@@ -238,5 +265,14 @@ describe("RenameFsNodeModal upload-as prompt", () => {
 
     expect(found.labels).toContain("Upload as…");
     expect(found.submit?.attrs?.disabled).toBe(false);
+  });
+
+  it("never marks loading for the prompt path", async () => {
+    const vnode = makePrompt("a.txt");
+
+    await sendRenameFsNodeRequest(vnode);
+
+    expect(vnode.attrs.onConfirm).toHaveBeenCalledWith("a.txt");
+    expect(vnode.state.loading).not.toBe(true);
   });
 });

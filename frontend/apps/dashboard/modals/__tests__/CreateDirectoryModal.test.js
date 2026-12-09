@@ -3,7 +3,9 @@ import m from "mithril";
 import stream from "mithril/stream";
 
 vi.mock("../../bootstrap/modal", () => ({
-  Modal: {},
+  // The view tests walk the vnode tree, so only the components referenced
+  // while building it need to exist; rendering is not exercised here.
+  Modal: { view: () => null, modalHeader: { view: () => null } },
   closeModal: vi.fn(),
   showModal: vi.fn(),
 }));
@@ -11,14 +13,34 @@ vi.mock("../../bootstrap/modal", () => ({
 import { closeModal } from "../../bootstrap/modal";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
 import { Quota } from "../../services/Quota";
-import { sendCreateDirectoryRequest } from "../CreateDirectoryModal";
+import { CreateDirectoryModal, sendCreateDirectoryRequest } from "../CreateDirectoryModal";
+import { Spinner } from "../../bootstrap/spinner";
 
 const PARENT_ID = "11111111-1111-1111-1111-111111111111";
 
-const createVnode = (name = "New directory") => ({
+const createVnode = (name = "New directory", loading = false) => ({
   attrs: { modalId: ["modal"] },
-  state: { error: null, valueStream: stream(name), fieldErrors: [] },
+  state: { error: null, loading, valueStream: stream(name), fieldErrors: [] },
 });
+
+/** Finds the submit button in a rendered vnode tree. */
+const findSubmitButton = (root) => {
+  const walk = (node, found) => {
+    if (!node || typeof node !== "object") {
+      return;
+    }
+    const children = Array.isArray(node.children) ? node.children : [node.children];
+    for (const child of children) {
+      walk(child, found);
+    }
+    if (node.attrs?.type === "submit") {
+      found.submit = node;
+    }
+  };
+  const found = { submit: null };
+  walk(root, found);
+  return found.submit;
+};
 
 describe("sendCreateDirectoryRequest()", () => {
   beforeEach(() => {
@@ -97,5 +119,40 @@ describe("sendCreateDirectoryRequest()", () => {
 
     expect(refreshSpy).toHaveBeenCalledTimes(1);
     expect(closeModal).not.toHaveBeenCalled();
+  });
+
+  it("marks the modal as loading while the request is in flight", async () => {
+    const deferred = {};
+    vi.spyOn(m, "request").mockImplementation(
+      () => new Promise((resolve) => { deferred.resolve = resolve; }),
+    );
+    const vnode = createVnode();
+
+    sendCreateDirectoryRequest(vnode);
+    expect(vnode.state.loading).toBe(true);
+
+    deferred.resolve({ id: "22222222-2222-2222-2222-222222222222", parent_id: null, name: "New directory", type: "directory" });
+    await vi.waitFor(() => { expect(vnode.state.loading).toBe(false); });
+    expect(closeModal).toHaveBeenCalledWith(vnode.attrs.modalId);
+  });
+});
+
+describe("CreateDirectoryModal view", () => {
+  it("disables the button and shows a spinner first while loading", () => {
+    const submit = findSubmitButton(CreateDirectoryModal.view(createVnode("New directory", true)));
+
+    expect(submit).toBeDefined();
+    expect(submit.attrs.disabled).toBe(true);
+    expect(submit.children[0].tag).toBe(Spinner);
+    expect(submit.children).toContain("Create");
+  });
+
+  it("keeps the button enabled and hides the spinner otherwise", () => {
+    const submit = findSubmitButton(CreateDirectoryModal.view(createVnode()));
+
+    expect(submit).toBeDefined();
+    expect(submit.attrs.disabled).toBe(false);
+    expect(submit.children).toContain("Create");
+    expect(submit.children.some((child) => child?.tag === Spinner)).toBe(false);
   });
 });

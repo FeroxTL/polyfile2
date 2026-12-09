@@ -8,6 +8,7 @@ vi.mock("../../bootstrap/modal", () => ({
 
 import { closeModal } from "../../bootstrap/modal";
 import Button from "@polyfile/core/ui-kit/button";
+import { Spinner } from "../../bootstrap/spinner";
 import { NodeAccessService } from "../../services/NodeAccessService";
 import {
   PRESET_CUSTOM,
@@ -621,5 +622,101 @@ describe("ShareDirectoryModal users tab", () => {
     );
     expect(linkFooter).toContain("Revoke");
     expect(linkFooter).not.toContain("Revoke from everyone");
+  });
+});
+
+describe("ShareDirectoryModal loading feedback", () => {
+  const collectButtons = (tree) => {
+    const found = [];
+    const walk = (node) => {
+      if (!node || typeof node !== "object") {
+        return;
+      }
+      if (Array.isArray(node.children)) {
+        node.children.forEach(walk);
+      } else if (node.children && typeof node.children === "object" && !Array.isArray(node.children)) {
+        walk(node.children);
+      }
+      if (typeof node.attrs?.type === "string") {
+        found.push(node);
+      }
+    };
+    walk(tree);
+    return found;
+  };
+
+  const findButton = (buttons, label) => buttons.find(
+    (button) => Array.isArray(button.children) && button.children.includes(label),
+  );
+
+  it("shows a spinner inside the Create link button while loading", () => {
+    const vnode = createVnode({ share: null });
+    vnode.state.loading = true;
+
+    const createButton = findButton(collectButtons(ShareDirectoryModal.renderFooter(vnode)), "Create link");
+
+    expect(createButton).toBeDefined();
+    expect(createButton.attrs.disabled).toBe(true);
+    expect(createButton.children[0].tag).toBe(Spinner);
+  });
+
+  it("shows a spinner inside the Revoke button while loading", () => {
+    const vnode = createVnode();
+    vnode.state.loading = true;
+
+    const revokeButton = findButton(collectButtons(ShareDirectoryModal.renderFooter(vnode)), "Revoke");
+
+    expect(revokeButton).toBeDefined();
+    expect(revokeButton.attrs.disabled).toBe(true);
+    expect(revokeButton.children[0].tag).toBe(Spinner);
+  });
+
+  it("shows a spinner inside the Share button instead of swapping its label", () => {
+    const vnode = createVnode();
+    vnode.state.activeTab = "users";
+    vnode.state.sharingUser = true;
+
+    const shareButton = findButton(collectButtons(ShareDirectoryModal.renderUsersSection(vnode)), "Share");
+
+    expect(shareButton).toBeDefined();
+    expect(shareButton.attrs.disabled).toBe(true);
+    expect(shareButton.children[0].tag).toBe(Spinner);
+    expect(shareButton.children).not.toContain("Sharing…");
+  });
+
+  it("shows a spinner inside Revoke from everyone instead of swapping its label", () => {
+    const vnode = createVnode();
+    vnode.state.activeTab = "users";
+    vnode.state.grants = [ACCEPTED_GRANT];
+    vnode.state.revokingAll = true;
+
+    const revokeAllButton = findButton(
+      collectButtons(ShareDirectoryModal.renderFooter(vnode)),
+      "Revoke from everyone",
+    );
+
+    expect(revokeAllButton).toBeDefined();
+    expect(revokeAllButton.attrs.disabled).toBe(true);
+    expect(revokeAllButton.children[0].tag).toBe(Spinner);
+    expect(revokeAllButton.children).not.toContain("Revoking…");
+  });
+
+  it("keeps the buttons enabled and without a spinner when nothing is loading", () => {
+    const vnode = createVnode();
+
+    const revokeButton = findButton(collectButtons(ShareDirectoryModal.renderFooter(vnode)), "Revoke");
+
+    expect(revokeButton).toBeDefined();
+    expect(revokeButton.attrs.disabled).toBe(false);
+    expect(revokeButton.children.some((child) => child?.tag === Spinner)).toBe(false);
+  });
+
+  it("does not render a body-level spinner while loading", () => {
+    const vnode = createVnode({ share: null });
+    vnode.state.loading = true;
+
+    const body = JSON.stringify(ShareDirectoryModal.renderBody(vnode));
+
+    expect(body).not.toContain("spinner-border text-primary");
   });
 });

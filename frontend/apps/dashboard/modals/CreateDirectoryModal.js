@@ -6,6 +6,7 @@ import {
 } from "../bootstrap/modal";
 import { API_V1_FSNODE_MKDIR } from "../constants/endpoints";
 import Button from "@polyfile/core/ui-kit/button";
+import {Spinner} from "../bootstrap/spinner";
 import {Input} from "@polyfile/core/ui-kit/input";
 import { getFsNodeNameErrors } from "@polyfile/core/utils/validation";
 import { getApiErrorDetail } from "./Errors";
@@ -19,6 +20,7 @@ const RESPONSE_SERVER_ERROR = 500;
 
 const sendRequest = (vnode) => {
   vnode.state.error = null;
+  vnode.state.loading = true;
 
   return m.request({
     method: "POST",
@@ -41,6 +43,8 @@ const sendRequest = (vnode) => {
     } else {
       vnode.state.error = error;
     }
+  }).finally(() => {
+    vnode.state.loading = false;
   });
 };
 
@@ -48,6 +52,7 @@ const sendRequest = (vnode) => {
 const CreateDirectoryModal = {
   oninit(vnode) {
     vnode.state.error = null;
+    vnode.state.loading = false;
     vnode.state.valueStream = stream("");
     vnode.state.fieldErrors = [];
   },
@@ -89,7 +94,13 @@ const CreateDirectoryModal = {
                 ),
               ]),
               m(".modal-footer", [
-                m(Button, { type: "submit", disabled: vnode.state.fieldErrors.length }, "Create"),
+                // Spinner goes before the label; see AGENTS.md §7.
+                m(Button,
+                  {
+                    type: "submit",
+                    disabled: vnode.state.fieldErrors.length || vnode.state.loading,
+                  },
+                  [vnode.state.loading && m(Spinner, {class: "spinner-border-sm me-1"}), "Create"]),
               ]),
             ])
           ])
