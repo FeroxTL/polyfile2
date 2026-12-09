@@ -126,8 +126,9 @@ ALLOWED_HOSTS=localhost,127.0.0.1
 
 ### Notes
 
-- `SECRET_KEY` must be changed in production. If it is not set, an insecure development
-  key is used.
+- `SECRET_KEY` must be set for production deployments; startup fails with
+  `ImproperlyConfigured` when it is missing and `DEBUG=False`. An insecure development
+  fallback key is used only under `DEBUG=True` (i.e., `runserver`) or in tests.
 - `DEBUG` defaults to `True` when the process is started with `runserver`.
 - `ALLOWED_HOSTS` is required when `DEBUG=False`.
 - `DEBUG_TOOLBAR_ENABLED` enables Django Debug Toolbar. It is enabled by default when

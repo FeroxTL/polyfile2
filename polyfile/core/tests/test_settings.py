@@ -20,6 +20,8 @@ class RuntimeDataDirTests(SimpleTestCase):
                 filter(None, [str(PROJECT_ROOT), env.get("PYTHONPATH", "")])
             )
             env.pop("DATABASE_URL", None)
+            # Settings require SECRET_KEY when DEBUG=False (see SecretKeyGuardTests).
+            env["SECRET_KEY"] = "subprocess-test-secret"
 
             result = subprocess.run(
                 [
@@ -61,6 +63,8 @@ class RuntimeDataDirTests(SimpleTestCase):
             env = os.environ.copy()
             env.pop("POLYFILE_DATA_DIR", None)
             env.pop("DATABASE_URL", None)
+            # Settings require SECRET_KEY when DEBUG=False (see SecretKeyGuardTests).
+            env["SECRET_KEY"] = "subprocess-test-secret"
             env["DJANGO_SETTINGS_MODULE"] = "polyfile.core.settings"
             env["PYTHONPATH"] = os.pathsep.join(
                 filter(None, [str(PROJECT_ROOT), env.get("PYTHONPATH", "")])
@@ -101,3 +105,66 @@ class RuntimeDataDirTests(SimpleTestCase):
             self.assertEqual(paths["archive_max_size"], 10 * 1024 ** 3)
             self.assertTrue(expected.is_dir())
             self.assertTrue((expected / "archives").is_dir())
+
+
+class SecretKeyGuardTests(SimpleTestCase):
+    """Secret key fallback is allowed for dev/test runs only."""
+
+    def _load_settings(self, tmp_dir: Path, env_overrides=None):
+        # A plain module import, no manage.py: DEBUG defaults to False and the
+        # test-mode marker (a 'test' argv entry) is absent.
+        env = os.environ.copy()
+        # Hermetic: a developer shell exporting SECRET_KEY/DEBUG (or pointing
+        # POLYFILE_ENV_FILE elsewhere) must not leak into this subprocess.
+        for key in ("SECRET_KEY", "DEBUG", "POLYFILE_ENV_FILE"):
+            env.pop(key, None)
+        env.update(
+            {
+                "DJANGO_SETTINGS_MODULE": "polyfile.core.settings",
+                "PYTHONPATH": os.pathsep.join(
+                    filter(None, [str(PROJECT_ROOT), env.get("PYTHONPATH", "")])
+                ),
+            }
+        )
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                ("from django.conf import settings; "
+                 "print(settings.SECRET_KEY); print(settings.API_KEY_HASH_KEY)"),
+            ],
+            check=False,
+            cwd=tmp_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_refuses_to_start_without_secret_key_when_not_debug(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_settings(Path(tmp_dir))
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ImproperlyConfigured", result.stderr)
+
+    def test_provided_secret_key_is_used_and_pepper_defaults_to_it(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_settings(
+                Path(tmp_dir), {"SECRET_KEY": "prod-secret-1234567890abcdef"}
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        secret_key, pepper = result.stdout.splitlines()
+        self.assertEqual(secret_key, "prod-secret-1234567890abcdef")
+        self.assertEqual(pepper, secret_key)
+
+    def test_debug_mode_falls_back_to_dev_key(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_settings(Path(tmp_dir), {"DEBUG": "true"})
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        secret_key, pepper = result.stdout.splitlines()
+        self.assertTrue(secret_key.startswith("django-insecure-"))
+        self.assertEqual(pepper, secret_key)
