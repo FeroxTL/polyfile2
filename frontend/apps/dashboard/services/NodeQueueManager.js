@@ -1,9 +1,9 @@
-import { scheduleRedraw } from "./UploadManager";
+import { scheduleRedraw } from "./scheduleRedraw";
 import { message } from "./queueMessages";
 
-const TERMINAL_STATUSES = new Set(["done", "canceled"]);
-const STATUS_ERROR = "error";
-const PERCENT_MAX = 100;
+export const TERMINAL_STATUSES = new Set(["done", "canceled"]);
+export const STATUS_ERROR = "error";
+export const PERCENT_MAX = 100;
 
 let jobSequence = 0;
 
@@ -23,15 +23,21 @@ export class NodeQueueManager {
    * @param {Object} options - Queue identity.
    * @param {string} options.jobPrefix - Id prefix of the jobs (`copy-1`).
    * @param {string} options.activeStatus - Status of the job in flight.
+   * @param {Array<string>} [options.errorStatuses] - Statuses that pause the queue,
+   *   defaults to `"error"`. Uploads add `"conflict"` here.
+   * @param {Array<string>} [options.activeStatuses] - Statuses counting as work in
+   *   flight, defaults to just `activeStatus`.
    * @param {string} options.kind - Message catalog kind (`"upload"`, `"copy"`, `"move"`),
    *   used by {@link NodeQueueManager#getMessage} to pick user-facing phrases.
    * @param {Function} options.createJob - Builds the job payload of a node.
    */
-  constructor({ jobPrefix, activeStatus, kind, createJob }) {
+  constructor({ jobPrefix, activeStatus, kind, createJob, errorStatuses = [STATUS_ERROR], activeStatuses = [activeStatus] }) {
     this.jobPrefix = jobPrefix;
     this.activeStatus = activeStatus;
     this.kind = kind;
     this.createJob = createJob;
+    this.errorStatuses = new Set(errorStatuses);
+    this.activeStatuses = new Set(activeStatuses);
     this.jobs = [];
     this.active = null;
     this.visible = false;
@@ -56,7 +62,7 @@ export class NodeQueueManager {
 
   get hasActiveWork() {
     return this.jobs.some((job) => (
-      job.status === "queued" || job.status === this.activeStatus
+      job.status === "queued" || this.activeStatuses.has(job.status)
     ));
   }
 
@@ -69,7 +75,7 @@ export class NodeQueueManager {
   }
 
   get firstError() {
-    return this.jobs.find((job) => job.status === STATUS_ERROR) || null;
+    return this.jobs.find((job) => this.errorStatuses.has(job.status)) || null;
   }
 
   get isFinished() {
@@ -163,6 +169,23 @@ export class NodeQueueManager {
   }
 
   /**
+   * Reset queue state for a new batch: replace a finished queue, extend a
+   * paused one. Shared by {@link NodeQueueManager#enqueue} and subclass intake
+   * methods that do not go through it (file uploads).
+   */
+  beginBatch() {
+    // A finished queue is replaced, a paused one is extended.
+    if (this.jobs.every((job) => TERMINAL_STATUSES.has(job.status))) {
+      this.jobs = [];
+    }
+
+    this.stopped = false;
+    this.stoppedPercent = 0;
+    this.visible = true;
+    this.collapsed = false;
+  }
+
+  /**
    * Queue a selection for one destination and make the monitor visible.
    *
    * Duplicate ids are dropped: a node is queued once even if the caller passes
@@ -185,15 +208,7 @@ export class NodeQueueManager {
       return;
     }
 
-    // A finished queue is replaced, a paused one is extended.
-    if (this.jobs.every((job) => TERMINAL_STATUSES.has(job.status))) {
-      this.jobs = [];
-    }
-
-    this.stopped = false;
-    this.stoppedPercent = 0;
-    this.visible = true;
-    this.collapsed = false;
+    this.beginBatch();
 
     unique.forEach((node) => {
       jobSequence += 1;

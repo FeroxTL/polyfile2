@@ -33,17 +33,27 @@ def load_active_node(node_id: uuid.UUID) -> FsNode:
         ) from exc
 
 
+def is_symlink_target_valid(target: FsNode | None) -> bool:
+    """Return True when ``target`` can be listed or followed as a link target.
+
+    Single source of truth for the alias usability predicate: deref, listings
+    and the schema's ``link_state`` must not drift apart on new invalidating
+    states (trash scaffolding, tombstones).
+    """
+    return (
+        target is not None
+        and target.deleted_at is None
+        and target.trashed_at is None
+        and target.trash_retained_at is None
+        and target.is_directory
+        and not target.is_symlink
+    )
+
+
 def deref_link(alias: FsNode) -> FsNode:
     """Return the active directory a symlink points to."""
     target = alias.link_target
-    if (
-        target is None
-        or target.deleted_at is not None
-        or target.trashed_at is not None
-        or target.trash_retained_at is not None
-        or not target.is_directory
-        or target.is_symlink
-    ):
+    if not is_symlink_target_valid(target):
         raise exceptions.FsNodeNotFoundError(
             detail=f'The shared folder link "{alias.name}" is not available',
         )

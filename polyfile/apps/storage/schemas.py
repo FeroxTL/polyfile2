@@ -12,6 +12,7 @@ from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.utils import get_public_share_url
 from polyfile.apps.storage import constants, pagination, preview_service, search_service
 from polyfile.apps.storage.models import FsNode
+from polyfile.apps.storage.resolver import is_symlink_target_valid
 
 # Request is required to build absolute public share URLs.
 ShareUrlRequestContext = Context[object]
@@ -68,13 +69,7 @@ class NodeAccessPayloadSchema(Schema):
     id = fields.UUID(dump_only=True, allow_none=True)
     role = fields.Str(dump_only=True, required=True)
     is_shared = fields.Bool(dump_only=True)
-    can_read = fields.Bool(dump_only=True)
     can_write = fields.Bool(dump_only=True)
-    can_rename = fields.Bool(dump_only=True)
-    can_move = fields.Bool(dump_only=True)
-    can_trash = fields.Bool(dump_only=True)
-    can_manage_access = fields.Bool(dump_only=True)
-    can_manage_public_link = fields.Bool(dump_only=True)
 
 
 class FsNodeListPaginationRequestParams(typing.TypedDict):
@@ -148,15 +143,7 @@ class FsNodeItemSchema(Schema):
     def get_link_state(obj: FsNode) -> str | None:
         if not obj.is_symlink:
             return None
-        target = obj.link_target
-        if (
-            target is None
-            or target.deleted_at is not None
-            or target.trashed_at is not None
-            or target.trash_retained_at is not None
-            or not target.is_directory
-            or target.is_symlink
-        ):
+        if not is_symlink_target_valid(obj.link_target):
             return "broken"
         return "ok"
 

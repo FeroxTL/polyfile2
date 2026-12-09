@@ -124,6 +124,46 @@ def _attach_listing_access(user: User, children: list[FsNode]) -> None:
             node._fs_node_access = access
 
 
+@dataclass(frozen=True)
+class _AliasListing:
+    """Resolved listing state for a symlink used as the listed node itself."""
+
+    access: NodeAccess | None
+    owner: User  # children pagination is scoped to this owner
+    children: models.QuerySet
+
+
+def _alias_listing(
+        user: User,
+        alias: FsNode,
+        ancestors: tuple[FsNode, ...],
+) -> _AliasListing:
+    """Resolve what listing an alias node (as the current node) looks like.
+
+    Children and pagination scope come from the link target; ``access`` only
+    exists when :func:`resolver.is_symlink_target_valid` accepts the target,
+    so a broken target never escalates to the recipient's owner view. Both
+    listing entry points (path and UUID) share this helper - they used to carry
+    their own copies of the target-validity predicate.
+    """
+    if not resolver.is_symlink_target_valid(alias.link_target):
+        return _AliasListing(access=None, owner=user, children=FsNode.active.none())
+    target = alias.link_target
+    target_access = get_node_access(user, target.pk)
+    return _AliasListing(
+        access=NodeAccess(
+            actor=user,
+            node=alias,
+            role=target_access.role,
+            grants=target_access.grants,
+            access_root_id=target.pk,
+            ancestors=ancestors,
+        ),
+        owner=target.owner,
+        children=visible_children(target.owner, target),
+    )
+
+
 def get_fs_node_with_children(
         user: User,
         path: PurePosixPath,
@@ -190,29 +230,13 @@ def get_fs_node_with_children(
         fs_node_children = FsNode.active.filter(owner=owner, parent__isnull=True)
     elif fs_node.is_symlink:
         # The current node is the alias itself: children come from the target.
-        owner = user
         ancestors = list(ancestors)
-        fs_node_children = FsNode.active.none()
-        target = fs_node.link_target
-        if (
-            target is not None
-            and target.deleted_at is None
-            and target.trashed_at is None
-            and target.trash_retained_at is None
-            and target.is_directory
-            and not target.is_symlink
-        ):
-            target_access = get_node_access(user, target.pk)
-            access = NodeAccess(
-                actor=user,
-                node=fs_node,
-                role=target_access.role,
-                grants=target_access.grants,
-                access_root_id=target.pk,
-                ancestors=tuple(ancestors),
-            )
-            owner = target.owner
-            fs_node_children = FsNode.active.filter(owner=owner, parent=target)
+        alias_listing = _alias_listing(
+            user=user, alias=fs_node, ancestors=tuple(ancestors),
+        )
+        access = alias_listing.access
+        owner = alias_listing.owner
+        fs_node_children = alias_listing.children
     else:
         owner = fs_node.owner
         if parent_fs_node is not None and fs_node.pk == parent_fs_node.pk:
@@ -224,7 +248,7 @@ def get_fs_node_with_children(
             fs_node_children = FsNode.active.none()
         else:
             assert fs_node.is_directory
-            fs_node_children = FsNode.active.filter(owner=owner, parent=fs_node)
+            fs_node_children = visible_children(owner, fs_node)
 
         if crossed_alias is not None:
             # The walk crossed into the link target's tree: authorize via the
@@ -316,40 +340,23 @@ def get_fs_node_with_children_by_id(
 
     if loaded_node.owner_id == user.pk:
         fs_node = loaded_node
+        # Ancestors are computed once and returned regardless of ``access``:
+        # a broken alias has no access, but the path entry point still shows
+        # its parent chain - breadcrumbs must not depend on target validity.
+        listing_ancestors = tuple(get_fs_node_ancestors(user=user, node_id=fs_node.pk))
         if fs_node.is_symlink:
-            target = fs_node.link_target
-            ancestors = tuple(get_fs_node_ancestors(user=user, node_id=fs_node.pk))
-            if (
-                target is not None
-                and target.deleted_at is None
-                and target.trashed_at is None
-                and target.trash_retained_at is None
-                and target.is_directory
-                and not target.is_symlink
-            ):
-                target_access = get_node_access(user, target.pk)
-                access = NodeAccess(
-                    actor=user,
-                    node=fs_node,
-                    role=target_access.role,
-                    grants=target_access.grants,
-                    access_root_id=target.pk,
-                    ancestors=ancestors,
-                )
-                children_owner = target.owner
-                fs_node_children = FsNode.active.filter(
-                    owner=children_owner, parent=target,
-                )
-            else:
-                access = None
-                children_owner = user
-                fs_node_children = FsNode.active.none()
+            alias_listing = _alias_listing(
+                user=user, alias=fs_node, ancestors=listing_ancestors,
+            )
+            access = alias_listing.access
+            children_owner = alias_listing.owner
+            fs_node_children = alias_listing.children
         else:
             access = NodeAccess(
                 actor=user,
                 node=fs_node,
                 role=_OWNER_ROLE,
-                ancestors=tuple(get_fs_node_ancestors(user=user, node_id=fs_node.pk)),
+                ancestors=listing_ancestors,
             )
             children_owner = fs_node.owner
             if fs_node.is_file:
@@ -358,6 +365,7 @@ def get_fs_node_with_children_by_id(
                 fs_node_children = visible_children(children_owner, fs_node)
     else:
         access = get_node_access(user, node_id)
+        listing_ancestors = access.ancestors
         fs_node = access.node
         children_owner = fs_node.owner
         if fs_node.is_file:
@@ -386,7 +394,7 @@ def get_fs_node_with_children_by_id(
     return FsNodeWithChildren(
         current=fs_node,
         children=children,
-        ancestors=access.ancestors if access is not None else (),
+        ancestors=listing_ancestors,
         next_cursor=next_cursor,
         access=access,
     )

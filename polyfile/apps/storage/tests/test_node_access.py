@@ -324,22 +324,6 @@ class NodeAccessUnitTests(TestCase):
         self.assertEqual(access.ancestors, ())
         self.assertEqual(grant.is_active, True)
 
-    def test_sharing_capabilities_are_owner_only(self):
-        owner_payload = get_node_access(self.owner, self.root.pk).as_payload()
-        self.assertTrue(owner_payload["can_manage_access"])
-        self.assertTrue(owner_payload["can_manage_public_link"])
-
-        NodeAccessGrant.objects.create(
-            node=self.root,
-            user=self.other,
-            created_by=self.owner,
-            role=NodeAccessGrant.Role.VIEWER,
-            state=NodeAccessGrant.State.ACCEPTED,
-        )
-        shared_payload = get_node_access(self.other, self.root.pk).as_payload()
-        self.assertFalse(shared_payload["can_manage_access"])
-        self.assertFalse(shared_payload["can_manage_public_link"])
-
 
 class NodeAccessConsentApiTests(TestCase):
     """Consent flow: pending offers, accept/decline/leave, revoke and offer TTL."""

@@ -7,6 +7,9 @@ tests pin down three things: the batched answer equals what
 ``get_node_access()`` returns for the same row, an inherited grant reaches
 every descendant on one page without extra queries, and aliases resolve through
 their target exactly like a single alias listing does.
+``EntryPointParityTests`` additionally pins the two listing entry points (path
+and UUID) to one semantic: they share the alias helper in ``utils``, so their
+results must stay identical for the same node.
 """
 
 from pathlib import PurePosixPath
@@ -14,6 +17,7 @@ from pathlib import PurePosixPath
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
+from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
@@ -29,6 +33,7 @@ from polyfile.apps.storage.node_access import (
     get_many_node_access,
     get_node_access,
 )
+from polyfile.apps.storage.resolver import is_symlink_target_valid
 from polyfile.apps.storage.utils import (
     get_fs_node_with_children,
     get_fs_node_with_children_by_id,
@@ -181,9 +186,10 @@ class BatchResolutionTests(_Tree):
         rows = get_many_node_access(self.bob, [self.folder_a])
 
         payload = rows[self.folder_a.pk].as_payload()
+        # Read-only means no write access; ``can_write`` is the only flag that
+        # expresses it now (per-action capability flags were removed).
         self.assertEqual(payload["role"], VIEWER)
         self.assertFalse(payload["can_write"])
-        self.assertFalse(payload["can_trash"])
 
 
 
@@ -245,5 +251,124 @@ class SharedListingTests(_Tree):
 
         payloads = [child._fs_node_access.as_payload() for child in children]
         self.assertTrue(all(item["can_write"] for item in payloads))
+
+
+class EntryPointParityTests(_Tree):
+    """The path and UUID listing entry points must agree on the same node."""
+
+    @staticmethod
+    def _snapshot(result) -> tuple:
+        """Comparable view of one listing result across both entry points."""
+        return (
+            result.current.pk if result.current is not None else None,
+            sorted(child.pk for child in result.children),
+            [ancestor.pk for ancestor in result.ancestors],
+            result.next_cursor,
+            result.access.as_payload() if result.access is not None else None,
+        )
+
+    def _make_bob_tree(self) -> tuple[FsNode, FsNode]:
+        """(bob's root, a broken symlink in it)."""
+        bob_root = FsNodeDirectoryFactory(name="bob-root", owner=self.bob)
+        alias = FsNode.objects.create(
+            type=FsNode.TypeChoices.SYMLINK, name="alias-broken",
+            link_target=None, owner=self.bob, storage_id=self.bob.storage_id,
+            mime_type=FsNode.SYMLINK_MIME_TYPE, parent=bob_root,
+        )
+        return bob_root, alias
+
+    def test_directory_path_and_uuid_agree(self):
+        by_path = get_fs_node_with_children(
+            user=self.owner, path=PurePosixPath("/root/folder-a"),
+        )
+        by_id = get_fs_node_with_children_by_id(
+            user=self.owner, node_id=self.folder_a.pk,
+        )
+        self.assertEqual(self._snapshot(by_path), self._snapshot(by_id))
+
+    def test_valid_alias_path_and_uuid_agree(self):
+        """Bob's alias into a shared folder: the path walk and the UUID lookup
+        must resolve to exactly one listing (both go through ``_alias_listing``)."""
+        self.grant(self.folder_b, self.bob, EDITOR)
+        bob_root = FsNodeDirectoryFactory(name="bob-root", owner=self.bob)
+        alias = FsNode.objects.create(
+            type=FsNode.TypeChoices.SYMLINK, name="link-to-folder-b",
+            link_target=self.folder_b, owner=self.bob,
+            storage_id=self.bob.storage_id,
+            mime_type=FsNode.SYMLINK_MIME_TYPE, parent=bob_root,
+        )
+
+        by_path = get_fs_node_with_children(
+            user=self.bob, path=PurePosixPath("/bob-root/link-to-folder-b"),
+        )
+        by_id = get_fs_node_with_children_by_id(user=self.bob, node_id=alias.pk)
+
+        self.assertEqual(self._snapshot(by_path), self._snapshot(by_id))
+        # The shared folder is visible through the grant, not empty.
+        self.assertEqual(
+            sorted(child.pk for child in by_path.children), [self.file_b.pk],
+        )
+        self.assertEqual(by_path.access.role, EDITOR)
+
+    def test_broken_alias_path_and_uuid_agree(self):
+        _bob_root, alias = self._make_bob_tree()
+
+        by_path = get_fs_node_with_children(
+            user=self.bob, path=PurePosixPath("/bob-root/alias-broken"),
+        )
+        by_id = get_fs_node_with_children_by_id(user=self.bob, node_id=alias.pk)
+
+        self.assertEqual(self._snapshot(by_path), self._snapshot(by_id))
+        self.assertIsNone(by_path.access)
+        self.assertIsNone(by_id.access)
+        self.assertEqual(list(by_path.children), [])
+
+    def test_trashed_target_treats_alias_as_broken(self):
+        """A target that entered the trash invalidates its alias in both entry
+        points - the single source of truth is ``resolver.is_symlink_target_valid``.
+        """
+        self.grant(self.folder_b, self.bob, EDITOR)
+        bob_root = FsNodeDirectoryFactory(name="bob-root", owner=self.bob)
+        alias = FsNode.objects.create(
+            type=FsNode.TypeChoices.SYMLINK, name="link-to-folder-b",
+            link_target=self.folder_b, owner=self.bob,
+            storage_id=self.bob.storage_id,
+            mime_type=FsNode.SYMLINK_MIME_TYPE, parent=bob_root,
+        )
+        FsNode.objects.filter(pk=self.folder_b.pk).update(trashed_at=now())
+
+        for result in (
+            get_fs_node_with_children(
+                user=self.bob, path=PurePosixPath("/bob-root/link-to-folder-b"),
+            ),
+            get_fs_node_with_children_by_id(user=self.bob, node_id=alias.pk),
+        ):
+            self.assertIsNone(result.access)
+            self.assertEqual(list(result.children), [])
+
+
+class SymlinkTargetValidityTests(TestCase):
+    """``resolver.is_symlink_target_valid`` must reject every invalidating shape."""
+
+    @staticmethod
+    def _directory(**kwargs) -> FsNode:
+        return FsNode(name="target", type=FsNode.TypeChoices.DIRECTORY, **kwargs)
+
+    def test_only_usable_directories_are_valid(self):
+        self.assertTrue(is_symlink_target_valid(self._directory()))
+        self.assertFalse(is_symlink_target_valid(None))
+        # A file or a nested symlink can never serve as a listing target.
+        self.assertFalse(is_symlink_target_valid(
+            FsNode(name="f.txt", type=FsNode.TypeChoices.FILE),
+        ))
+        self.assertFalse(is_symlink_target_valid(
+            FsNode(name="inner", type=FsNode.TypeChoices.SYMLINK),
+        ))
+
+    def test_each_invalidation_field_is_respected(self):
+        for field in ("deleted_at", "trashed_at", "trash_retained_at"):
+            with self.subTest(field=field):
+                target = self._directory(**{field: now()})
+                self.assertFalse(is_symlink_target_valid(target))
 
 

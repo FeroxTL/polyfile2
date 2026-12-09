@@ -84,7 +84,8 @@ describe("upload monitor", () => {
     const header = element.querySelector(".upload-monitor__header").textContent;
 
     expect(header).toContain("63%");
-    expect(header).toContain("1/2 files");
+    // Queue wording is shared with copy/move via NodeQueueManager#progressText.
+    expect(header).toContain("item 2 of 2 items");
   });
 
   it("collapses the body when the header is clicked", () => {

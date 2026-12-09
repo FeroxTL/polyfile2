@@ -51,26 +51,11 @@ class NodeAccess:
         return self.role in (NodeAccessGrant.Role.EDITOR, _OWNER_ROLE)
 
     def as_payload(self) -> dict[str, Any]:
-        can_write = self._can_write
-        # An alias row belongs to the recipient: the link name itself can
-        # always be renamed or removed, while the content inside stays gated
-        # by the grant role.
-        is_owner = self.node.owner_id == self.actor.pk
-        # Both the grant API and the public share API load the node with
-        # ``owner=actor``, and a shared folder link is never a sharing root
-        # (no nested sharing).
-        can_manage_sharing = is_owner and not self.node.is_symlink
         return {
             "role": self.role,
             "is_shared": self.is_shared,
             "is_link": self.node.is_symlink,
-            "can_read": True,
-            "can_write": can_write,
-            "can_rename": can_write or is_owner,
-            "can_move": can_write or is_owner,
-            "can_trash": can_write or is_owner,
-            "can_manage_access": can_manage_sharing,
-            "can_manage_public_link": can_manage_sharing,
+            "can_write": self._can_write,
         }
 
 

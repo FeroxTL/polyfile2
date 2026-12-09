@@ -4,48 +4,17 @@ import { API_V1_FSNODE_BY_ID, API_V1_FSNODE_TOUCH } from "../constants/endpoints
 import { DashboardFsNode } from "../models/DashboardFsNode";
 import { formatBytes } from "@polyfile/core/utils/format";
 import { DashboardFsNodeList } from "./DashboardFsNodeList";
+import { NodeQueueManager, PERCENT_MAX, STATUS_ERROR, TERMINAL_STATUSES } from "./NodeQueueManager";
 import { Quota, isQuotaError, refreshQuotaIfLoaded } from "./Quota";
-import { message } from "./queueMessages";
+import { parseRequestError } from "./requestErrors";
+import { scheduleRedraw } from "./scheduleRedraw";
 
-const TERMINAL_STATUSES = new Set(["done", "canceled"]);
-const ACTIVE_UPLOAD_STATUSES = new Set(["queued", "creating", "uploading"]);
 const STATUS_CONFLICT = "conflict";
-const STATUS_ERROR = "error";
-const REDRAW_FALLBACK_MS = 16;
-const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
-const HTTP_SERVER_ERROR = 500;
-const PERCENT_MAX = 100;
 
 let jobSequence = 0;
-let redrawScheduled = false;
-
-export const scheduleRedraw = () => {
-  // Logical unit tests run without a DOM; Mithril's redraw loop is unavailable.
-  if (typeof window === "undefined" || redrawScheduled) {
-    return;
-  }
-  redrawScheduled = true;
-  const schedule = typeof requestAnimationFrame === "function"
-    ? (callback) => requestAnimationFrame(callback)
-    : (callback) => setTimeout(callback, REDRAW_FALLBACK_MS);
-  schedule(() => {
-    redrawScheduled = false;
-    m.redraw();
-  });
-};
 
 const serializeBody = (value) => value;
-
-const normalizeDetail = (detail) => {
-  if (Array.isArray(detail)) {
-    return detail.join("; ");
-  }
-  if (detail && typeof detail === "object") {
-    return Object.values(detail).flat().join("; ");
-  }
-  return typeof detail === "string" ? detail : "";
-};
 
 /**
  * Insert or replace an uploaded node in the currently displayed directory.
@@ -115,36 +84,6 @@ const deleteNode = async (node) => {
 };
 
 /**
- * Convert an m.request rejection into the flat shape used by the upload UI.
- *
- * @param {Object|null} error - Rejection value from m.request.
- * @returns {Object} Normalized upload error.
- */
-const parseRequestError = (error) => {
-  const response = error?.response || {};
-  const code = typeof error?.code === "number" ? error.code : 0;
-  const errorId = response.error_id || "";
-  const existingType = response.existing_type || null;
-  const numeric = (value) => (typeof value === "number" ? value : null);
-
-  return {
-    code,
-    errorId,
-    detail: normalizeDetail(response.detail ?? response.message),
-    existingNodeId: response.existing_node_id || null,
-    existingType,
-    retryable: code === 0 || code >= HTTP_SERVER_ERROR
-      || errorId === "TooManyConcurrentUploads",
-    isConflict: errorId === "FsNodeExistsError" || code === HTTP_CONFLICT,
-    // Quota error context (QuotaExceeded/FileTooLarge), null otherwise.
-    dimension: response.dimension || null,
-    limit: numeric(response.limit),
-    used: numeric(response.used),
-    remaining: numeric(response.remaining),
-  };
-};
-
-/**
  * Client-side per-file size precheck against the cached quota.
  *
  * The backend check is authoritative; this only spares the user from pushing
@@ -178,77 +117,16 @@ const precheckFileSize = (file) => {
  * Files are uploaded one at a time. The queue pauses on the first unresolved
  * error so the modal can show exactly one actionable message.
  */
-export class UploadManagerService {
+export class UploadManagerService extends NodeQueueManager {
   constructor() {
-    this.jobs = [];
-    this.active = null;
-    this.visible = false;
-    this.collapsed = false;
-    this.stopped = false;
-    this.stoppedPercent = 0;
-  }
-
-  /**
-   * Clear all state. Intended for tests and for a fresh document load.
-   *
-   * @returns {void}
-   */
-  reset() {
-    this.jobs = [];
-    this.active = null;
-    this.visible = false;
-    this.collapsed = false;
-    this.stopped = false;
-    this.stoppedPercent = 0;
-  }
-
-  get hasActiveUploads() {
-    return this.jobs.some((job) => ACTIVE_UPLOAD_STATUSES.has(job.status));
-  }
-
-  get hasPendingWork() {
-    return this.jobs.some((job) => !TERMINAL_STATUSES.has(job.status));
-  }
-
-  get activeCount() {
-    return this.jobs.filter((job) => !TERMINAL_STATUSES.has(job.status)).length;
-  }
-
-  get firstError() {
-    return this.jobs.find(
-      (job) => job.status === STATUS_CONFLICT || job.status === STATUS_ERROR,
-    ) || null;
-  }
-
-  get isFinished() {
-    return !this.hasPendingWork;
-  }
-
-  /**
-   * Jobs that still count towards the overall progress.
-   *
-   * @returns {Object[]} All jobs except the canceled ones.
-   */
-  get progressJobs() {
-    return this.jobs.filter((job) => job.status !== "canceled");
-  }
-
-  /**
-   * Number of files finished successfully.
-   *
-   * @returns {number} Completed file count.
-   */
-  get completedCount() {
-    return this.progressJobs.filter((job) => job.status === "done").length;
-  }
-
-  /**
-   * Total number of files in the current batch.
-   *
-   * @returns {number} File count.
-   */
-  get totalCount() {
-    return this.progressJobs.length;
+    super({
+      jobPrefix: "upload",
+      // Session creation ("creating") sits between queued and uploading.
+      activeStatuses: ["queued", "creating", "uploading"],
+      errorStatuses: [STATUS_CONFLICT, STATUS_ERROR],
+      kind: "upload",
+      createJob: () => ({}),
+    });
   }
 
   /**
@@ -272,34 +150,6 @@ export class UploadManagerService {
    */
   get totalSize() {
     return this.progressJobs.reduce((sum, job) => sum + job.size, 0);
-  }
-
-  get status() {
-    if (this.firstError) {
-      return "failed";
-    }
-    if (this.hasActiveUploads) {
-      return "working";
-    }
-    if (this.stopped) {
-      return "stopped";
-    }
-    return this.jobs.length > 0 ? "done" : "idle";
-  }
-
-  /**
-   * Resolve a user-facing message from the upload catalog
-   * (see {@link ./queueMessages}). Mirrors {@link NodeQueueManager#getMessage}
-   * so the shared monitor treats every queue kind identically.
-   *
-   * @param {string} key - Message key, e.g. `"working"` or `"error_network"`.
-   * @param {Object} [params] - Placeholder values for interpolated keys.
-   * @returns {string|function(Object): string} Resolved phrase, or a function
-   *   taking the params object when the key needs placeholders at render time.
-   */
-  // eslint-disable-next-line class-methods-use-this
-  getMessage(key, params) {
-    return message("upload", key, params);
   }
 
   /**
@@ -341,14 +191,7 @@ export class UploadManagerService {
       return;
     }
 
-    if (this.jobs.every((job) => TERMINAL_STATUSES.has(job.status))) {
-      this.jobs = [];
-    }
-
-    this.stopped = false;
-    this.stoppedPercent = 0;
-    this.visible = true;
-    this.collapsed = false;
+    this.beginBatch();
 
     selected.forEach((file) => {
       jobSequence += 1;
@@ -374,28 +217,6 @@ export class UploadManagerService {
 
     scheduleRedraw();
     this.startNext();
-  }
-
-  /**
-   * Start the next queued file when the queue is not paused by an error.
-   *
-   * @returns {void}
-   */
-  startNext() {
-    if (this.active || this.stopped || this.firstError) {
-      scheduleRedraw();
-      return;
-    }
-
-    const job = this.jobs.find((item) => item.status === "queued");
-    if (!job) {
-      this.active = null;
-      scheduleRedraw();
-      return;
-    }
-
-    this.active = job;
-    this.runJob(job);
   }
 
   async runJob(job) {
@@ -521,24 +342,6 @@ export class UploadManagerService {
   }
 
   /**
-   * Retry a failed file. A failed content upload reuses its upload token.
-   *
-   * @param {Object} job - Failed job.
-   * @returns {void}
-   */
-  retry(job) {
-    if (!job || job.status !== STATUS_ERROR || !job.error?.retryable) {
-      return;
-    }
-
-    job.status = "queued";
-    job.error = null;
-    job.loaded = 0;
-    scheduleRedraw();
-    this.startNext();
-  }
-
-  /**
    * Retry a conflicting file with `replace: true`.
    *
    * @param {Object} job - Job in the conflict state.
@@ -573,25 +376,22 @@ export class UploadManagerService {
       return;
     }
 
-    const index = this.jobs.indexOf(job);
+    // Placeholder nodes of failed files must not linger in the listing or Trash.
     if (job.createdNode && job.node) {
       await deleteNode(job.node);
     } else if (job.node) {
       job.node.upload_status = "done";
     }
 
-    if (index >= 0) {
-      this.jobs.splice(index, 1);
-    }
-    if (this.active === job) {
-      this.active = null;
-    }
-    scheduleRedraw();
-    this.startNext();
+    super.skip(job);
   }
 
   /**
    * Abort every pending upload and delete placeholder nodes created by it.
+   *
+   * Unlike copy/move jobs an in-flight upload owns its XHR handle, so stopping
+   * also aborts the active transfer; queued items are canceled as in
+   * {@link NodeQueueManager#cancelAll}.
    *
    * @returns {void}
    */
@@ -631,21 +431,6 @@ export class UploadManagerService {
     });
     scheduleRedraw();
   }
-
-  toggle() {
-    this.collapsed = !this.collapsed;
-    scheduleRedraw();
-  }
-
-  close() {
-    this.visible = false;
-    if (this.isFinished) {
-      this.jobs = [];
-      this.stopped = false;
-      this.stoppedPercent = 0;
-    }
-    scheduleRedraw();
-  }
 }
 
 export const UploadManager = new UploadManagerService();
@@ -673,4 +458,3 @@ if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", handleBeforeUnload);
 }
 
-export { parseRequestError };

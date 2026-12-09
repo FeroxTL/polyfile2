@@ -5,7 +5,7 @@ import { DashboardFsNode } from "../models/DashboardFsNode";
 import { DashboardFsNodeList } from "./DashboardFsNodeList";
 import { NodeQueueManager } from "./NodeQueueManager";
 import { Quota, isQuotaError, refreshQuotaIfLoaded } from "./Quota";
-import { parseRequestError } from "./UploadManager";
+import { parseRequestError } from "./requestErrors";
 
 /**
  * Center of the "Copy to" pipeline.

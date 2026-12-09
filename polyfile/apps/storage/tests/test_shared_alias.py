@@ -119,16 +119,13 @@ class AliasListingTests(AliasTestBase):
         )
         self.assertEqual(response.status_code, 200, response.content)
         rows = {row["name"]: row for row in response.json()["children"]}
-        # ``access.can_write`` is the only write flag alias rows carry.
+        # ``access.can_write`` is the only write flag alias rows carry; a link
+        # is never a sharing root, so it carries no per-action capability flags
+        # (those were removed from the access payload).
         self.assertTrue(
             rows[self.alias.name]["access"]["can_write"],
         )
-        # A link is never a sharing root: no nested grants or public links.
-        self.assertFalse(rows[self.alias.name]["access"]["can_manage_access"])
-        self.assertFalse(
-            rows[self.alias.name]["access"]["can_manage_public_link"],
-        )
-        # A plain node has no link fields, but capabilities still answer.
+        # A plain node has no link fields, but write access still answers.
         self.assertIsNone(rows["notes.txt"]["link_target_id"])
         self.assertTrue(rows["notes.txt"]["access"]["can_write"])
 
