@@ -366,6 +366,34 @@ export class UploadManagerService extends NodeQueueManager {
   }
 
   /**
+   * Retry a conflicting file under a new name instead of replacing it.
+   *
+   * @param {Object} job - Job in the conflict state.
+   * @param {string} name - Leaf name to upload as.
+   * @returns {void}
+   */
+  renameTo(job, name) {
+    if (
+      !job
+      || job.status !== STATUS_CONFLICT
+      || job.error?.existingType === "directory"
+      || !name
+    ) {
+      return;
+    }
+
+    // A fresh name is a fresh node, so the replace flag must not carry over.
+    job.name = name;
+    job.replace = false;
+    job.status = "queued";
+    job.error = null;
+    job.uploadUrl = null;
+    job.loaded = 0;
+    scheduleRedraw();
+    this.startNext();
+  }
+
+  /**
    * Drop a failed file and continue with the queue.
    *
    * @param {Object} job - Job to drop.

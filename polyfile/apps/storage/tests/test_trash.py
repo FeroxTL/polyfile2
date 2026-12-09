@@ -177,7 +177,7 @@ class RestoreTests(TrashTestCase):
         restored = restore_fs_node(
             self.user, self.file1.pk, on_conflict=RESTORE_CONFLICT_RENAME
         ).node
-        self.assertEqual(restored.name, "f1.txt (1)")
+        self.assertEqual(restored.name, "f1 (1).txt")
         self.assertTrue(FsNode.active.filter(pk=self.file1.pk).exists())
 
     def test_restore_rejects_unknown_entry(self) -> None:
@@ -498,10 +498,10 @@ class TrashApiTests(TrashTestCase):
 
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data["node"]["name"], "f1.txt (1)")
+        self.assertEqual(data["node"]["name"], "f1 (1).txt")
         self.assertEqual(
             data["notices"],
-            [{"type": "renamed", "name": "f1.txt (1)"}],
+            [{"type": "renamed", "name": "f1 (1).txt"}],
         )
 
     def test_restore_endpoint_rejects_invalid_on_conflict(self) -> None:
@@ -641,13 +641,13 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
     def test_next_free_name_skips_taken_suffixes(self) -> None:
         trash_fs_node(self.user, self.file1.pk)
         FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
-        FsNodeFileFactory(name="f1.txt (1)", owner=self.user, storage=self.storage, parent=self.root)
+        FsNodeFileFactory(name="f1 (1).txt", owner=self.user, storage=self.storage, parent=self.root)
 
         restored = restore_fs_node(
             self.user, self.file1.pk, on_conflict=RESTORE_CONFLICT_RENAME
         ).node
 
-        self.assertEqual(restored.name, "f1.txt (2)")
+        self.assertEqual(restored.name, "f1 (2).txt")
 
     def test_next_free_name_truncates_long_base_name(self) -> None:
         long_name = "a" * 255
@@ -659,8 +659,9 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
             self.user, node.pk, on_conflict=RESTORE_CONFLICT_RENAME
         ).node
 
-        # The plain truncated base (248 chars) is free and is used as-is.
+        # The stem is truncated to keep the numbered variant inside NAME_MAX_LENGTH.
         self.assertNotEqual(restored.name, long_name)
+        self.assertEqual(restored.name, f"{'a' * 248} (1)")
         self.assertLessEqual(len(restored.name), 255)
 
     def test_purge_unknown_entry_returns_404(self) -> None:

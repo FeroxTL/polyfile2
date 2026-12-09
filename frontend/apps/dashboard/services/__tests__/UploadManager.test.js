@@ -412,3 +412,55 @@ describe("UploadManager", () => {
     expect(refreshSpy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("renameTo", () => {
+  it("retries a conflicting upload under a new name", async () => {
+    const bodies = [];
+    vi.spyOn(m, "request").mockImplementation((url, options) => {
+      if (url === API_V1_FSNODE_TOUCH) {
+        bodies.push(options.body);
+        return bodies.length === 1
+          ? Promise.reject(conflictError("a.txt"))
+          : Promise.resolve(touchResponse(options.body.name));
+      }
+      return Promise.resolve({ id: NODE_ID, name: "a (2).txt", type: "file" });
+    });
+
+    UploadManager.enqueueFiles([createFile("a.txt", 100)], PARENT_ID);
+    const [job] = UploadManager.jobs;
+
+    await waitForStatus(job, "conflict");
+    expect(job.replace).toBe(false);
+
+    UploadManager.renameTo(job, "a (2).txt");
+
+    await vi.waitFor(() => {
+      expect(UploadManager.status).toBe("done");
+    });
+
+    // A new name is a fresh node, so the request must not overwrite.
+    expect(bodies[1]).toEqual({ parent_id: PARENT_ID, name: "a (2).txt" });
+  });
+
+  it("leaves anything but a file conflict alone", () => {
+    // Guards are what this checks, so no request is fired and the queue
+    // stays out of it; a real upload would already be in "creating".
+    UploadManager.jobs = [{ id: "job-1", name: "a.txt", parentId: PARENT_ID, status: "queued" }];
+    const [job] = UploadManager.jobs;
+
+    UploadManager.renameTo(null, "a (2).txt");
+    UploadManager.renameTo(job, "");
+
+    expect(job.name).toBe("a.txt");
+    expect(job.status).toBe("queued");
+
+    job.status = "conflict";
+    // Mirrors how parseRequestError maps the server's snake_case fields.
+    job.error = { code: 409, errorId: "FsNodeExistsError", existingType: "directory", retryable: false };
+    UploadManager.renameTo(job, "a (2).txt");
+
+    expect(job.name).toBe("a.txt");
+    expect(job.status).toBe("conflict");
+  });
+});
+

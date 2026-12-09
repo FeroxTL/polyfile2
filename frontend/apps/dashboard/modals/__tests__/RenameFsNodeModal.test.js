@@ -3,7 +3,10 @@ import m from "mithril";
 import stream from "mithril/stream";
 
 vi.mock("../../bootstrap/modal", () => ({
-  Modal: {},
+  Modal: Object.assign(
+    (attrs, children) => m(".modal-dialog", children),
+    { modalHeader: (props) => m("header", props.title) },
+  ),
   closeModal: vi.fn(),
   showModal: vi.fn(),
 }));
@@ -164,5 +167,76 @@ describe("sendRenameFsNodeRequest()", () => {
 
     expect(refreshSpy).toHaveBeenCalledTimes(1);
     expect(closeModal).not.toHaveBeenCalled();
+  });
+
+  it("prefills the suggested name of an upload instead of a node's name", () => {
+    const vnode = { attrs: { name: "a.txt (1)" }, state: {} };
+
+    RenameFsNodeModal.oninit(vnode);
+
+    expect(vnode.state.valueStream()).toBe("a.txt (1)");
+  });
+});
+
+// The modal is reused as a "name this upload" prompt, where there is no node.
+describe("RenameFsNodeModal upload-as prompt", () => {
+  const makePrompt = (value) => ({
+    attrs: {
+      modalId: ["modal"],
+      name: value,
+      title: "Upload as…",
+      confirmLabel: "Upload as…",
+      onConfirm: vi.fn(),
+    },
+    state: { fsNode: null, valueStream: stream(value), fieldErrors: [], error: null },
+  });
+
+  it("hands the typed name back without calling the rename API", async () => {
+    const vnode = makePrompt("a.txt");
+    const renameSpy = vi.spyOn(DashboardFsNodeList, "renameFsNode");
+
+    await sendRenameFsNodeRequest(vnode);
+
+    expect(vnode.attrs.onConfirm).toHaveBeenCalledWith("a.txt");
+    expect(closeModal).toHaveBeenCalledWith(["modal"]);
+    expect(renameSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not submit an invalid name", async () => {
+    const vnode = makePrompt("");
+    vnode.state.valueStream = stream("<bad:name>.");
+
+    await sendRenameFsNodeRequest(vnode);
+
+    expect(vnode.attrs.onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("enables submit and shows the prompt labels even without a node", () => {
+    const rendered = RenameFsNodeModal.view(makePrompt("a.txt"));
+    const found = { labels: [], submit: null };
+
+    const walk = (node) => {
+      if (!node || typeof node !== "object") {
+        return;
+      }
+      const children = Array.isArray(node.children)
+        ? node.children
+        : [node.children];
+      for (const child of children) {
+        if (typeof child === "string") {
+          found.labels.push(child);
+        } else {
+          walk(child);
+        }
+      }
+      if (node.attrs?.type === "submit") {
+        found.submit = node;
+      }
+    };
+
+    walk(rendered);
+
+    expect(found.labels).toContain("Upload as…");
+    expect(found.submit?.attrs?.disabled).toBe(false);
   });
 });

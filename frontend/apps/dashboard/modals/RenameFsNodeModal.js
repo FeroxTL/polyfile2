@@ -26,6 +26,14 @@ const sendRequest = (vnode) => {
     return Promise.resolve();
   }
 
+  // "Upload as…" reuses this prompt for a file still in flight, so the new
+  // name goes to the queue manager instead of the rename API.
+  if (typeof vnode.attrs.onConfirm === "function") {
+    vnode.attrs.onConfirm(vnode.state.valueStream());
+    closeModal(vnode.attrs.modalId);
+    return Promise.resolve();
+  }
+
   if (vnode.state.valueStream() === vnode.state.fsNode.name) {
     return Promise.resolve();
   }
@@ -52,7 +60,9 @@ const RenameFsNodeModal = {
     vnode.state.fsNode = vnode.attrs.fsNode
       || DashboardFsNodeList.elements.find((item) => item.selected)
       || null;
-    vnode.state.valueStream = stream(vnode.state.fsNode?.name || "");
+    vnode.state.valueStream = stream(
+      vnode.attrs.name ?? vnode.state.fsNode?.name ?? "",
+    );
     vnode.state.fieldErrors = [];
     vnode.state.error = null;
   },
@@ -60,9 +70,10 @@ const RenameFsNodeModal = {
   view(vnode) {
     const { fsNode } = vnode.state;
     const value = vnode.state.valueStream();
-    const canSubmit = Boolean(fsNode)
-      && value !== fsNode.name
-      && getFsNodeNameErrors(value).length === 0;
+    const isPrompt = typeof vnode.attrs.onConfirm === "function";
+    // A prompt names an upload in flight, so there is no node to compare with.
+    const canSubmit = getFsNodeNameErrors(value).length === 0
+      && (isPrompt || (Boolean(fsNode) && value !== fsNode.name));
 
     return (
       m(Modal, vnode.attrs,
@@ -96,7 +107,11 @@ const RenameFsNodeModal = {
                   class: "btn-secondary",
                   onclick: () => closeModal(vnode.attrs.modalId),
                 }, "Cancel"),
-                m(Button, { type: "submit", disabled: !canSubmit }, "Rename"),
+                m(
+                  Button,
+                  { type: "submit", disabled: !canSubmit },
+                  vnode.attrs.confirmLabel ?? "Rename",
+                ),
               ]),
             ]),
           ]),

@@ -15,6 +15,8 @@ const BASE_KEYS = [
   "cancel_all",
   "skip_item",
   "retry_item",
+  "upload_as_item",
+  "upload_item",
   "menu_actions",
   "quota_link",
   "progress_unit",
@@ -29,7 +31,7 @@ const BASE_KEYS = [
 const errorMessages = (verb) => ({
   error_network: ({ name }) => `Could not ${verb} "${name}". Check your connection.`,
   error_default: ({ name }) => `Could not ${verb} "${name}".`,
-  error_conflict_file: ({ name }) => `File "${name}" already exists in this folder. Replace it?`,
+  error_conflict_file: ({ name }) => `File "${name}" already exists in this folder.`,
   error_conflict_directory: ({ name }) => `A directory named "${name}" already exists in this folder.`,
   error_too_large: ({ name, size, limit }) => (
     `"${name}" is ${formatBytes(size)}, above the ${formatBytes(limit)} per-file limit.`
@@ -52,6 +54,9 @@ const base = (kind, verb, unit) => ({
   skip_item: kind === "upload" ? "Don't upload" : "Skip",
   retry_item: "Retry",
   replace_item: "Replace",
+  // Only the upload monitor renders these; copies and moves resolve nothing here.
+  upload_as_item: "Upload as…",
+  upload_item: "Upload",
   quota_link: "Free up space",
   progress_unit: unit,
 });

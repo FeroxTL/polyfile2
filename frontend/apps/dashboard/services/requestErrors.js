@@ -33,6 +33,8 @@ export const parseRequestError = (error) => {
     detail: normalizeDetail(response.detail ?? response.message),
     existingNodeId: response.existing_node_id || null,
     existingType,
+    // Server-computed free sibling name; only the database knows all of them.
+    suggestedName: response.suggested_name || null,
     retryable: code === 0 || code >= HTTP_SERVER_ERROR
       || errorId === "TooManyConcurrentUploads",
     isConflict: errorId === "FsNodeExistsError" || code === HTTP_CONFLICT,

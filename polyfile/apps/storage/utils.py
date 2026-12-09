@@ -31,7 +31,10 @@ from polyfile.apps.storage.models import (
     TempUpload,
     UserFsNodeFavorite,
 )
-from polyfile.apps.storage.naming import next_free_name
+from polyfile.apps.storage.naming import (
+    next_free_name,
+    suggest_numbered_name,
+)
 from polyfile.apps.storage.node_access import (
     _OWNER_ROLE,
     NodeAccess,
@@ -408,6 +411,11 @@ def _fs_node_exists_error(existing: FsNode) -> exceptions.FsNodeExistsError:
         extra={
             "existing_node_id": str(existing.pk),
             "existing_type": existing.type,
+            # Only the database knows every sibling, so a client-side guess
+            # would be stale by construction; None means none is free.
+            "suggested_name": suggest_numbered_name(
+                existing.owner, existing.parent_id, existing.name,
+            ),
         },
     )
 

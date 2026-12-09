@@ -187,6 +187,24 @@ class FsNodeCreateByNameApiTests(TestCase):
         self.assertEqual(data["error_id"], "FsNodeExistsError")
         self.assertEqual(data["existing_node_id"], str(self.file.pk))
         self.assertEqual(data["existing_type"], FsNode.TypeChoices.FILE)
+        # The suffix goes before the extension so the file type stays visible.
+        self.assertEqual(data["suggested_name"], "notes (1).txt")
+
+    def test_touch_conflict_with_existing_parenthesized_number(self) -> None:
+        """Uploading 'foo(1).csv' when 'foo(1).csv' exists suggests 'foo(2).csv'."""
+        FsNodeFileFactory(name="foo(1).csv", owner=self.user, storage=self.storage)
+
+        response = self.client.post(
+            reverse("fs_node_touch"),
+            data=json.dumps({"parent_id": None, "name": "foo(1).csv"}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        data = response.json()
+        self.assertEqual(data["error_id"], "FsNodeExistsError")
+        # Existing '(N)' is incremented in place, preserving the unspaced style.
+        self.assertEqual(data["suggested_name"], "foo(2).csv")
 
     def test_touch_replace_reuses_the_file_and_refreshes_temp_upload(self) -> None:
         temp_upload = TempUpload.objects.create(fs_node=self.file)

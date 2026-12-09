@@ -1,6 +1,7 @@
 import m from "mithril";
 
-import { Modal, closeModal } from "../bootstrap/modal";
+import { Modal, closeModal, showModal } from "../bootstrap/modal";
+import { RenameFsNodeModal } from "./RenameFsNodeModal";
 import { UploadManager } from "../services/UploadManager";
 import { formatBytes } from "@polyfile/core/utils/format";
 
@@ -257,6 +258,21 @@ const UploadMonitorHeader = {
   },
 };
 
+/**
+ * Open the shared name prompt for a conflicting upload: confirming hands the
+ * new name back to the queue manager instead of the rename API.
+ */
+const openUploadAsModal = (job, msg) => {
+  showModal(RenameFsNodeModal, {
+    title: msg("upload_as_item"),
+    confirmLabel: msg("upload_item"),
+    // The server names the next free variant; without it the prompt starts from
+    // the uploaded file's own name so the user types one explicitly.
+    name: job.error?.suggestedName ?? job.name,
+    onConfirm: (newName) => UploadManager.renameTo(job, newName),
+  });
+};
+
 const renderFirstError = (manager) => {
   const job = manager.firstError;
   if (!job) {
@@ -278,6 +294,14 @@ const renderFirstError = (manager) => {
     m(".d-flex.gap-2.mt-2", [
       job.status === "conflict" && !directoryConflict
         && actionButton(msg("replace_item"), "btn-danger", () => manager.replace(job)),
+      job.status === "conflict" && !directoryConflict
+        && actionButton(
+          msg("upload_as_item"),
+          // Filled white keeps it readable on the red alert; an outline button
+          // looked like plain light text and offered no affordance.
+          "bg-white border-0 text-danger",
+          () => openUploadAsModal(job, msg),
+        ),
       canRetry && actionButton(msg("retry_item"), "btn-danger", () => manager.retry(job)),
       actionButton(msg("skip_item"), "btn-outline-danger", () => manager.skip(job)),
     ]),

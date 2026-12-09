@@ -4,6 +4,9 @@ import m from "mithril";
 
 import { UploadManager } from "../../services/UploadManager";
 import { CopyManager } from "../../services/CopyManager";
+import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
+import { RenameFsNodeModal } from "../RenameFsNodeModal";
+import { getTopModal, closeTopModal } from "../../bootstrap/modal";
 import {
   UploadMonitorDocked,
   UploadMonitorModal,
@@ -40,6 +43,7 @@ describe("upload monitor", () => {
     // Dismissing a modal goes through checkAnimationsDisabled() in bootstrap/modal.
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     UploadManager.reset();
+    DashboardFsNodeList.elements = [];
   });
 
   afterEach(() => {
@@ -262,6 +266,62 @@ describe("upload monitor", () => {
     replaceButton.click();
 
     expect(replace).toHaveBeenCalledWith(UploadManager.jobs[0]);
+  });
+
+  const makeConflictJob = (existingType, suggestedName = null) => makeJob({
+    status: "conflict",
+    error: {
+      code: 409,
+      errorId: "FsNodeExistsError",
+      existingType,
+      retryable: false,
+      suggestedName,
+    },
+  });
+
+  const conflictButtons = (element) => Array.from(
+    element.querySelectorAll(".alert button"),
+  ).map((button) => button.textContent);
+
+  it("offers an upload-as action next to replace for file conflicts", () => {
+    UploadManager.visible = true;
+    UploadManager.jobs = [makeConflictJob("file", "report (3).pdf")];
+
+    const element = render(UploadMonitorDocked);
+    expect(conflictButtons(element)).toEqual(["Replace", "Upload as…", "Don't upload"]);
+
+    element.querySelectorAll(".alert button")[1].click();
+
+    const [component, options] = getTopModal();
+    expect(component).toBe(RenameFsNodeModal);
+    // The prompt only shows what the server computed for this conflict.
+    expect(options.name).toBe("report (3).pdf");
+    expect(options.confirmLabel).toBe("Upload");
+    expect(options.onConfirm).toBeTypeOf("function");
+
+    closeTopModal();
+  });
+
+  it("prefills the prompt with the file's own name when the server suggests none", () => {
+    UploadManager.visible = true;
+    UploadManager.jobs = [makeConflictJob("file")];
+
+    const element = render(UploadMonitorDocked);
+    element.querySelectorAll(".alert button")[1].click();
+
+    const [, options] = getTopModal();
+    expect(options.name).toBe("report.pdf");
+
+    closeTopModal();
+  });
+
+  it("does not offer upload-as for directory conflicts", () => {
+    UploadManager.visible = true;
+    UploadManager.jobs = [makeConflictJob("directory")];
+
+    const element = render(UploadMonitorDocked);
+    // Directory conflicts offer no Replace, so Skip is the only way out.
+    expect(conflictButtons(element)).toEqual(["Don't upload"]);
   });
 
   it("renders the mobile variant as a standard modal", () => {
