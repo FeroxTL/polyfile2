@@ -6,8 +6,20 @@ vi.mock("../../services/UploadManager", () => ({
   },
 }));
 
+vi.mock("../../modals/UploadMonitor", () => ({
+  UploadMonitorModal: { name: "UploadMonitorModal" },
+  isDockedMonitorVisible: vi.fn(() => true),
+}));
+
+vi.mock("../../bootstrap/modal", async () => {
+  const actual = await vi.importActual("../../bootstrap/modal");
+  return { ...actual, showModal: vi.fn() };
+});
+
 import { UploadManager } from "../../services/UploadManager";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
+import { isDockedMonitorVisible, UploadMonitorModal } from "../../modals/UploadMonitor";
+import { showModal } from "../../bootstrap/modal";
 import { uploadFile } from "../Uploader";
 
 const PARENT_ID = "11111111-1111-1111-1111-111111111111";
@@ -23,6 +35,9 @@ describe("Uploader.uploadFile()", () => {
   beforeEach(() => {
     DashboardFsNodeList.current = { id: PARENT_ID };
     vi.mocked(UploadManager.enqueueFiles).mockClear();
+    // Desktop by default: the docked panel is on screen, no modal needed.
+    vi.mocked(isDockedMonitorVisible).mockReturnValue(true);
+    vi.mocked(showModal).mockClear();
   });
 
   afterEach(() => {
@@ -76,5 +91,22 @@ describe("Uploader.uploadFile()", () => {
     uploadFile(event);
 
     expect(UploadManager.enqueueFiles).not.toHaveBeenCalled();
+    expect(showModal).not.toHaveBeenCalled();
+  });
+
+  it("opens the monitor modal on mobile, where the docked panel is hidden", () => {
+    vi.mocked(isDockedMonitorVisible).mockReturnValue(false);
+
+    uploadFile(createEvent(["report.pdf"]));
+
+    expect(showModal).toHaveBeenCalledWith(UploadMonitorModal, { manager: UploadManager });
+  });
+
+  it("leaves the queue in the docked panel on desktop", () => {
+    vi.mocked(isDockedMonitorVisible).mockReturnValue(true);
+
+    uploadFile(createEvent(["report.pdf"]));
+
+    expect(showModal).not.toHaveBeenCalled();
   });
 });

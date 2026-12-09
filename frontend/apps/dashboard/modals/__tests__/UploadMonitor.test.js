@@ -37,10 +37,13 @@ const render = (component, attrs = {}) => {
 
 describe("upload monitor", () => {
   beforeEach(() => {
+    // Dismissing a modal goes through checkAnimationsDisabled() in bootstrap/modal.
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
     UploadManager.reset();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     UploadManager.reset();
     root?.remove();
@@ -273,6 +276,33 @@ describe("upload monitor", () => {
     expect(element.querySelector(".modal-content")).not.toBeNull();
     expect(element.querySelector(".upload-monitor__header--modal")).not.toBeNull();
     expect(element.textContent).toContain("report.pdf");
+  });
+
+  it("only closes the modal when a finished queue is dismissed", () => {
+    UploadManager.visible = true;
+    UploadManager.jobs = [makeJob({ status: "done", loaded: 1024 * 1024 })];
+
+    const element = render(UploadMonitorModal, {
+      modalId: [null, {}],
+      modalShow: true,
+    });
+    element.querySelector(".upload-monitor__close").click();
+
+    // Dismissing hides the queue but leaves it in memory so it can be reopened.
+    expect(UploadManager.jobs).toHaveLength(1);
+  });
+
+  it("keeps in-flight jobs when a running queue is dismissed", () => {
+    UploadManager.visible = true;
+    UploadManager.jobs = [makeJob()];
+
+    const element = render(UploadMonitorModal, {
+      modalId: [null, {}],
+      modalShow: true,
+    });
+    element.querySelector(".upload-monitor__close").click();
+
+    expect(UploadManager.jobs).toHaveLength(1);
   });
 });
 

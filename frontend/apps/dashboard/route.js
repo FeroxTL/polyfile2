@@ -2,12 +2,13 @@ import m from "mithril";
 import {normalizePath} from "@polyfile/core/utils/urls";
 import {API_V1_FSNODE, API_V1_FSNODE_BY_ID} from "./constants/endpoints";
 import {DashboardFsNodeList} from "./services/DashboardFsNodeList";
+import {collapseFinishedQueues} from "./services/queueStack";
 
 /**
  * Load the list data for a `/files` route.
  *
  * The route URL stays path-based, but the data is fetched by UUID whenever we
- * already know it: from a pending double-click preload or from the
+ * already know it: from a pending double click preload or from the
  * `initial-fs-node` data embedded into the initial HTML document. The path
  * lookup is the fallback (full page reload, breadcrumb links, deep links).
  *
@@ -21,6 +22,10 @@ export const loadDashboardRoute = (path, initialFsNode = null) => {
   if (DashboardFsNodeList.consumePendingPath(path)) {
     return;
   }
+
+  // shortcut: any navigation request collapses finished queues, including a
+  // re-click on the current folder; compare paths here if that gets noisy
+  collapseFinishedQueues();
 
   if (
     initialFsNode?.node_id

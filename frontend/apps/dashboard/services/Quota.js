@@ -66,7 +66,7 @@ export const primaryLimit = (limits) => {
 };
 
 /**
- * Bootstrap 5 progress bar colour for a usage percentage.
+ * Bootstrap 5 progress bar color for a usage percentage.
  *
  * @param {number|null} percent - Usage percentage.
  * @returns {string} ``bg-*`` utility class.

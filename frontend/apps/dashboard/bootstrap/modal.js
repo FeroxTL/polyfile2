@@ -1,6 +1,7 @@
 import m from "mithril";
 import { tinykeys } from "tinykeys";
 import { checkAnimationsDisabled, reflow } from "../../../src/util";
+import { collapseFinishedQueues } from "../services/queueStack";
 
 // List of all modals
 const modals = new Set();
@@ -22,6 +23,7 @@ export const getTopModal = () => {
 
 // Show component as modal
 function showModal(component, options = {}) {
+  collapseFinishedQueues();
   const modalArgs = [component, options];
   options.modalId = modalArgs;
   options.modalShow = true;

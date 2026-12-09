@@ -10,6 +10,23 @@ import { UploadManager } from "../services/UploadManager";
 import { QuotaIndicator } from "./QuotaWidget";
 import { SEARCH_DASHBOARD_URL } from "../constants/endpoints";
 
+/**
+ * Color for the mobile action group, mirroring the states of the monitor header.
+ *
+ * A finished queue is tinted only while its monitor is open, so closing the
+ * modal drops back to the default color. An error keeps its red tint even after
+ * the modal is dismissed, because something still needs attention. Jobs are never
+ * cleared on close, so a dismissed queue can be reopened from this button.
+ */
+const uploadQueueStateClass = () => {
+  if (UploadManager.status === "failed") {
+    return "upload-queue--danger";
+  }
+  return UploadManager.visible && UploadManager.status === "done"
+    ? "upload-queue--success"
+    : "";
+};
+
 // Navbar on the top - only for mobile (xs) devices
 export const DashboardMobileNavBarView = {
   oninit(vnode) {
@@ -25,7 +42,9 @@ export const DashboardMobileNavBarView = {
       m("nav.navbar bg-light d-md-none", [
         m("a.navbar-brand[href=#]", "Polyfile"),
         m(".d-flex.align-items-center.ms-auto", [
-          m(".btn-group.me-2[role=group][aria-label=File actions]", [
+          m(".btn-group.me-2[role=group][aria-label=File actions]", {
+            class: uploadQueueStateClass(),
+          }, [
             m("label.btn.btn-outline-primary[aria-label=Upload files]", {
               class: canWrite ? "" : "disabled",
               title: readOnlyHint,
@@ -45,7 +64,9 @@ export const DashboardMobileNavBarView = {
             }, [
               m("span.fa.fa-list[aria-hidden=true]"),
               UploadManager.activeCount > 0
-                && m("span.badge.text-bg-primary.ms-1", UploadManager.activeCount),
+                && m("span.badge.ms-1", {
+                  class: UploadManager.status === "failed" ? "text-bg-danger" : "text-bg-primary",
+                }, UploadManager.activeCount),
             ]),
           ]),
           m("button.btn.btn-outline-secondary.me-2[type=button][aria-label=Create folder]", {

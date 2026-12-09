@@ -11,6 +11,7 @@ import {
   isModalOpen,
   showModal,
 } from "../modal";
+import { UploadManager } from "../../services/UploadManager";
 
 const TestModal = {
   view(vnode) {
@@ -29,6 +30,33 @@ const TestModal = {
       ])));
   },
 };
+
+describe("showModal() and the queue stack", () => {
+  beforeEach(() => {
+    UploadManager.reset();
+  });
+
+  it("collapses a finished upload queue when a modal opens", () => {
+    UploadManager.visible = true;
+    UploadManager.jobs = [{ id: "upload-1", status: "done" }];
+
+    showModal(TestModal);
+
+    expect(UploadManager.collapsed).toBe(true);
+  });
+
+  it("keeps a queue with errors expanded so its actions stay reachable", () => {
+    UploadManager.visible = true;
+    UploadManager.jobs = [
+      { id: "upload-1", status: "done" },
+      { id: "upload-2", status: "error", error: null },
+    ];
+
+    showModal(TestModal);
+
+    expect(UploadManager.collapsed).toBe(false);
+  });
+});
 
 let root = null;
 

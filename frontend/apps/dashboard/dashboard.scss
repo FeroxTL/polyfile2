@@ -127,6 +127,40 @@ label.btn:focus-within:has(> input[type=file]) {
   overflow-wrap: anywhere;
 }
 
+// Panels stack flush against each other: only the top one keeps rounded corners
+// and the outer shadow, so a queue stack reads as one window with dividers.
+.upload-monitor-stack > .upload-monitor:not(:first-child) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.upload-monitor-stack > .upload-monitor:not(:first-child) .upload-monitor__header {
+  border-radius: 0;
+}
+
+.upload-monitor-stack > .upload-monitor + .upload-monitor {
+  border-top: 1px solid var(--bs-border-color);
+}
+
+// Mobile action group takes the upload queue color (success while finished,
+// danger while something needs attention). Setting the variables on the group
+// is enough: Bootstrap outline buttons inherit them.
+.upload-queue--success {
+  --bs-btn-border-color: var(--bs-success);
+  --bs-btn-hover-bg: var(--bs-success);
+  --bs-btn-hover-border-color: var(--bs-success);
+  --bs-btn-active-bg: var(--bs-success);
+  --bs-btn-active-border-color: var(--bs-success);
+}
+
+.upload-queue--danger {
+  --bs-btn-border-color: var(--bs-danger);
+  --bs-btn-hover-bg: var(--bs-danger);
+  --bs-btn-hover-border-color: var(--bs-danger);
+  --bs-btn-active-bg: var(--bs-danger);
+  --bs-btn-active-border-color: var(--bs-danger);
+}
+
 // Share modal: recipient role change feedback.
 @keyframes grant-row-saving {
   50% { opacity: 0.55; }

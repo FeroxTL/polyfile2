@@ -39,7 +39,8 @@ export const DockedMonitors = {
     if (panels.length === 0) {
       return null;
     }
-    return m(".upload-monitor-stack.d-none.d-md-flex.flex-column.gap-2", panels);
+    // No gap: the panels stack flush, and only the top one keeps its corners.
+    return m(".upload-monitor-stack.d-none.d-md-flex.flex-column", panels);
   },
 };
 

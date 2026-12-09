@@ -172,7 +172,7 @@ describe("QuotaIndicator", () => {
     expect(button.getAttribute("aria-label")).toContain("50.0%");
   });
 
-  it("switches to warning and danger colours by threshold", () => {
+  it("switches to warning and danger colors by threshold", () => {
     Quota.data = withBytesPercent(75);
     expect(render(QuotaIndicator).querySelector("button").className)
       .toContain("btn-outline-warning");

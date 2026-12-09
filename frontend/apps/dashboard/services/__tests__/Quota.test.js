@@ -79,7 +79,7 @@ describe("primaryLimit()", () => {
 });
 
 describe("percentClass()", () => {
-  it("maps usage to Bootstrap colours", () => {
+  it("maps usage to Bootstrap colors", () => {
     expect(percentClass(10)).toBe("bg-success");
     expect(percentClass(69.9)).toBe("bg-success");
     expect(percentClass(70)).toBe("bg-warning");
@@ -87,7 +87,7 @@ describe("percentClass()", () => {
     expect(percentClass(90.1)).toBe("bg-danger");
   });
 
-  it("falls back to a neutral colour without a number", () => {
+  it("falls back to a neutral color without a number", () => {
     expect(percentClass(null)).toBe("bg-secondary");
     expect(percentClass()).toBe("bg-secondary");
   });

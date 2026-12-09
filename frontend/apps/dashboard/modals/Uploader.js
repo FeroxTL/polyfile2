@@ -1,4 +1,6 @@
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
+import { showModal } from "../bootstrap/modal";
+import { UploadMonitorModal, isDockedMonitorVisible } from "./UploadMonitor";
 import { UploadManager } from "../services/UploadManager";
 
 /**
@@ -25,6 +27,11 @@ const uploadFile = (event) => {
 
   const parentId = DashboardFsNodeList.current?.id ?? null;
   UploadManager.enqueueFiles(files, parentId);
+
+  // The docked panel is hidden below `md`, so on mobile the queue has to open in a modal.
+  if (!isDockedMonitorVisible()) {
+    showModal(UploadMonitorModal, { manager: UploadManager });
+  }
 
   // Allow selecting the same file again after a conflict or cancellation.
   event.target.value = "";

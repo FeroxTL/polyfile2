@@ -218,6 +218,10 @@ const UploadMonitorHeader = {
               onclick: (event) => {
                 stopPropagation(event);
                 if (modal) {
+                  // Dismiss hides the queue without dropping its list, so reopening
+                  // it from the navbar still shows what happened; a new batch makes
+                  // it visible again. See uploadQueueStateClass() in the mobile navbar.
+                  manager.visible = false;
                   closeModal(vnode.attrs.modalId);
                   return;
                 }

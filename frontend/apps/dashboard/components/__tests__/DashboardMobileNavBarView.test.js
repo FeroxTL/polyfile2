@@ -107,6 +107,51 @@ describe("DashboardMobileNavBarView top bar", () => {
     expect(badge.textContent).toBe("2");
   });
 
+  it("leaves the action group at its default color while idle", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+
+    expect(element.querySelector(".btn-group").className).not.toContain("upload-queue--");
+  });
+
+  it("marks the action group success once the queue is finished and shown", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    UploadManager.jobs = [{ status: "done" }];
+    UploadManager.visible = true;
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+
+    expect(element.querySelector(".btn-group").className).toContain("upload-queue--success");
+  });
+
+  it("leaves the group at its default color after a finished queue is dismissed", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    // Dismissing the monitor hides the queue but keeps its list around.
+    UploadManager.jobs = [{ status: "done" }];
+    UploadManager.visible = false;
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+
+    expect(element.querySelector(".btn-group").className).not.toContain("upload-queue--success");
+  });
+
+  it("keeps the danger color on a failed queue even when dismissed", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    UploadManager.jobs = [{ status: "error", error: { code: 0 } }];
+    UploadManager.visible = false;
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+
+    expect(element.querySelector(".btn-group").className).toContain("upload-queue--danger");
+  });
+
+  it("marks the action group danger and its badge red while the queue failed", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    UploadManager.jobs = [{ status: "error", error: { code: 0 } }];
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+
+    expect(element.querySelector(".btn-group").className).toContain("upload-queue--danger");
+    const badge = element.querySelector("button[aria-label='Upload queue'] .badge");
+    expect(badge.className).toContain("text-bg-danger");
+  });
+
   it("opens the upload monitor modal", () => {
     Quota.data = { enabled: false, source: null, limits: [] };
     const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });

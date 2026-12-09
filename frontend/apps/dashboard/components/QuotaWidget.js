@@ -222,7 +222,7 @@ export const QuotaWidget = {
 
 /**
  * Minimal quota chip for the mobile top bar: database icon + the primary
- * percentage, coloured by the same thresholds as the sidebar bar. Tapping
+ * percentage, colored by the same thresholds as the sidebar bar. Tapping
  * opens :data:`QuotaModal`. Renders nothing while quotas are disabled.
  */
 export const QuotaIndicator = {
