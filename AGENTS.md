@@ -202,6 +202,7 @@ When comparing Polyfile against competitors (Nextcloud, file.io, etc.), follow t
 - **Mount root**: `m.route()` must mount into a dedicated container element (`apps/dashboard/index.js`, `apps/public_share/index.js`), never into `document.body`. The server templates leave whitespace text nodes around the script tags in `<body>`; such an untracked node breaks Mithril's sibling-walk removal on route changes and the last DOM node of the old page (e.g. a modal backdrop) stays in the DOM forever.
 - **Linting**: For all frontend changes, ensure code complies with ESLint rules. Run `npx eslint .` within the `frontend/` directory to check for errors before finalizing work.
 - **File type icons**: List icons are resolved by `getFsNodeIconClass()` (`frontend/core/utils/fileIcons.js`) — mime type first, file extension as fallback, `fa-file` as the default. Extend the maps there instead of adding icon logic to components.
+- **Spinners inside buttons**: A button that shows loading state renders the spinner as its first child, before the label (e.g. `RemoveFsNodeModal`). Use `<Spinner class="spinner-border-sm me-1">` from `apps/dashboard/bootstrap/spinner`; do not append the spinner after the text.
 
 ## Architecture & Context
 The `LLMs.md` file was consolidated into this document to serve as the primary source of truth for project architecture, core specifications, and key implementation details.

@@ -17,6 +17,8 @@ class CliTests(SimpleTestCase):
             env["PYTHONPATH"] = os.pathsep.join(
                 filter(None, [str(PROJECT_ROOT), env.get("PYTHONPATH", "")])
             )
+            # Settings require SECRET_KEY when DEBUG=False (see SecretKeyGuardTests).
+            env["SECRET_KEY"] = "subprocess-test-secret"
 
             result = subprocess.run(
                 [sys.executable, "-m", "polyfile", "check"],

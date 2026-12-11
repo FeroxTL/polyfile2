@@ -44,10 +44,9 @@ API_KEY_HASH_KEY = env.str('API_KEY_HASH_KEY', SECRET_KEY)
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool('DEBUG')
 TESTING = "test" in sys.argv
-IS_CLI = bool(any(x in sys.argv for x in ("shell", "test", "check")))
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
 
-if not IS_CLI and SECRET_KEY.startswith('django-insecure') and not (DEBUG or TESTING):
+if SECRET_KEY.startswith('django-insecure') and not (DEBUG or TESTING):
     # A public fallback key must never reach a non-debug deployment:
     # predictable session signing keys allow cookie forgery.
     raise ImproperlyConfigured(
