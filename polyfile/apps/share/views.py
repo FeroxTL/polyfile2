@@ -38,6 +38,7 @@ from polyfile.apps.share.utils import (
 )
 from polyfile.apps.storage import archive_delivery, preview_service
 from polyfile.apps.storage.archive import create_archive_job
+from polyfile.apps.storage.managers import get_fs_node_ancestors
 from polyfile.apps.storage.models import FsNode, FsNodeArchiveJob
 from polyfile.apps.storage.schemas import (
     FsNodeListPaginationRequestSchema,
@@ -164,6 +165,13 @@ def public_share_download(
             or share.root_fs_node.trash_retained_at is not None
         ):
             raise FsNode.DoesNotExist
+        # Defence-in-depth: the signature stays valid for its whole lifetime,
+        # but a same-owner move does not revoke shares. A node that left this
+        # subtree must stop being served through its old download URL.
+        if get_fs_node_ancestors(
+                user=share.owner, node_id=node.pk, stop_at=share.root_fs_node_id
+        ) is None:
+            raise FsNode.DoesNotExist
     except (FsNode.DoesNotExist, SharedNode.DoesNotExist):
         return render(request, "share/error.html", status=404, context={
             "error_message": "This share is not active anymore.",
@@ -252,6 +260,12 @@ def public_share_preview(
             or share.root_fs_node.trashed_at is not None
             or share.root_fs_node.trash_retained_at is not None
         ):
+            raise FsNode.DoesNotExist
+        # Defence-in-depth: same as public_share_download — a node moved out
+        # of the subtree must not be reachable through its old preview URL.
+        if get_fs_node_ancestors(
+                user=share.owner, node_id=node.pk, stop_at=share.root_fs_node_id
+        ) is None:
             raise FsNode.DoesNotExist
     except (FsNode.DoesNotExist, SharedNode.DoesNotExist, ValidationError):
         return _error("This share is not active anymore.")

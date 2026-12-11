@@ -442,6 +442,41 @@ class ShareDetailApiTests(ShareBaseTest):
         self.assertEqual(file_response.status_code, 303)
         self.assertIn("/s/archive/", file_response["Location"])
 
+    def test_download_moved_out_of_share_is_rejected(self) -> None:
+        """A signed download URL stops working once the file leaves the subtree."""
+        share = SharedNodeFactory(owner=self.owner, root_fs_node=self.root_dir)
+
+        outside_dir = FsNodeDirectoryFactory(
+            name="outside", owner=self.owner, storage=self.storage
+        )
+        self.child_file.parent_id = outside_dir.pk
+        self.child_file.save(update_fields=["parent_id"])
+
+        file_response = self.client.get(share_download_url(share.token, self.child_file.id))
+        self.assertEqual(file_response.status_code, 404)
+
+        # Control: siblings that stayed inside the subtree still download,
+        # so the containment check does not over-revoke.
+        sibling = FsNodeFileFactory(
+            name="sibling.txt",
+            owner=self.owner,
+            storage=self.storage,
+            parent=self.root_dir,
+            mime_type="text/plain",
+            size=len(b"sib"),
+        )
+        sibling.object_key = "sibling.txt"
+        sibling.save(update_fields=["object_key"])
+        fs_storages[sibling.storage_id].save("sibling.txt", BytesIO(b"sib"))
+
+        sibling_response = self.client.get(share_download_url(share.token, sibling.pk))
+        self.assertEqual(sibling_response.status_code, 200)
+        body = b"".join(sibling_response.streaming_content)
+        self.assertEqual(body, b"sib")
+        # Consume and close the served file so teardown can delete the temp
+        # storage on Windows.
+        sibling_response.close()
+
     def test_root_details_are_publicly_accessible(self) -> None:
         """Check that anonymous visitor gets the root node and its children in payload."""
         share = SharedNodeFactory(owner=self.owner, root_fs_node=self.root_dir)
@@ -687,6 +722,18 @@ class SharePreviewTests(ShareBaseTest):
 
         response = self.client.get(self._preview_url())
 
+        self.assertEqual(response.status_code, 404)
+
+    def test_moved_out_of_subtree_is_rejected(self) -> None:
+        """A signed preview URL stops working once the node leaves the subtree."""
+        outside_dir = FsNodeDirectoryFactory(
+            name="outside", owner=self.owner, storage=self.storage
+        )
+        self.image_node.parent_id = outside_dir.pk
+        self.image_node.save(update_fields=["parent_id"])
+
+        self.client.logout()
+        response = self.client.get(self._preview_url())
         self.assertEqual(response.status_code, 404)
 
     def test_unknown_variant_is_rejected(self) -> None:
