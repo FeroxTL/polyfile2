@@ -602,10 +602,6 @@ def _move_within_owner(
             raise exceptions.FsNodeMoveError(
                 detail=f'Cannot move "{source.name}" into its own subtree',
             )
-        if dest_dir.storage_id != source.storage_id:
-            raise exceptions.FsNodeMoveError(
-                detail=f'Cannot move "{source.name}" to a different storage',
-            )
 
     conflict = _get_move_conflict(owner=source.owner, fs_node=source, parent_id=dest_parent_id)
     if conflict is not None:

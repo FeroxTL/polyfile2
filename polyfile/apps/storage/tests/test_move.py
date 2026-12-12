@@ -206,7 +206,7 @@ class MoveFsNodeTests(TestCase):
         with self.assertRaises(FsNodeNotFoundError):
             move_fs_node(self.user, self.file.pk, self.other.pk)
 
-    def test_rejects_cross_storage_destination(self) -> None:
+    def test_allows_cross_storage_destination(self) -> None:
         other_storage = FsStorage.objects.create(
             name="Other Storage",
             backend=self.storage.backend,
@@ -218,8 +218,11 @@ class MoveFsNodeTests(TestCase):
             parent=self.other,
         )
 
-        with self.assertRaises(FsNodeMoveError):
-            move_fs_node(self.user, self.file.pk, foreign_storage_dir.pk)
+        moved = move_fs_node(self.user, self.file.pk, foreign_storage_dir.pk)
+
+        self.assertEqual(moved.parent_id, foreign_storage_dir.pk)
+        # A reparent never changes the backend the row was stored on.
+        self.assertEqual(FsNode.active.get(pk=self.file.pk).storage_id, self.storage.pk)
 
     def test_integrity_error_maps_to_conflict(self) -> None:
         existing = FsNodeFileFactory(

@@ -124,13 +124,14 @@ An empty body, or a body containing both fields, returns `400 FieldValidationErr
 
 **Rename behavior:** Renames the node in place. The node keeps its UUID, parent, type, stored object and public share links; only the leaf name changes. Renaming to the current name is a no-op. Foreign, deleted and trashed UUIDs return 404.
 
-**Move behavior:** Reparents the node without copying it. The UUID, leaf name, type, stored object key, public shares, the whole subtree and `modified_at` stay unchanged. Moving to the current parent is a no-op. The destination must be an active directory owned by the user on the same storage; otherwise:
+**Move behavior:** Reparents the node without copying it. The UUID, leaf name, type, stored object key, public shares, the whole subtree and `modified_at` stay unchanged. Moving to the current parent is a no-op. The destination must be an active directory owned by the user; otherwise:
 
 - unknown, foreign, deleted or trashed destination UUIDs → `404 FsNodeNotFoundError`
 - a file destination → `409 NotADirectoryError`
 - moving a node into itself or into its own subtree → `400 FsNodeMoveError`
-- moving to a directory on a different storage → `400 FsNodeMoveError`
 - an active sibling with the node's name already exists in the destination → `409 FsNodeExistsError` (no automatic rename)
+
+A user's data may live across several storage backends, so moves never check storage: the row keeps its own object key and backend when it is reparented.
 
 **Response (example):**
 ```json
