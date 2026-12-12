@@ -897,11 +897,14 @@ def mark_subtree_for_deletion(
             status=FsNodeDeletionJob.Status.PENDING,
         )
 
+        # Lock the root row before anything else: under READ COMMITTED each
+        # statement sees a fresh snapshot, so an unlocked exists() check does
+        # not serialise a concurrent restore/purge between it and the tombstone.
         if deletion_mode == DeletionMode.PERMANENT:
-            anchor = FsNode.active.filter(pk=fs_node.pk, owner=user)
+            locked_root = FsNode.active.select_for_update().filter(pk=fs_node.pk, owner=user).first()
         else:
-            anchor = FsNode.trash.filter(pk=fs_node.pk, owner=user)
-        if not anchor.exists():
+            locked_root = FsNode.trash.select_for_update().filter(pk=fs_node.pk, owner=user).first()
+        if locked_root is None:
             # The root was changed concurrently (trashed, purged or restored).
             raise FsNode.DoesNotExist(
                 f'Node "{fs_node.pk}" no longer matches the "{deletion_mode}" deletion mode'

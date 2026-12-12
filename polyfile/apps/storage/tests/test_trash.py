@@ -31,7 +31,11 @@ from polyfile.apps.storage.trash_service import (
     restore_fs_node,
     trash_fs_node,
 )
-from polyfile.apps.storage.utils import remove_fs_node
+from polyfile.apps.storage.utils import (
+    DeletionMode,
+    mark_subtree_for_deletion,
+    remove_fs_node,
+)
 from polyfile.core import exceptions
 from polyfile.core.exceptions import FsNodeExistsError, FsNodeNotFoundError
 from polyfile.core.tests.utils import JsonApiTestCase
@@ -723,3 +727,50 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
 
         # Nothing became childless yet, so nothing is removed.
         self.assertEqual(removed, 0)
+
+    def test_restore_raises_when_entry_purged_concurrently(self) -> None:
+        entry = trash_fs_node(self.user, self.file1.pk)
+        real_get_trash_entry = trash_service._get_trash_entry
+
+        def racing_get(user, entry_id, **kwargs):
+            result = real_get_trash_entry(user, entry_id, **kwargs)
+            # A concurrent purge commits before the restore takes its row lock.
+            mark_subtree_for_deletion(self.user, result, deletion_mode=DeletionMode.PURGE)
+            return result
+
+        with (
+            mock.patch.object(trash_service, "_get_trash_entry", racing_get),
+            self.assertRaises(FsNodeNotFoundError),
+        ):
+            restore_fs_node(self.user, entry.pk)
+
+        node = FsNode.objects.get(pk=entry.pk)
+        # The tombstone stands: the late restore must not resurrect flags.
+        self.assertIsNotNone(node.deleted_at)
+        self.assertIsNotNone(node.trashed_at)
+
+    def test_purge_raises_when_entry_restored_concurrently(self) -> None:
+        entry = trash_fs_node(self.user, self.file1.pk)
+        real_get_trash_entry = trash_service._get_trash_entry
+
+        def racing_get(user, entry_id, **kwargs):
+            result = real_get_trash_entry(user, entry_id, **kwargs)
+            # A concurrent restore commits the whole batch before purge locks it.
+            FsNode.objects.filter(owner=self.user, trash_batch_id=result.trash_batch_id).update(
+                trashed_at=None,
+                trashed_by=None,
+                trash_batch_id=None,
+                trash_purge_after=None,
+            )
+            return result
+
+        with (
+            mock.patch.object(trash_service, "_get_trash_entry", racing_get),
+            self.assertRaises(FsNodeNotFoundError),
+        ):
+            purge_trash_entry(self.user, entry.pk)
+
+        node = FsNode.objects.get(pk=entry.pk)
+        # The restore survived the race: no tombstone was layered on top.
+        self.assertIsNone(node.deleted_at)
+        self.assertIsNone(node.trashed_at)

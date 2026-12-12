@@ -295,6 +295,12 @@ def _restore_entry(
     The entry itself is not added to ``restored_entries``; only implicitly
     restored ancestors are reported there (by ``_ensure_ancestors_active``).
     """
+    # Lock and re-check under the row lock: a concurrent purge may have
+    # committed between the unlocked entry fetch in restore_fs_node and here.
+    if FsNode.trash.select_for_update().filter(pk=entry.pk, owner=owner).first() is None:
+        raise exceptions.FsNodeNotFoundError(
+            detail=f'Can not access trash entry "{entry.pk}" - no such entry',
+        )
     _ensure_ancestors_active(owner, entry, restored_entries, notices)
     # A merge on the way may have re-parented the entry into another directory.
     entry.refresh_from_db()
