@@ -173,11 +173,25 @@ WSGI_APPLICATION = 'polyfile.core.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+# Mirrors the recommended SQLite setup in
+# docs/docs/operations/configuration_for_deployment.md. WAL plus a 20s lock
+# timeout keeps the workers and the web process from failing with
+# "database is locked" on a small installation. Override the whole URL with
+# DATABASE_URL (for PostgreSQL or a different SQLite location).
+SQLITE_DEFAULT_URL = (
+    f"sqlite:///{DATA_DIR / 'db.sqlite3'}"
+    "?timeout=20&transaction_mode=IMMEDIATE&CONN_MAX_AGE=60&CONN_HEALTH_CHECKS=True"
+    "&init_command=PRAGMA%20journal_mode%3DWAL"
+    "%3BPRAGMA%20busy_timeout%3D20000"
+    "%3BPRAGMA%20synchronous%3DNORMAL"
+    "%3BPRAGMA%20cache_size%3D-64000"
+    "%3BPRAGMA%20temp_store%3DMEMORY"
+    "%3BPRAGMA%20mmap_size%3D268435456"
+    "%3BPRAGMA%20wal_autocheckpoint%3D1000"
+)
+
 DATABASES = {
-    'default': env.db_url(
-        'DATABASE_URL',
-        default=f'sqlite:///{DATA_DIR / "db.sqlite3"}'
-    )
+    "default": env.db_url("DATABASE_URL", default=SQLITE_DEFAULT_URL)
 }
 
 

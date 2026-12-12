@@ -44,6 +44,7 @@ Everything else committed for this release is tracked in the
 | **Storage** | S3 / cloud backends | Planned | Via `django-storages` |
 | **Storage** | Proxy storage (read from backend) | Planned | |
 | **Storage** | Migration between backends | Planned | |
+| **Storage** | Archives and previews on shared storage | Planned | Multi-node installs: `ARCHIVE_ROOT` and `POLYFILE_PREVIEW_DIR` are node-local today, so a ZIP built by one worker is not downloadable through another app node |
 | **File browsing** | List files and directories | Done | Path-based API, paginated, sortable |
 | **File browsing** | Directory archiving (download as zip) | Done | Async `run_archive_worker` |
 | **File browsing** | Image preview | Done | In-browser |

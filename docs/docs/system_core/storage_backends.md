@@ -31,6 +31,47 @@ Backends are registered in `polyfile.apps.storage.handler.registered_backends` a
 - **Download**: The backend provides `download_url()` which typically points to Polyfile's download view (e.g., for [FileSystemBackend](#file-system-backend) it reverses to `download_file`). `serve_file()` uses `FsNode.file.open()` to stream bytes.
 - **Deletion**: Physical deletion is coordinated with [recursive deletion](recursive_deletion_background_jobs.md). The deletion worker collects files to remove and calls `delete_many()` on the appropriate backend for efficient bulk removal. Backends report per-file results (`True` on success or "file not found", or an `Exception` on failure).
 
+## Storage is fixed per node, not per user
+
+`FsNode.storage` is chosen **once, when the node is created**, from the owner's current
+storage (`create_fs_node` reads `owner.storage_id`). It is a property of the node, so one
+user's tree can contain nodes living on several backends.
+
+What each operation does to bytes and storage:
+
+| Operation            | Effect                                                                                                           |
+|----------------------|------------------------------------------------------------------------------------------------------------------|
+| Rename               | none: `object_key` and `storage` stay the same                                                                   |
+| Move (reparent)      | none: the row keeps its `object_key` and `storage`, even when the destination directory lives on another backend |
+| Copy                 | new objects are written to the **destination owner's current** storage (`copy_service`)                          |
+| Cross-owner transfer | rows change `owner` only; bytes and `storage` stay where they were                                               |
+
+A move is therefore a metadata operation and never copies data; copy is the only operation
+that writes bytes to another backend.
+
+Consequences worth remembering:
+
+- changing `User.storage` affects only files created afterwards — existing files keep their
+  old backend, and there is no automatic migration (see the feature matrix);
+- a subtree received from another user physically stays on the sender's backend;
+- a user over both tiers can have old files on one backend and new files on another,
+  which is intentional and requires no action.
+
+## Node-local data: previews and archives
+
+Previews (`POLYFILE_PREVIEW_DIR`) and built archives (`ARCHIVE_ROOT`) live on the local disk
+of the machine that produced them. Both are derived data: previews are regenerated on demand,
+archives are rebuilt by the archive worker.
+
+On a single application node this is invisible. With several app nodes:
+
+- **previews** — every node generates and caches its own copy. Correct, but duplicates CPU
+  (and egress when files are on S3). Do not point `POLYFILE_PREVIEW_DIR` at a shared network
+  mount: the per-key lock relies on `O_CREAT | O_EXCL`, which is unreliable there.
+- **archives** — a ZIP built by the worker on node A is not reachable through node B: the
+  download answers `404`. Supported only while `ARCHIVE_ROOT` is on storage shared by all app
+  nodes, or once archives are delivered from S3 (see the feature matrix).
+
 ## File system backend
 
 The reference implementation is `FileSystemBackend` in `polyfile.contrib.backends.file_system_backend.backend`.

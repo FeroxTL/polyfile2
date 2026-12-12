@@ -126,6 +126,72 @@ polyfile migrate
 uv run python manage.py migrate
 ```
 
+## Backups
+
+Back up two things: the **database** and the **storage roots** configured in
+[FSStorage](../system_core/models_data_model.md#fsstorage). Everything else is derived and can
+be recreated: previews are regenerated on demand, archives are rebuilt by the archive worker,
+`static/` comes from the package. Skip them — they are large and worthless in a backup.
+
+### What must be consistent
+
+Object keys are immutable and file content is never overwritten in place: a replacement writes
+a new key and queues the old one for deletion. So the only way the database and the files can
+disagree is a **create or a physical delete during the backup window**. Creates only leave
+orphan bytes, which are harmless. Physical deletes are the problem, and they happen in
+exactly one place: the deletion worker.
+
+The order that avoids the problem:
+
+1. pause `run_deletion_worker` (trash, "empty trash" and permanent delete only enqueue work;
+   pausing the worker stops bytes from disappearing);
+2. snapshot the database;
+3. snapshot the storage roots;
+4. resume the worker.
+
+Restore in the opposite order — **files first, then the database** — so the restored rows never
+reference bytes that were not restored yet.
+
+### SQLite
+
+Never copy `db.sqlite3` with `cp`/`Copy-Item` while the app is running. With WAL enabled the
+file alone is not the database: recent transactions live in `db.sqlite3-wal`, and a copy taken
+during a write can be torn. Ask SQLite for a consistent snapshot instead:
+
+```bash
+sqlite3 /var/lib/polyfile/db.sqlite3 "VACUUM INTO '/backups/polyfile-$(date +%F).sqlite3'"
+```
+
+`VACUUM INTO` works while the application runs, takes a short read lock, and writes a single
+clean file (it also compacts the copy). It needs free space roughly equal to the database on
+the **destination** disk. Requires SQLite ≥ 3.27, which every supported system ships.
+`.backup` and Python's `sqlite3.Connection.backup()` give the same guarantee.
+
+A cron entry keeps it simple:
+
+```cron
+0 3 * * * sqlite3 /var/lib/polyfile/db.sqlite3 "VACUUM INTO '/backups/polyfile-$(date +\%F).sqlite3'"
+```
+
+### PostgreSQL
+
+```bash
+pg_dump --format=custom --file=/backups/polyfile-$(date +%F).dump "$DATABASE_URL"
+```
+
+Restore with `pg_restore --clean --if-exists`. Do not use `pg_dump` on a replica unless you
+know its lag; dump the primary.
+
+### What a restore looks like
+
+1. restore the storage roots;
+2. restore the database;
+3. start the app, then `polyfile run_deletion_worker` and `polyfile run_archive_worker`.
+
+Orphan bytes left by uploads during the backup window are invisible to the app and can be
+removed later by comparing the storage roots against `FsNode`; they are harmless, not
+corruption.
+
 ## Static files
 
 - `STATIC_URL = 'static/'`
