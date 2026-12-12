@@ -6,26 +6,22 @@ from django_hint import RequestType
 from marshmallow import Schema, fields, validate
 
 from polyfile.apps.accounts.models import User, UserBlock, UserSettings
+from polyfile.apps.accounts.schemas import (
+    AppearanceSettingsSchema,
+    PrivacySettingsSchema,
+)
+from polyfile.apps.accounts.services import update_user_settings
 from polyfile.core import exceptions
 from polyfile.core.rest.generics import BaseApiView
-
-
-class UserSettingsRequestSchema(Schema):
-    who_can_share = fields.Str(
-        required=True,
-        validate=validate.OneOf(UserSettings.WhoCanShare.values),
-    )
 
 
 class UserBlockRequestSchema(Schema):
     username = fields.Str(
         required=True,
-        validate=validate.Length(min=1, max=User._meta.get_field("username").max_length),
+        validate=validate.Length(
+            min=1, max=User._meta.get_field("username").max_length
+        ),
     )
-
-
-def settings_payload(user_settings: UserSettings) -> dict[str, str]:
-    return {"who_can_share": user_settings.who_can_share}
 
 
 def block_payload(block: UserBlock) -> dict[str, str]:
@@ -36,25 +32,46 @@ def block_payload(block: UserBlock) -> dict[str, str]:
     }
 
 
-class MeSettingsApiView(BaseApiView):
-    """Read and update the current user's privacy settings."""
+class UserSettingsApiView(BaseApiView):
+    """Base class for reading and updating user settings.
 
-    serializer_class = UserSettingsRequestSchema
+    Supports multiple fields per settings category. Subclasses define:
+    - ``serializer_class``: schema used for validation and serialization
+    """
 
-    @staticmethod
-    def get(request: RequestType) -> http.HttpResponse:
+    @classmethod
+    def get(cls, request: RequestType) -> http.HttpResponse:
         assert request.user.is_authenticated and isinstance(request.user, User)
-        user_settings, _created = UserSettings.objects.get_or_create(user=request.user)
-        return http.JsonResponse(settings_payload(user_settings))
+        settings_obj, _created = UserSettings.objects.get_or_create(user=request.user)
+        return http.JsonResponse(cls.serializer_class().dump(settings_obj))
 
     @classmethod
     def patch(cls, request: RequestType) -> http.HttpResponse:
         assert request.user.is_authenticated and isinstance(request.user, User)
-        params = cls.load_params(request)
-        user_settings, _created = UserSettings.objects.get_or_create(user=request.user)
-        user_settings.who_can_share = params["who_can_share"]
-        user_settings.save(update_fields=("who_can_share", "updated_at"))
-        return http.JsonResponse(settings_payload(user_settings))
+        validated_data = cls.load_params(request, partial=True)
+
+        # An empty PATCH is ambiguous: "change nothing" or a client bug that
+        # never sent the body. Reject it instead of silently writing nothing.
+        if not validated_data:
+            raise exceptions.BadRequest(
+                detail="Request body must contain at least one field to update."
+            )
+
+        # Validation already happened in load_params, pass entire dict to service
+        settings_obj = update_user_settings(request.user, **validated_data)
+        return http.JsonResponse(cls.serializer_class().dump(settings_obj))
+
+
+class PrivacySettingsApiView(UserSettingsApiView):
+    """Read and update current user's privacy settings."""
+
+    serializer_class = PrivacySettingsSchema
+
+
+class AppearanceSettingsApiView(UserSettingsApiView):
+    """Read and update current user's appearance settings."""
+
+    serializer_class = AppearanceSettingsSchema
 
 
 class MeBlocksApiView(BaseApiView):
@@ -72,7 +89,9 @@ class MeBlocksApiView(BaseApiView):
     def post(cls, request: RequestType) -> http.HttpResponse:
         assert request.user.is_authenticated and isinstance(request.user, User)
         params = cls.load_params(request)
-        blocked = User.objects.filter(username=params["username"], is_active=True).first()
+        blocked = User.objects.filter(
+            username=params["username"], is_active=True
+        ).first()
         if blocked is None:
             raise exceptions.FieldValidationError(
                 detail={"username": ["No active user with this username."]},

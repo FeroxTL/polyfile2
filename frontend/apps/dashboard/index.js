@@ -2,6 +2,8 @@ import {
   FILES_DASHBOARD_URL,
   DEFAULT_ROOT_URL,
   SEARCH_DASHBOARD_URL,
+  SETTINGS_APPEARANCE_DASHBOARD_URL,
+  SETTINGS_DASHBOARD_URL,
   SETTINGS_SECURITY_DASHBOARD_URL,
   SHARING_DASHBOARD_FOLDERS_URL,
   SHARING_DASHBOARD_LINKS_URL,
@@ -13,8 +15,11 @@ import { SearchDashboardView } from "./views/SearchDashboardView";
 import { SecuritySettingsDashboardView } from "./views/SecuritySettingsDashboardView";
 import { SharingDashboardFoldersView } from "./views/SharingDashboardView";
 import { SharesDashboardView } from "./views/SharesDashboardView";
+import { AppearanceSettingsDashboardView } from "./views/AppearanceSettingsDashboardView";
+import { SettingsIndexView } from "./views/SettingsIndexView";
 import { TrashDashboardView } from "./views/TrashDashboardView";
 import m from "mithril";
+import { ThemeManager } from "@polyfile/core/services/ThemeManager";
 
 /**
  * Read the initial FsNode embedded by the server for this document load.
@@ -39,6 +44,11 @@ let initialFsNode = readInitialFsNode();
 // This behavior is supported by backend
 m.route.prefix = "";
 
+// The server-rendered <html data-bs-theme> is authoritative, but an `auto`
+// preference leaves no attribute behind: resolve it against the OS before the
+// first render so pages do not start out light and flip a frame later.
+ThemeManager.init();
+
 // Mount into a dedicated container instead of <body>: the server template
 // leaves whitespace text nodes around the script tags, and an untracked node
 // next to the mounted tree breaks Mithril's sibling-walk removal on route
@@ -56,7 +66,9 @@ m.route(mountRoot, DEFAULT_ROOT_URL, {
     }
   },
   [SEARCH_DASHBOARD_URL]: SearchDashboardView,
+  [SETTINGS_DASHBOARD_URL]: SettingsIndexView,
   [SETTINGS_SECURITY_DASHBOARD_URL]: SecuritySettingsDashboardView,
+  [SETTINGS_APPEARANCE_DASHBOARD_URL]: AppearanceSettingsDashboardView,
   [SHARING_DASHBOARD_LINKS_URL]: SharesDashboardView,
   [SHARING_DASHBOARD_FOLDERS_URL]: SharingDashboardFoldersView,
   [TRASH_DASHBOARD_URL]: TrashDashboardView,

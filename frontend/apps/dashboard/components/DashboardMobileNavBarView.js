@@ -39,7 +39,7 @@ export const DashboardMobileNavBarView = {
     const readOnlyHint = canWrite ? null : "This folder is read-only";
 
     return (
-      m("nav.navbar bg-light d-md-none", [
+      m("nav.navbar.bg-body.border-bottom.d-md-none", [
         m("a.navbar-brand[href=#]", "Polyfile"),
         m(".d-flex.align-items-center.ms-auto", [
           m(".btn-group.me-2[role=group][aria-label=File actions]", {
@@ -95,6 +95,8 @@ export const DashboardMobileNavBarView = {
             (attrs.items || []).map((item) => (
               m("li.nav-item", { key: item.id }, m(NavLink, {
                 class: attrs.activeId === item.id ? "active" : "",
+                // Every entry is an app route except the Django admin page.
+                internal: item.id !== "admin",
                 href: item.url,
               }, [
                 item.icon && m("i.fa", { class: `${item.icon} me-2` }),

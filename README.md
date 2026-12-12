@@ -62,10 +62,7 @@ npm run test:coverage
 ### Browser end-to-end tests
 
 E2E tests run a real Chromium browser against a live Django server. They live in the separate
-`polyfile-e2e` project, under its `browser_tests/` directory, and use `pytest-playwright` +
-`pytest-django` with the dedicated `polyfile.core.settings_e2e` settings module.
-
-Detailed setup and run instructions live in the separate `polyfile-e2e` project.
+`polyfile-e2e` project.
 
 ### Performance tests
 

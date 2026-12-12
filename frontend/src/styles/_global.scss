@@ -6,3 +6,13 @@ html,
 body {
     height: 100%;
 }
+
+// Keep native controls (form fields, scrollbars, select popups) in the same
+// color scheme as the page until Bootstrap's theming kicks in. `data-bs-theme`
+// is already rendered server-side for explicit choices; this covers the brief
+// window before it and any page that renders no attribute at all.
+@media (prefers-color-scheme: dark) {
+    html:not([data-bs-theme="light"]) {
+        color-scheme: dark;
+    }
+}

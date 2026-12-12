@@ -44,6 +44,11 @@ class UserSettings(models.Model, StandardModelType["UserSettings"]):
         EVERYONE = "everyone"
         NOBODY = "nobody"
 
+    class ColorMode(models.TextChoices):
+        LIGHT = "light"
+        DARK = "dark"
+        AUTO = "auto"
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -53,6 +58,11 @@ class UserSettings(models.Model, StandardModelType["UserSettings"]):
         max_length=8,
         choices=WhoCanShare.choices,
         default=WhoCanShare.EVERYONE,
+    )
+    color_mode = models.CharField(
+        max_length=6,
+        choices=ColorMode.choices,
+        default=ColorMode.AUTO,
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

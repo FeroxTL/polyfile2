@@ -1,10 +1,10 @@
 import m from "mithril";
-import { DashboardShell } from "../components/DashboardShell";
+import { SettingsShell } from "../components/SettingsShell";
 import { getApiErrorDetail } from "../modals/Errors";
 import {
   API_V1_ME_BLOCK,
   API_V1_ME_BLOCKS,
-  API_V1_ME_SETTINGS,
+  API_V1_ME_PRIVACY,
 } from "../constants/endpoints";
 
 export const SecuritySettingsDashboardView = {
@@ -30,7 +30,7 @@ export const SecuritySettingsDashboardView = {
     state.isSettingsLoading = true;
     state.settingsError = null;
     try {
-      state.settings = await m.request(API_V1_ME_SETTINGS, { method: "GET" });
+      state.settings = await m.request(API_V1_ME_PRIVACY, { method: "GET" });
     } catch {
       state.settingsError = "Failed to load settings.";
     } finally {
@@ -48,7 +48,7 @@ export const SecuritySettingsDashboardView = {
     state.isSettingsSaving = true;
     state.settingsError = null;
     try {
-      state.settings = await m.request(API_V1_ME_SETTINGS, {
+      state.settings = await m.request(API_V1_ME_PRIVACY, {
         method: "PATCH",
         body: { who_can_share: whoCanShare },
       });
@@ -144,9 +144,10 @@ export const SecuritySettingsDashboardView = {
   view(vnode) {
     const { state } = vnode;
 
-    return m(DashboardShell, { activeId: "settings" }, [
+    return m(SettingsShell, { activeId: "security" }, [
       m(".container-fluid.p-3.p-md-4", [
-        m("h4.mb-3", "Security & privacy"),
+        // Short label: the section name also shows in the mobile top bar.
+        m("h4.mb-1", "Security"),
         m(".col-xl-8.p-0", [
           m(".card.mb-4", m(".card-body", [
             m("h5.card-title", "Who can share with me"),

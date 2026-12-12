@@ -744,7 +744,7 @@ class NodeAccessRestrictionsTests(TestCase):
     def _who_can_share(self, user, value):
         self.client.force_login(user)
         return self.client.patch(
-            reverse("me_settings"),
+            reverse("me_settings_privacy"),
             data={"who_can_share": value},
             content_type="application/json",
         )

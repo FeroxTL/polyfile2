@@ -55,8 +55,6 @@ Frontend coverage target: high test coverage as per AGENTS.md.
 
 ### Tools
 
-- `pytest-playwright` for driving a real browser
-- `pytest-django` and its `live_server` fixture for the test Django server
 - separate `polyfile-e2e` project, and are **not** part of the regular Django test runner. They spin up a live server, build production frontend assets, and execute real user workflows in Chromium.
 
 ## Test organization

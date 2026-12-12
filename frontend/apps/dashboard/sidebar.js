@@ -5,7 +5,7 @@ import Collapse from "./bootstrap/collapse";
 import {showModal} from "./bootstrap/modal";
 import { uploadFile } from "./modals/Uploader";
 import { DashboardFsNodeList } from "./services/DashboardFsNodeList";
-import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL, SETTINGS_SECURITY_DASHBOARD_URL } from "./constants/endpoints";
+import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL, SETTINGS_APPEARANCE_DASHBOARD_URL } from "./constants/endpoints";
 import { QuotaWidget } from "./components/QuotaWidget";
 import { FavoriteSection } from "./components/FavoriteSection";
 import Button from "@polyfile/core/ui-kit/button";
@@ -33,8 +33,12 @@ const SidebarProfileAccordion = {
               class: "accordion-collapse",
             }, m("div", [
               m("ul.list-group list-group-flush", [
+                // Deep link into the settings area: landing on Appearance means
+                // Security is one click away in the settings sidebar, without
+                // making users pick a section first.
                 m("li.list-group-item", m(NavLink, {
-                  href: SETTINGS_SECURITY_DASHBOARD_URL,
+                  href: SETTINGS_APPEARANCE_DASHBOARD_URL,
+                  internal: true,
                 }, "Settings")),
                 m("li.list-group-item", m(Button, {
                   selector: "button",
@@ -68,6 +72,8 @@ export const DashboardSideBar = {
     const readOnlyHint = canWrite ? null : "This folder is read-only";
 
     const renderNavItem = (item) => m("li.nav-item", { key: item.id }, m(NavLink, {
+      // Every sidebar entry is an app route except the Django admin page.
+      internal: item.id !== "admin",
       href: item.url,
       class: vnode.attrs.activeId === item.id ? "bg-primary-subtle text-primary-emphasis" : "",
     }, [
@@ -76,10 +82,10 @@ export const DashboardSideBar = {
     ]));
 
     return (
-      m(".app-sidebar vh-100 overflow-y-auto p-3 d-md-flex d-none flex-column border-end bg-light", [
+      m(".app-sidebar vh-100 overflow-y-auto p-3 d-md-flex d-none flex-column border-end bg-body-tertiary", [
         // Title
         m(".d-flex align-items-center justify-content-between mb-3 mb-md-0", [
-          m("a[href=/].text-dark text-decoration-none",
+          m("a[href=/].text-body-emphasis.text-decoration-none",
             m("span.fs-4", "Polyfile"),
           ),
           m("button.btn btn-outline-secondary p-1", {

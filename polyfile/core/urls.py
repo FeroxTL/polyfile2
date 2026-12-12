@@ -57,6 +57,8 @@ public_page_patterns = [
     ),
     path("trash", dashboard_view, name="trash_dashboard"),
     path("search", dashboard_view, name="search_dashboard"),
+    path("settings", dashboard_view, name="settings_index"),
+    path("settings/appearance", dashboard_view, name="settings_appearance_dashboard"),
     path("settings/security", dashboard_view, name="settings_security_dashboard"),
 ]
 

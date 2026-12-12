@@ -35,7 +35,7 @@ export const ShareDetailView = {
       );
     };
 
-    return m("div.flex-grow-1 vh-100 overflow-y-auto bg-light", [
+    return m("div.flex-grow-1 vh-100 overflow-y-auto.bg-body", [
       m(".container-fluid mt-3", [
         m("h1.h2 border-bottom", ShareFsNodeList.current?.name),
         selectedList.length > 0

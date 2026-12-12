@@ -2,6 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from polyfile.apps.accounts.factories import UserFactory
+from polyfile.apps.accounts.models import UserSettings
 from polyfile.apps.storage.factories import FsNodeDirectoryFactory, StorageFactory
 
 
@@ -38,6 +39,26 @@ class FsNodeBrowseInitialNodeTests(TestCase):
         response = self.client.get(reverse("fs_node_browse", kwargs={"path": "/root/"}))
         self.assertContains(response, 'id="initial-fs-node"')
         self.assertContains(response, str(self.root.pk))
+
+    def test_context_includes_color_mode(self) -> None:
+        """Context should include color_mode from UserSettings."""
+        response = self.client.get(reverse("fs_node_browse", kwargs={"path": "/root/"}))
+
+        self.assertEqual(response.status_code, 200)
+        # Default color_mode is 'auto'
+        self.assertEqual(response.context["user_color_mode"], "auto")
+
+    def test_context_includes_custom_color_mode(self) -> None:
+        """Context should reflect user's custom color_mode setting."""
+        # Create settings object (normally done lazily by API)
+        settings_obj, _created = UserSettings.objects.get_or_create(user=self.user)
+        settings_obj.color_mode = "dark"
+        settings_obj.save()
+
+        response = self.client.get(reverse("fs_node_browse", kwargs={"path": "/root/"}))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["user_color_mode"], "dark")
 
 
 class FsNodeBrowseAuthTests(TestCase):

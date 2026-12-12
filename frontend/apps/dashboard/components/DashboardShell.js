@@ -63,7 +63,7 @@ export const DashboardShell = {
     return [
       m(".d-flex w-100", [
         m(DashboardSideBar, { activeId, items: sidebarUrls }),
-        m(".flex-grow-1 vh-100 overflow-y-auto bg-light",
+        m(".flex-grow-1 vh-100 overflow-y-auto bg-body",
           m(".container-fluid", [
             m(DashboardMobileNavBarView, { activeId, items: sidebarUrls }),
             vnode.children,

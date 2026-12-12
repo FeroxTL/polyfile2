@@ -51,7 +51,7 @@ class BaseApiView(LoginRequiredMixin, AnonymousApiView):
     serializer_class: type[Schema]
 
     @classmethod
-    def load_params(cls, request: RequestType) -> dict:
+    def load_params(cls, request: RequestType, partial: bool = False) -> dict:
         """
         Load and validate the JSON request body with ``serializer_class``.
 
@@ -64,7 +64,7 @@ class BaseApiView(LoginRequiredMixin, AnonymousApiView):
             raise BadRequest("Invalid JSON body")
 
         try:
-            return cls.serializer_class().load(body)
+            return cls.serializer_class().load(body, partial=partial)
         except ValidationError as e:
             raise FieldValidationError(detail=e.messages)
 
