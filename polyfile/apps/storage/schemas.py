@@ -284,17 +284,23 @@ RESERVED_NAME_CHARACTERS = frozenset('<>:"/\\|?*')
 
 
 def _validate_name_characters(value: str) -> None:
-    """Reject names with characters that are unsafe across supported platforms."""
-    bad = RESERVED_NAME_CHARACTERS.intersection(value)
+    """Reject names with characters that are unsafe across supported platforms.
+
+    Besides the NTFS deny-list, non-printable characters (control chars, tabs,
+    bidi overrides) are rejected: no filesystem accepts them as filenames, and
+    they would reach archive ZIP entry names verbatim.
+    """
+    bad = RESERVED_NAME_CHARACTERS.intersection(value) or "".join(
+        ch for ch in value if not ch.isprintable()
+    )
     if bad:
         raise marshmallow.ValidationError(
-            f'Name contains reserved characters: {" ".join(sorted(bad))}',
+            f'Name contains disallowed characters: {" ".join(repr(ch) for ch in sorted(bad))}',
         )
 
 
 def get_fs_node_name_validator() -> fields.validate.Validator:
     """Validate FsNode.name."""
-    # TODO: add validation for control characters
     # TODO: add OS compatibility settings (maybe user.compat_devices)
     return validate.And(
         validate.Length(min=1, error='Directory name is empty'),

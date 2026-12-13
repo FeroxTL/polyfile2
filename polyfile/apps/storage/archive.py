@@ -98,6 +98,11 @@ def _validate_name(name: str) -> None:
         raise exceptions.InvalidFsNodeName(
             detail=f'Cannot archive name "{name}": path separators are not allowed.'
         )
+    # Non-printable characters must not reach ZIP entry names.
+    if not all(ch.isprintable() for ch in name):
+        raise exceptions.InvalidFsNodeName(
+            detail=f'Cannot archive name "{name}": non-printable characters are not allowed.'
+        )
 
 
 def _validate_zip_path(zip_path: str) -> None:

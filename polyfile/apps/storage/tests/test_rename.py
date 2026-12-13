@@ -179,7 +179,8 @@ class RenameFsNodeTests(TestCase):
         self.assertEqual(renamed.name, "trashed.txt")
 
     def test_invalid_names_are_rejected(self) -> None:
-        for name in ("", ".", "..", "a/b", "a\\b", "a<b", "a>b", "a:b", 'a"b', "a|b", "a?b", "a*b"):
+        for name in ("", ".", "..", "a/b", "a\\b", "a<b", "a>b", "a:b", 'a"b', "a|b", "a?b", "a*b",
+                      "a\nb", "a\tb", "a\x00b", "\u202ex.txt"):
             with self.assertRaises(InvalidFsNodeName, msg=f"name={name!r}"):
                 rename_fs_node(self.user, self.file.pk, name)
 

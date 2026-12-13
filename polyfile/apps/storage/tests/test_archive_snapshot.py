@@ -216,6 +216,27 @@ class ArchiveSnapshotTests(TestCase):
         with self.assertRaises(exceptions.FsNodeIsNotADirectoryError):
             create_archive_job(self.user, self.file1)
 
+    def test_names_with_control_characters_are_not_archived(self) -> None:
+        FsNodeFileFactory(
+            name="a\nb.txt",
+            object_key="uploads/ab/a.txt",
+            owner=self.user,
+            storage=self.storage,
+            parent=self.root,
+            size=5,
+        )
+        FsNodeFileFactory(
+            name="\u202ex.txt",
+            object_key="uploads/rle/x.txt",
+            owner=self.user,
+            storage=self.storage,
+            parent=self.root,
+            size=5,
+        )
+
+        with self.assertRaises(exceptions.InvalidFsNodeName):
+            create_archive_job(self.user, self.root)
+
     def test_anonymous_user_without_share_is_rejected(self) -> None:
         with self.assertRaises(exceptions.PermissionDenied):
             create_archive_job(None, self.root)

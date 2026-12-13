@@ -72,9 +72,16 @@ class CreateFsNodeByNameTests(TestCase):
             create_fs_node(self.user, self.file.pk, "docs", FsNode.TypeChoices.DIRECTORY)
 
     def test_invalid_names_are_rejected(self) -> None:
-        for name in ("", ".", "..", "a/b", "a\\b", "a<b", "a>b", "a:b", 'a"b', "a|b", "a?b", "a*b"):
+        for name in ("", ".", "..", "a/b", "a\\b", "a<b", "a>b", "a:b", 'a"b', "a|b", "a?b", "a*b",
+                      "a\nb", "a\tb", "a\x00b", "\u202ex.txt"):
             with self.assertRaises(InvalidFsNodeName, msg=f"name={name!r}"):
                 create_fs_node(self.user, None, name, FsNode.TypeChoices.DIRECTORY)
+
+    def test_printable_unicode_names_are_allowed(self) -> None:
+        node = create_fs_node(
+            self.user, None, "\u4e2d\u6587 \U0001f600.txt", FsNode.TypeChoices.DIRECTORY
+        )
+        self.assertEqual(node.name, "\u4e2d\u6587 \U0001f600.txt")
 
     def test_too_long_name_is_rejected(self) -> None:
         with self.assertRaises(InvalidFsNodeName):
