@@ -80,7 +80,7 @@ def _load_subtree(root: FsNode) -> list[dict]:
                 "name",
                 "type",
                 "object_key",
-                "storage_id",
+                "storage_key",
                 "size",
                 "md5",
                 "modified_at",
@@ -143,7 +143,7 @@ def build_manifest_entries(rows: list[dict], root: FsNode) -> list[ManifestEntry
             _validate_zip_path(zip_path)
             storage_object = None
             if not is_directory and row["object_key"]:
-                storage_object = StorageObjectRef(row["storage_id"], row["object_key"])
+                storage_object = StorageObjectRef(row["storage_key"], row["object_key"])
             entries.append(
                 ManifestEntry(
                     node_id=None if is_directory else row["pk"],
@@ -296,7 +296,7 @@ def _create_snapshot(
                     entry_type=entry.entry_type,
                     zip_path=entry.zip_path,
                     object_key=ref.key if ref else "",
-                    storage_id=ref.storage_id if ref else None,
+                    storage_key=ref.storage_key if ref else None,
                     size=entry.size,
                     md5=entry.md5,
                     modified_at=entry.modified_at,

@@ -8,9 +8,9 @@ from django.utils import timezone
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage import favorites_service
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import UserFsNodeFavorite
 from polyfile.core import exceptions
@@ -21,11 +21,11 @@ class FavoritesTestCase(JsonApiTestCase):
     """Shared fixtures for favorites tests."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        self.folder = FsNodeDirectoryFactory(name="folder", owner=self.user, storage=self.storage, parent=self.root)
-        self.file = FsNodeFileFactory(name="notes.txt", owner=self.user, storage=self.storage, parent=self.root)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        self.folder = FsNodeDirectoryFactory(name="folder", owner=self.user, parent=self.root)
+        self.file = FsNodeFileFactory(name="notes.txt", owner=self.user, parent=self.root)
 
 
 class FavoritesServiceTests(FavoritesTestCase):
@@ -50,8 +50,8 @@ class FavoritesServiceTests(FavoritesTestCase):
         self.assertEqual(favorites, [])
 
     def test_list_favorites_excludes_foreign_users_favorites(self) -> None:
-        other = UserFactory(storage=self.storage)
-        other_file = FsNodeFileFactory(name="other.txt", owner=other, storage=self.storage)
+        other = UserFactory()
+        other_file = FsNodeFileFactory(name="other.txt", owner=other)
         UserFsNodeFavorite.objects.create(user=other, fs_node=other_file)
 
         favorites = list(favorites_service.list_favorites(self.user))
@@ -77,8 +77,8 @@ class FavoritesServiceTests(FavoritesTestCase):
         self.assertFalse(UserFsNodeFavorite.objects.filter(user=self.user, fs_node=self.file).exists())
 
     def test_toggle_foreign_node_raises_not_found(self) -> None:
-        other = UserFactory(storage=self.storage)
-        other_file = FsNodeFileFactory(name="other.txt", owner=other, storage=self.storage)
+        other = UserFactory()
+        other_file = FsNodeFileFactory(name="other.txt", owner=other)
 
         with self.assertRaises(exceptions.NotFound):
             favorites_service.toggle_favorite(self.user, other_file.pk)
@@ -138,8 +138,8 @@ class FavoritesApiTests(FavoritesTestCase):
         self.assertEqual(data["favorites"][0]["fs_node"]["name"], "notes.txt")
 
     def test_list_hides_other_users_favorites(self) -> None:
-        other = UserFactory(storage=self.storage)
-        other_file = FsNodeFileFactory(name="other.txt", owner=other, storage=self.storage)
+        other = UserFactory()
+        other_file = FsNodeFileFactory(name="other.txt", owner=other)
         UserFsNodeFavorite.objects.create(user=other, fs_node=other_file)
 
         resp = self.client.get(reverse("favorites_list"))
@@ -193,8 +193,8 @@ class FavoritesApiTests(FavoritesTestCase):
         self.assertEqual(resp.status_code, 404)
 
     def test_toggle_foreign_node_returns_404(self) -> None:
-        other = UserFactory(storage=self.storage)
-        other_file = FsNodeFileFactory(name="other.txt", owner=other, storage=self.storage)
+        other = UserFactory()
+        other_file = FsNodeFileFactory(name="other.txt", owner=other)
 
         resp = self.client.post(
             reverse("favorites_toggle"),

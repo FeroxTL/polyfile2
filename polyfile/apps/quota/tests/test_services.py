@@ -19,7 +19,6 @@ from polyfile.apps.quota.models import QuotaUsage
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode
 from polyfile.core import exceptions
@@ -312,15 +311,14 @@ class ReconciliationTests(TestCase):
     @QUOTA_ON
     def test_calculate_counts_active_trashed_and_retained_nodes(self) -> None:
         """Tombstoned nodes are excluded; everything else counts."""
-        storage = StorageFactory()
-        user = UserFactory(storage=storage)
-        directory = FsNodeDirectoryFactory(name="dir", owner=user, storage=storage)
-        FsNodeFileFactory(name="a.txt", owner=user, storage=storage, size=100)
+        user = UserFactory()
+        directory = FsNodeDirectoryFactory(name="dir", owner=user)
+        FsNodeFileFactory(name="a.txt", owner=user, size=100)
         trashed = FsNodeFileFactory(
-            name="b.txt", owner=user, storage=storage, parent=directory, size=50,
+            name="b.txt", owner=user, parent=directory, size=50,
         )
         FsNode.objects.filter(pk=trashed.pk).update(trashed_at=tz_now())
-        tombstoned = FsNodeFileFactory(name="c.txt", owner=user, storage=storage, size=70)
+        tombstoned = FsNodeFileFactory(name="c.txt", owner=user, size=70)
         FsNode.objects.filter(pk=tombstoned.pk).update(deleted_at=tz_now())
 
         used_bytes, used_nodes = services.calculate_usage(user.pk)
@@ -331,9 +329,8 @@ class ReconciliationTests(TestCase):
 
     @QUOTA_ON
     def test_recalculate_repairs_drift(self) -> None:
-        storage = StorageFactory()
-        user = UserFactory(storage=storage)
-        FsNodeFileFactory(name="a.txt", owner=user, storage=storage, size=42)
+        user = UserFactory()
+        FsNodeFileFactory(name="a.txt", owner=user, size=42)
         usage = QuotaUsageFactory(user=user, used_bytes=9999, used_nodes=9999)
 
         services.recalculate_usage(user)

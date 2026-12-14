@@ -9,43 +9,7 @@ from django.utils.translation import gettext as _
 from django_hint import StandardModelType
 
 from polyfile.apps.storage import model_fields
-from polyfile.apps.storage.handler import registered_backends
 from polyfile.apps.storage.storage_objects import StorageObjectRef
-
-
-def get_backend_choices() -> dict[str, str]:
-    return {
-        key: cls.name or cls.__name__
-        for key, cls in registered_backends.items()
-    }
-
-
-class FsStorage(models.Model, StandardModelType['FsStorage']):
-    """Storage config."""
-    name = models.CharField(
-        verbose_name="Name",
-        max_length=32,
-    )
-    backend = models.CharField(
-        max_length=255,
-        verbose_name="Backend",
-        choices=get_backend_choices,
-    )
-    options = models.JSONField(
-        default=dict,
-        verbose_name="Options",
-        blank=True, null=False,
-    )
-
-    class Meta:
-        verbose_name = 'Storage'
-        verbose_name_plural = 'Storages'
-
-    def __repr__(self):
-        return f"<{self.__class__.__name__} {self.pk}>"
-
-    def __str__(self) -> str:
-        return self.name
 
 
 class FsNodeDeletionJob(models.Model, StandardModelType['FsNodeDeletionJob']):
@@ -85,7 +49,7 @@ class FsNodeDeletionJob(models.Model, StandardModelType['FsNodeDeletionJob']):
 class PendingObjectDeletion(models.Model, StandardModelType["PendingObjectDeletion"]):
     """Durable outbox entry for physical objects whose DB rows are already deleted."""
 
-    storage_id = models.BigIntegerField(db_index=True)
+    storage_key = models.CharField(max_length=64, db_index=True)
     object_key = models.CharField(max_length=255)
     node_uuid = models.UUIDField(null=True, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -97,18 +61,18 @@ class PendingObjectDeletion(models.Model, StandardModelType["PendingObjectDeleti
         verbose_name_plural = "Pending object deletions"
         constraints = [
             models.UniqueConstraint(
-                fields=["storage_id", "object_key"],
+                fields=["storage_key", "object_key"],
                 name="uniq_pending_object_deletion",
             ),
         ]
 
     def __str__(self) -> str:
-        return f"PendingObjectDeletion {self.storage_id}:{self.object_key}"
+        return f"PendingObjectDeletion {self.storage_key}:{self.object_key}"
 
     @property
     def storage_object(self) -> StorageObjectRef:
         """Return the physical object this outbox row must delete."""
-        return StorageObjectRef(self.storage_id, self.object_key)
+        return StorageObjectRef(self.storage_key, self.object_key)
 
 
 class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):
@@ -121,17 +85,17 @@ class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):
         blank=True,
         db_column="file",
     )
-    # Synthetic composite attribute backed by ``storage_id`` + ``object_key``.
+    # Synthetic composite attribute backed by ``storage_key`` + ``object_key``.
     file = model_fields.FileRefField(
-        storage_id_field="storage_id",
+        storage_key_field="storage_key",
         object_key_field="object_key",
         verbose_name="File",
         blank=True,
     )
-    storage = models.ForeignKey(
-        FsStorage,
+    storage_key = models.CharField(
         verbose_name="Storage",
-        on_delete=models.PROTECT,
+        max_length=64,
+        db_index=True,
     )
     owner = models.ForeignKey(
         to=settings.AUTH_USER_MODEL,
@@ -158,15 +122,14 @@ class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):
     class Meta:
         abstract = True
 
-    storage_id: int | None
     owner_id: int | None
 
     @property
     def storage_object(self) -> StorageObjectRef | None:
         """Return this node's physical object, or ``None`` when nothing was uploaded."""
-        if self.storage_id is None or not self.object_key:
+        if not self.storage_key or not self.object_key:
             return None
-        return StorageObjectRef(self.storage_id, self.object_key)
+        return StorageObjectRef(self.storage_key, self.object_key)
 
     def delete(self, using=None, keep_parents=False) -> tuple[int, dict[str, int]]:
         """Delete associated file while deleting node instance."""
@@ -310,7 +273,7 @@ class FsNode(AbstractFsNode):
             #  within the same parent and storage. Tombstones, trashed and retained
             #  nodes may have duplicate names.
             models.UniqueConstraint(
-                fields=["name", "parent", "storage"],
+                fields=["name", "parent", "storage_key"],
                 condition=Q(
                     deleted_at__isnull=True,
                     trashed_at__isnull=True,
@@ -322,7 +285,7 @@ class FsNode(AbstractFsNode):
             #  active root nodes must have unique names within the same storage.
             # Default SQL behavior (parent=NULL) allows to have duplicates.
             models.UniqueConstraint(
-                fields=["name", "storage", "owner"],
+                fields=["name", "storage_key", "owner"],
                 condition=Q(
                     parent__isnull=True,
                     deleted_at__isnull=True,
@@ -487,9 +450,9 @@ class FsNodeArchiveItem(models.Model, StandardModelType["FsNodeArchiveItem"]):
     # The length matches FsNode.object_key: keys embed the node UUID (36 chars)
     # plus the file name, so 255 is not enough for long file names.
     object_key = models.CharField(max_length=1024, blank=True)
-    storage_id = models.BigIntegerField(null=True, blank=True, db_index=True)
+    storage_key = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     file = model_fields.FileRefField(
-        storage_id_field="storage_id",
+        storage_key_field="storage_key",
         object_key_field="object_key",
         verbose_name="File",
         blank=True,
@@ -528,9 +491,9 @@ class FsNodeArchiveItem(models.Model, StandardModelType["FsNodeArchiveItem"]):
         ``None`` means the entry has no physical source: a directory or a file
         node that was created but never uploaded.
         """
-        if self.storage_id is None or not self.object_key:
+        if not self.storage_key or not self.object_key:
             return None
-        return StorageObjectRef(self.storage_id, self.object_key)
+        return StorageObjectRef(self.storage_key, self.object_key)
 
 
 class NodeAccessGrant(models.Model, StandardModelType["NodeAccessGrant"]):

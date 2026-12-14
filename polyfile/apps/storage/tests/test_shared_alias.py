@@ -9,9 +9,9 @@ from polyfile.apps.quota.services import calculate_usage
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.storage import trash_service
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, NodeAccessGrant
 from polyfile.core.tests.utils import JsonApiTestCase
@@ -21,17 +21,17 @@ class AliasTestBase(JsonApiTestCase):
     """Owner A shares a folder; recipient B gets an alias in their root."""
 
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.target = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
         )
         self.subdir = FsNodeDirectoryFactory(
-            name="nested", owner=self.owner, storage=self.storage, parent=self.target,
+            name="nested", owner=self.owner, parent=self.target,
         )
         self.file = FsNodeFileFactory(
-            name="report.txt", owner=self.owner, storage=self.storage,
+            name="report.txt", owner=self.owner,
             parent=self.target, size=10, mime_type="text/plain",
         )
         self.alias = self.accept_share()
@@ -105,10 +105,10 @@ class AliasListingTests(AliasTestBase):
 
     def test_access_can_write_reflects_the_share_role_on_alias_rows(self):
         docs = FsNodeDirectoryFactory(
-            name="Docs", owner=self.recipient, storage=self.storage,
+            name="Docs", owner=self.recipient,
         )
         FsNodeFileFactory(
-            name="notes.txt", owner=self.recipient, storage=self.storage, parent=docs,
+            name="notes.txt", owner=self.recipient, parent=docs,
         )
         self.alias.parent = docs
         self.alias.save(update_fields=("parent",))
@@ -143,7 +143,7 @@ class AliasListingTests(AliasTestBase):
 
     def test_alias_nested_in_own_folder_keeps_breadcrumbs(self):
         docs = FsNodeDirectoryFactory(
-            name="Docs", owner=self.recipient, storage=self.storage,
+            name="Docs", owner=self.recipient,
         )
         self.alias.parent = docs
         self.alias.save(update_fields=("parent",))
@@ -202,7 +202,7 @@ class AliasListingTests(AliasTestBase):
 
     def test_path_beyond_grant_scope_is_not_found(self):
         FsNodeDirectoryFactory(
-            name="outside", owner=self.owner, storage=self.storage,
+            name="outside", owner=self.owner,
         )
         self.client.force_login(self.recipient)
         response = self.client.get(
@@ -226,14 +226,14 @@ class AliasMutationTests(AliasTestBase):
         node = FsNode.active.get(pk=response.json()["id"])
         self.assertEqual(node.owner_id, self.owner.pk)
         self.assertEqual(node.parent_id, self.target.pk)
-        self.assertEqual(node.storage_id, self.owner.storage_id)
+        self.assertEqual(node.storage_key, self.owner.storage_key)
 
     def test_accept_creates_unique_alias_names(self):
         second_root = FsNodeDirectoryFactory(
-            name="container", owner=self.owner, storage=self.storage,
+            name="container", owner=self.owner,
         )
         duplicate = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
             parent=second_root,
         )
         self.accept_share(node=duplicate)
@@ -287,7 +287,7 @@ class AliasMutationTests(AliasTestBase):
 
     def test_viewer_writes_via_alias_are_denied(self):
         other_dir = FsNodeDirectoryFactory(
-            name="viewer-only", owner=self.owner, storage=self.storage,
+            name="viewer-only", owner=self.owner,
         )
         self.client.force_login(self.owner)
         viewer_grant = self.offer(node=other_dir, role="viewer")
@@ -327,10 +327,10 @@ class AliasMutationTests(AliasTestBase):
 
         # A viewer grant on a foreign subtree can not rename anything in it.
         readonly = FsNodeDirectoryFactory(
-            name="readonly", owner=self.owner, storage=self.storage,
+            name="readonly", owner=self.owner,
         )
         guarded = FsNodeDirectoryFactory(
-            name="docs", owner=self.owner, storage=self.storage, parent=readonly,
+            name="docs", owner=self.owner, parent=readonly,
         )
         self.client.force_login(self.owner)
         viewer_grant = self.offer(node=readonly, role="viewer")
@@ -357,7 +357,7 @@ class AliasMutationTests(AliasTestBase):
 
     def test_move_own_file_into_alias_transfers_ownership(self):
         own_file = FsNodeFileFactory(
-            name="mine.txt", owner=self.recipient, storage=self.storage,
+            name="mine.txt", owner=self.recipient,
         )
         self.client.force_login(self.recipient)
         response = self.client.patch(
@@ -394,14 +394,14 @@ class AliasMutationTests(AliasTestBase):
 
     def test_move_folder_with_alias_into_share_lifts_the_link(self):
         folder = FsNodeDirectoryFactory(
-            name="keep", owner=self.recipient, storage=self.storage,
+            name="keep", owner=self.recipient,
         )
         self.alias.parent = folder
         self.alias.save(update_fields=("parent",))
         alias_name = self.alias.name
         # The lifted link must not collide with a root node of the same name.
         FsNodeFileFactory(
-            name=alias_name, owner=self.recipient, storage=self.storage,
+            name=alias_name, owner=self.recipient,
         )
 
         self.client.force_login(self.recipient)
@@ -425,13 +425,13 @@ class AliasMutationTests(AliasTestBase):
         # still sits in the mover's root would collide with the destination
         # owner's own root folder of the same name.
         FsNodeDirectoryFactory(
-            name="mine", owner=self.owner, storage=self.storage,
+            name="mine", owner=self.owner,
         )
         folder = FsNodeDirectoryFactory(
-            name="mine", owner=self.recipient, storage=self.storage,
+            name="mine", owner=self.recipient,
         )
         file = FsNodeFileFactory(
-            name="inner.txt", owner=self.recipient, storage=self.storage,
+            name="inner.txt", owner=self.recipient,
             parent=folder, size=10,
         )
 
@@ -452,10 +452,10 @@ class AliasMutationTests(AliasTestBase):
 
     def test_move_folder_with_the_movers_own_trash_into_share(self):
         folder = FsNodeDirectoryFactory(
-            name="messy", owner=self.recipient, storage=self.storage,
+            name="messy", owner=self.recipient,
         )
         trashed = FsNodeFileFactory(
-            name="old.txt", owner=self.recipient, storage=self.storage,
+            name="old.txt", owner=self.recipient,
             parent=folder, size=10,
         )
         trash_service.trash_fs_node(self.recipient, trashed.pk)
@@ -493,11 +493,11 @@ class AliasMutationTests(AliasTestBase):
 
     def test_move_folder_with_the_recipients_own_trash_out_of_share(self):
         folder = FsNodeDirectoryFactory(
-            name="drafts", owner=self.owner, storage=self.storage,
+            name="drafts", owner=self.owner,
             parent=self.target,
         )
         trashed = FsNodeFileFactory(
-            name="old.txt", owner=self.owner, storage=self.storage,
+            name="old.txt", owner=self.owner,
             parent=folder, size=10,
         )
 
@@ -537,11 +537,11 @@ class AliasMutationTests(AliasTestBase):
 
     def test_move_folder_with_the_tree_owners_trash_out_of_share(self):
         folder = FsNodeDirectoryFactory(
-            name="drafts", owner=self.owner, storage=self.storage,
+            name="drafts", owner=self.owner,
             parent=self.target,
         )
         trashed = FsNodeFileFactory(
-            name="old.txt", owner=self.owner, storage=self.storage,
+            name="old.txt", owner=self.owner,
             parent=folder, size=10,
         )
         # The tree owner trashed it, so it stays in their tree.
@@ -567,10 +567,10 @@ class AliasMutationTests(AliasTestBase):
 
     def test_move_folder_with_a_tombstoned_row_detaches_it(self):
         folder = FsNodeDirectoryFactory(
-            name="half-gone", owner=self.recipient, storage=self.storage,
+            name="half-gone", owner=self.recipient,
         )
         victim = FsNodeFileFactory(
-            name="gone.txt", owner=self.recipient, storage=self.storage,
+            name="gone.txt", owner=self.recipient,
             parent=folder,
         )
         # A row mid-purge stays with its owner; the live folder still moves.
@@ -593,14 +593,14 @@ class AliasMutationTests(AliasTestBase):
 
     def test_trashed_cluster_leaves_with_its_children(self):
         folder = FsNodeDirectoryFactory(
-            name="box", owner=self.recipient, storage=self.storage,
+            name="box", owner=self.recipient,
         )
         batch_root = FsNodeDirectoryFactory(
-            name="junk", owner=self.recipient, storage=self.storage,
+            name="junk", owner=self.recipient,
             parent=folder,
         )
         child = FsNodeFileFactory(
-            name="deep.txt", owner=self.recipient, storage=self.storage,
+            name="deep.txt", owner=self.recipient,
             parent=batch_root, size=10,
         )
         trash_service.trash_fs_node(self.recipient, batch_root.pk)
@@ -632,7 +632,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertIsNone(share.revoked_at)
 
         own_file = FsNodeDirectoryFactory(
-            name="inbox", owner=self.recipient, storage=self.storage,
+            name="inbox", owner=self.recipient,
         )
         self.file.parent = own_file
         self.file.save(update_fields=("parent",))
@@ -764,7 +764,7 @@ class AliasTrashTests(AliasTestBase):
 
     def test_permanent_delete_of_folder_with_alias_marks_left(self):
         folder = FsNodeDirectoryFactory(
-            name="keep", owner=self.recipient, storage=self.storage,
+            name="keep", owner=self.recipient,
         )
         self.alias.parent = folder
         self.alias.save(update_fields=("parent",))
@@ -782,7 +782,7 @@ class AliasTrashTests(AliasTestBase):
 class AliasGrantAndQuotaTests(AliasTestBase):
     def test_grant_on_symlink_is_rejected(self):
         self.client.force_login(self.recipient)
-        other = UserFactory(storage=self.storage)
+        other = UserFactory()
         response = self.client.post(
             reverse("node_access_grants_by_node", kwargs={"node_id": self.alias.pk}),
             data={"user_id": other.pk, "role": "viewer"},
@@ -792,7 +792,7 @@ class AliasGrantAndQuotaTests(AliasTestBase):
         self.assertIn("links", response.json()["detail"])
 
     def test_alias_not_counted_in_node_quota(self):
-        FsNodeDirectoryFactory(owner=self.recipient, storage=self.storage)
+        FsNodeDirectoryFactory(owner=self.recipient)
         used_bytes, used_nodes = calculate_usage(self.recipient.pk)
         # Two aliases + one plain directory: only the plain one counts.
         self.assertEqual((used_bytes, used_nodes), (0, 1))

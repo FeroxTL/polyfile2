@@ -12,6 +12,8 @@ from django.db import models
 from django.utils import timezone
 from django_hint import StandardModelType
 
+from polyfile.apps.storage.handler import default_storage_key, get_storage_choices
+
 API_KEY_TOKEN_PREFIX: Final[str] = "pf"
 API_KEY_PREFIX_BYTES: Final[int] = 6
 API_KEY_SECRET_BYTES: Final[int] = 32
@@ -20,16 +22,16 @@ API_KEY_LAST_USED_UPDATE_INTERVAL: Final[timedelta] = timedelta(minutes=1)
 
 class User(AbstractUser, StandardModelType['User']):
     """User model."""
-    storage = models.ForeignKey(
-        'storage.FsStorage',
+    storage_key = models.CharField(
         verbose_name='Storage',
+        max_length=64,
         blank=True,
-        null=True,
-        on_delete=models.SET_NULL,
+        default=default_storage_key,
+        choices=get_storage_choices,
+        help_text='Key of the backend in settings.STORAGE_BACKENDS used for new files.',
     )
 
     id: int | None
-    storage_id: str | None
 
     @property
     def full_name(self) -> str:

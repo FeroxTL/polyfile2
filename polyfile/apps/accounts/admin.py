@@ -40,10 +40,10 @@ class UserQuotaMembershipInline(admin.StackedInline):
 class StorageAdmin(UserAdmin):
     inlines = (UserSettingsInline, UserQuotaOverrideInline, UserQuotaMembershipInline)
     fieldsets = UserAdmin.fieldsets[:2] + (
-            (_('Storage'), {'fields': ('storage',)}),
+            (_('Storage'), {'fields': ('storage_key',)}),
     ) + UserAdmin.fieldsets[2:]
-    raw_id_fields = UserAdmin.raw_id_fields + ('storage',)
-    list_display = ('username', 'email', 'full_name', 'storage', 'is_staff')
+    raw_id_fields = UserAdmin.raw_id_fields
+    list_display = ('username', 'email', 'full_name', 'storage_key', 'is_staff')
 
 
 @admin.register(ApiKey)

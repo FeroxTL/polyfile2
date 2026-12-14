@@ -6,9 +6,9 @@ from django.urls import reverse
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob
 from polyfile.apps.storage.utils import remove_fs_node
@@ -18,21 +18,21 @@ class FsNodeByIdApiTests(TestCase):
     """Pin the contract of `GET/DELETE /api/v1/fs-node/<uuid:node_id>/`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.client.force_login(self.user)
 
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.leaf = FsNodeFileFactory(
-            name="leaf.txt", owner=self.user, storage=self.storage, parent=self.sub,
+            name="leaf.txt", owner=self.user, parent=self.sub,
         )
 
-        self.other_user = UserFactory(storage=self.storage)
+        self.other_user = UserFactory()
         self.foreign = FsNodeDirectoryFactory(
-            name="foreign", owner=self.other_user, storage=self.storage,
+            name="foreign", owner=self.other_user,
         )
 
     @staticmethod
@@ -116,11 +116,11 @@ class RemoveFsNodeByIdTests(TestCase):
     """Unit tests for `remove_fs_node`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
 
     def test_job_keeps_root_identity(self) -> None:
@@ -137,7 +137,7 @@ class RemoveFsNodeByIdTests(TestCase):
         self.assertIsNotNone(share.revoked_at)
 
     def test_foreign_node_is_not_found(self) -> None:
-        other_user = UserFactory(storage=self.storage)
+        other_user = UserFactory()
         with self.assertRaises(Exception) as ctx:
             remove_fs_node(other_user, self.root.pk)
         self.assertEqual(getattr(ctx.exception, "status_code", None), 404)

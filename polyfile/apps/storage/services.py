@@ -11,7 +11,7 @@ from django.views.static import was_modified_since
 
 from polyfile.apps.accounts.models import User
 from polyfile.apps.storage.models import FsNode
-from polyfile.core.exceptions import PermissionDenied
+from polyfile.core.exceptions import NotFound, PermissionDenied
 
 
 def has_download_access(user, fs_node: FsNode) -> bool:
@@ -47,8 +47,15 @@ def serve_file(request: HttpRequest, fs_node: FsNode, skip_permission_check: boo
     if not was_modified_since(request.META.get('HTTP_IF_MODIFIED_SINCE'), fs_node_timestamp):
         return HttpResponseNotModified()
 
+    try:
+        fileobj = fs_node.file.open("rb")
+    except FileNotFoundError as exc:
+        # The DB row is live but the physical object vanished (e.g. removed by
+        # an external cleanup); report it as missing instead of leaking a 500.
+        raise NotFound(detail=_("File content is no longer available.")) from exc
+
     return FileResponse(
-        fs_node.file.open("rb"),
+        fileobj,
         filename=fs_node.name,
         content_type=fs_node.mime_type or 'application/octet-stream',
         as_attachment=request.GET.get('disposition') == 'attachment',

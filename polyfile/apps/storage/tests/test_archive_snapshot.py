@@ -11,9 +11,9 @@ from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.share.services import revoke_public_share
 from polyfile.apps.storage.archive import create_archive_job
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import (
     FsNode,
@@ -27,30 +27,26 @@ from polyfile.core import exceptions
 
 class ArchiveSnapshotTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.subdir = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.empty_dir = FsNodeDirectoryFactory(
             name="empty",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file1 = FsNodeFileFactory(
             name="a.txt",
             object_key="uploads/a/a.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=10,
             md5="a" * 32,
@@ -59,7 +55,6 @@ class ArchiveSnapshotTests(TestCase):
             name="b.txt",
             object_key="uploads/b/b.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.subdir,
             size=20,
             md5="b" * 32,
@@ -89,10 +84,10 @@ class ArchiveSnapshotTests(TestCase):
         self.assertEqual(by_path["a.txt"].node_id, self.file1.pk)
         self.assertEqual(by_path["a.txt"].entry_type, FsNodeArchiveItem.EntryType.FILE)
         self.assertEqual(by_path["a.txt"].object_key, "uploads/a/a.txt")
-        self.assertEqual(by_path["a.txt"].storage_id, self.storage.pk)
+        self.assertEqual(by_path["a.txt"].storage_key, self.storage)
         self.assertEqual(
             by_path["a.txt"].storage_object,
-            StorageObjectRef(self.storage.pk, "uploads/a/a.txt"),
+            StorageObjectRef(self.storage, "uploads/a/a.txt"),
         )
         self.assertEqual(by_path["a.txt"].size, 10)
         self.assertEqual(by_path["a.txt"].md5, "a" * 32)
@@ -102,7 +97,7 @@ class ArchiveSnapshotTests(TestCase):
             FsNodeArchiveItem.EntryType.DIRECTORY,
         )
         self.assertIsNone(by_path["empty/"].node_id)
-        self.assertIsNone(by_path["empty/"].storage_id)
+        self.assertIsNone(by_path["empty/"].storage_key)
         self.assertEqual(by_path["empty/"].object_key, "")
         self.assertIsNone(by_path["empty/"].storage_object)
 
@@ -111,7 +106,6 @@ class ArchiveSnapshotTests(TestCase):
             name="empty.txt",
             object_key="",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=0,
         )
@@ -130,7 +124,6 @@ class ArchiveSnapshotTests(TestCase):
             name="new.txt",
             object_key="uploads/new/new.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=5,
         )
@@ -194,7 +187,6 @@ class ArchiveSnapshotTests(TestCase):
             name="new.txt",
             object_key="uploads/new/new.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=5,
         )
@@ -221,7 +213,6 @@ class ArchiveSnapshotTests(TestCase):
             name="a\nb.txt",
             object_key="uploads/ab/a.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=5,
         )
@@ -229,7 +220,6 @@ class ArchiveSnapshotTests(TestCase):
             name="\u202ex.txt",
             object_key="uploads/rle/x.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=5,
         )

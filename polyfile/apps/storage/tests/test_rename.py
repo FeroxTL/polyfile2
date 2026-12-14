@@ -9,9 +9,9 @@ from django.urls import reverse
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode
 from polyfile.apps.storage.trash_service import trash_fs_node
@@ -30,23 +30,20 @@ class RenameFsNodeTests(TestCase):
     """Unit tests for `rename_fs_node`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.sub = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file = FsNodeFileFactory(
             name="leaf.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
@@ -111,7 +108,6 @@ class RenameFsNodeTests(TestCase):
         existing = FsNodeFileFactory(
             name="taken.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
@@ -125,7 +121,6 @@ class RenameFsNodeTests(TestCase):
         existing = FsNodeDirectoryFactory(
             name="docs",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
@@ -139,7 +134,6 @@ class RenameFsNodeTests(TestCase):
         existing = FsNodeDirectoryFactory(
             name="other-root",
             owner=self.user,
-            storage=self.storage,
         )
 
         with self.assertRaises(FsNodeExistsError) as ctx:
@@ -151,13 +145,11 @@ class RenameFsNodeTests(TestCase):
         other_dir = FsNodeDirectoryFactory(
             name="other",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         FsNodeFileFactory(
             name="renamed.txt",
             owner=self.user,
-            storage=self.storage,
             parent=other_dir,
         )
 
@@ -169,7 +161,6 @@ class RenameFsNodeTests(TestCase):
         sibling = FsNodeFileFactory(
             name="trashed.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
         trash_fs_node(self.user, sibling.pk)
@@ -189,7 +180,7 @@ class RenameFsNodeTests(TestCase):
             rename_fs_node(self.user, self.file.pk, "a" * 256)
 
     def test_foreign_node_is_not_found(self) -> None:
-        other_user = UserFactory(storage=self.storage)
+        other_user = UserFactory()
 
         with self.assertRaises(FsNodeNotFoundError):
             rename_fs_node(other_user, self.file.pk, "renamed.txt")
@@ -210,7 +201,6 @@ class RenameFsNodeTests(TestCase):
         conflict = FsNodeFileFactory(
             name="taken.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
@@ -235,33 +225,29 @@ class RenameFsNodeApiTests(TestCase):
     """API tests for `PATCH /api/v1/fs-node/<uuid:node_id>/`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.client.force_login(self.user)
 
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.sub = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file = FsNodeFileFactory(
             name="leaf.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
-        self.other_user = UserFactory(storage=self.storage)
+        self.other_user = UserFactory()
         self.foreign = FsNodeDirectoryFactory(
             name="foreign",
             owner=self.other_user,
-            storage=self.storage,
         )
 
     @staticmethod
@@ -320,7 +306,6 @@ class RenameFsNodeApiTests(TestCase):
         existing = FsNodeFileFactory(
             name="taken.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 

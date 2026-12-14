@@ -8,7 +8,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse_lazy
 from environ import environ
 
-from polyfile.core.utils import parse_duration, parse_size
+from polyfile.core.utils import parse_duration, parse_size, read_storage_backends
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -21,7 +21,9 @@ env = environ.Env(
 )
 
 ENV_FILE = Path(os.environ.get("POLYFILE_ENV_FILE", Path.cwd() / ".env")).expanduser()
-environ.Env.read_env(ENV_FILE)
+# utf-8-sig: editors on Windows happily write a BOM, and a plain utf-8 read
+# would then silently drop the first line (django-environ logs "Invalid line").
+environ.Env.read_env(ENV_FILE, encoding="utf-8-sig")
 
 # Runtime data (database, collected static, media, archives) must not live inside
 # the package: a wheel is installed into site-packages, which may be read-only and
@@ -276,6 +278,31 @@ STORAGES = {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
     },
 }
+
+# Where user files physically live. Each FsNode stores the key of the backend it
+# was created on (``FsNode.storage_key``), so keys are identities: renaming or
+# removing one orphans the rows and objects that point at it. Keys are also
+# accepted as choices for ``User.storage_key`` (the default for new nodes).
+#
+# Override from the environment, one line per value:
+#   STORAGE_BACKENDS__local__BACKEND=...
+#   STORAGE_BACKENDS__local__OPTIONS__location=/mnt/storage
+#   STORAGE_BACKENDS__local__OPTIONS__upload_to=%Y/%m/%d/
+# When at least one such variable is set, the whole dict comes from the
+# environment and this default is ignored.
+DEFAULT_STORAGE_BACKENDS = {
+    "local": {
+        "BACKEND": "polyfile.contrib.backends.file_system_backend.backend.FileSystemBackend",
+        "OPTIONS": {
+            "location": str(DATA_DIR / "storage"),
+            "upload_to": "%Y/%m/%d/",
+        },
+    },
+}
+try:
+    STORAGE_BACKENDS = read_storage_backends(os.environ) or DEFAULT_STORAGE_BACKENDS
+except ValueError as exc:
+    raise ImproperlyConfigured(f"STORAGE_BACKENDS: {exc}") from exc
 STATICFILES_DIRS = tuple(
     path for path in (WEBPACK_ASSETS_DIR,) if Path(path).exists()
 )

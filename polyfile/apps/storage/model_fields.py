@@ -1,8 +1,8 @@
 """Composite field that exposes a single ``file`` attribute backed by two DB columns.
 
-The real data lives in ``storage_id`` (FK to ``FsStorage``) and ``object_key``
-(path inside the selected storage). ``FileRefField`` is a descriptor factory
-that returns ``FsNodeFileRef``.
+The real data lives in ``storage_key`` (a key of ``settings.STORAGE_BACKENDS``)
+and ``object_key`` (path inside the selected storage). ``FileRefField`` is a
+descriptor factory that returns ``FsNodeFileRef``.
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ if TYPE_CHECKING:
 class FsNodeFileRef:
     """Reference to a physical file object: storage + key."""
 
-    __slots__ = ("instance", "object_key", "storage_id")
+    __slots__ = ("instance", "object_key", "storage_key")
 
-    def __init__(self, instance: fs_models.FsNode, storage_id: int | None, object_key: str):
+    def __init__(self, instance: fs_models.FsNode, storage_key: str | None, object_key: str):
         self.instance: fs_models.FsNode = instance
-        self.storage_id = storage_id
+        self.storage_key = storage_key
         self.object_key = object_key
 
     def __bool__(self) -> bool:
@@ -32,20 +32,20 @@ class FsNodeFileRef:
     def __repr__(self) -> str:
         return (
             f"{self.__class__.__name__}("
-            f"storage_id={self.storage_id}, object_key={self.object_key!r})"
+            f"storage_key={self.storage_key}, object_key={self.object_key!r})"
         )
 
     @property
     def backend(self) -> StorageBackend | None:
-        if self.storage_id is None:
+        if not self.storage_key:
             return None
-        return fs_storages[self.storage_id]
+        return fs_storages[self.storage_key]
 
     def open(self, mode: str = "rb") -> BinaryIO:
         """Open the physical file."""
         backend = self.backend
         if backend is None:
-            raise RuntimeError("Cannot open file: storage_id is not set")
+            raise RuntimeError("Cannot open file: storage_key is not set")
         return backend.open(self.object_key, mode)
 
     def delete(self) -> None:
@@ -66,22 +66,22 @@ class FsNodeFileRef:
 class FsNodeFileDescriptor:
     """Descriptor that returns/sets an ``FsNodeFileRef``."""
 
-    def __init__(self, storage_id_field: str, object_key_field: str):
-        self.storage_id_field = storage_id_field
+    def __init__(self, storage_key_field: str, object_key_field: str):
+        self.storage_key_field = storage_key_field
         self.object_key_field = object_key_field
 
     def __get__(self, instance, owner=None):
         if instance is None:
             return self
-        storage_id = getattr(instance, self.storage_id_field)
+        storage_key = getattr(instance, self.storage_key_field)
         object_key = getattr(instance, self.object_key_field) or ""
-        return FsNodeFileRef(instance, storage_id, object_key)
+        return FsNodeFileRef(instance, storage_key, object_key)
 
     def __set__(self, instance, value: FsNodeFileRef | None):
         if value is None:
             setattr(instance, self.object_key_field, "")
         elif isinstance(value, FsNodeFileRef):
-            setattr(instance, self.storage_id_field, value.storage_id)
+            setattr(instance, self.storage_key_field, value.storage_key)
             setattr(instance, self.object_key_field, value.object_key)
         else:
             raise TypeError(
@@ -92,13 +92,13 @@ class FsNodeFileDescriptor:
 class FileRefField:
     """Descriptor factory that exposes a composite ``file`` attribute.
 
-    The actual columns are declared separately (e.g. ``storage_id`` and
+    The actual columns are declared separately (e.g. ``storage_key`` and
     ``object_key``). This class is **not** a Django ``Field``; it exists only
     in Python and is invisible to migrations, forms and the ORM.
     """
 
-    def __init__(self, storage_id_field: str, object_key_field: str, **kwargs):
-        self.storage_id_field = storage_id_field
+    def __init__(self, storage_key_field: str, object_key_field: str, **kwargs):
+        self.storage_key_field = storage_key_field
         self.object_key_field = object_key_field
         self.editable = kwargs.get("editable", False)
         self.blank = kwargs.get("blank", True)
@@ -109,7 +109,7 @@ class FileRefField:
     def contribute_to_class(self, cls, name: str, private_only: bool = False):
         self.name = name
         self.attname = name
-        descriptor = FsNodeFileDescriptor(self.storage_id_field, self.object_key_field)
+        descriptor = FsNodeFileDescriptor(self.storage_key_field, self.object_key_field)
         setattr(cls, name, descriptor)
 
     def __set_name__(self, owner, name):

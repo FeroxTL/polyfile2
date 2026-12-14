@@ -10,9 +10,9 @@ from django.utils.timezone import now
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage import constants
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode
 
@@ -21,33 +21,29 @@ class FsNodeSearchApiTests(TestCase):
     """Backend contract for FsNode search."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.client.force_login(self.user)
         self.url = reverse("fs_node_search")
 
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.sub = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file_in_root = FsNodeFileFactory(
             name="Report 2024.pdf",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             mime_type="application/pdf",
         )
         self.file_in_sub = FsNodeFileFactory(
             name="report notes.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
             mime_type="text/plain",
         )
@@ -104,7 +100,6 @@ class FsNodeSearchApiTests(TestCase):
         old_file = FsNodeFileFactory(
             name="old report.pdf",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         FsNode.objects.filter(pk=old_file.pk).update(
@@ -121,11 +116,10 @@ class FsNodeSearchApiTests(TestCase):
         self.assertIn("modified", response.json()["detail"])
 
     def test_does_not_find_foreign_nodes(self) -> None:
-        other_user = UserFactory(storage=self.storage)
+        other_user = UserFactory()
         FsNodeFileFactory(
             name="report secret.pdf",
             owner=other_user,
-            storage=self.storage,
         )
 
         payload = self._search(q="report secret")
@@ -135,7 +129,6 @@ class FsNodeSearchApiTests(TestCase):
         FsNodeFileFactory(
             name="report trashed.pdf",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             trashed_at=now(),
         )
@@ -147,7 +140,6 @@ class FsNodeSearchApiTests(TestCase):
         FsNodeFileFactory.create_batch(
             60,
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             name=factory.Sequence(lambda n: f"paginated report {n:03d}.txt"),
         )
@@ -185,14 +177,12 @@ class FsNodeSearchApiTests(TestCase):
         FsNodeFileFactory(
             name="small report.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=100,
         )
         FsNodeFileFactory(
             name="large report.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=10000,
         )
@@ -209,7 +199,6 @@ class FsNodeSearchApiTests(TestCase):
             FsNodeFileFactory(
                 name=f"sort report {index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.root,
                 size=index * 100,
             )

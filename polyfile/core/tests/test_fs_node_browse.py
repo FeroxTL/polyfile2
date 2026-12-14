@@ -3,18 +3,21 @@ from django.urls import reverse
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.accounts.models import UserSettings
-from polyfile.apps.storage.factories import FsNodeDirectoryFactory, StorageFactory
+from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
+    FsNodeDirectoryFactory,
+)
 
 
 class FsNodeBrowseInitialNodeTests(TestCase):
     """The embedded initial node lets the first page load use the node UUID."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.client.force_login(self.user)
 

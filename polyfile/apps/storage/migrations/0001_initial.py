@@ -3,7 +3,6 @@
 import django.db.models.deletion
 import django.utils.timezone
 import django_hint.typehint
-import polyfile.apps.storage.models
 import uuid
 from django.conf import settings
 from django.db import migrations, models
@@ -23,7 +22,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=32, verbose_name='Name')),
-                ('backend', models.CharField(choices=polyfile.apps.storage.models.get_backend_choices, max_length=255, verbose_name='Backend')),
+                ('backend', models.CharField(choices=[], max_length=255, verbose_name='Backend')),
                 ('options', models.JSONField(blank=True, default=dict, verbose_name='Options')),
             ],
             options={

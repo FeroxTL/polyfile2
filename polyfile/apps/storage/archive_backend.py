@@ -1,6 +1,6 @@
 """Storage backends for built directory archives.
 
-Archives are deliberately kept out of ``MEDIA_ROOT``/``FsStorage``: they are
+Archives are deliberately kept out of ``MEDIA_ROOT``/user storage backends: they are
 temporary artifacts with a different lifecycle and different access rules.
 The MVP uses a local directory and atomically publishes a completed ZIP with
 ``os.replace``; the interface leaves room for an S3 backend later.

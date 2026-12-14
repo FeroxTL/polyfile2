@@ -12,16 +12,9 @@ from polyfile.apps.storage.models import (
     FsNodeArchiveItem,
     FsNodeArchiveJob,
     FsNodeDeletionJob,
-    FsStorage,
     NodeAccessGrant,
     PendingObjectDeletion,
 )
-
-
-@admin.register(FsStorage)
-class StorageAdmin(admin.ModelAdmin):
-    list_display = ("name", "backend")
-    change_form_template = "admin/storage/fsstorage_change_form.html"
 
 
 @admin.register(FsNode)
@@ -36,8 +29,8 @@ class FsNodeAdmin(admin.ModelAdmin):
         "display_is_trashed",
         "display_is_trash_retained",
     )
-    list_filter = ("storage", "type", "deleted_at", "trashed_at", "trash_retained_at")
-    raw_id_fields = ("storage", "owner", "parent", "link_target", "trashed_by")
+    list_filter = ("storage_key", "type", "deleted_at", "trashed_at", "trash_retained_at")
+    raw_id_fields = ("owner", "parent", "link_target", "trashed_by")
     readonly_fields = (
         "size",
         "mime_type",
@@ -54,7 +47,7 @@ class FsNodeAdmin(admin.ModelAdmin):
             return "-"
         return format_html(
             '<strong>{}</strong>: <code>{}</code> (<a href="{}">download</a>)',
-            obj.storage,
+            obj.storage_key,
             obj.object_key,
             obj.file.download_url(),
         )
@@ -74,7 +67,7 @@ class FsNodeAdmin(admin.ModelAdmin):
     def get_readonly_fields(self, request: HttpRequest, obj: FsNode | None = None) -> tuple:
         if obj is None:
             return self.readonly_fields
-        return ("id", "owner", "storage", "type", "file_display") + self.readonly_fields
+        return ("id", "owner", "storage_key", "type", "file_display") + self.readonly_fields
 
     def get_fields(self, request: HttpRequest, obj: FsNode | None = None) -> tuple:
         fields = list(super().get_fields(request, obj))
@@ -97,8 +90,8 @@ class FsNodeDeletionJobAdmin(admin.ModelAdmin):
 
 @admin.register(PendingObjectDeletion)
 class PendingObjectDeletionAdmin(admin.ModelAdmin):
-    list_display = ("storage_id", "object_key", "node_uuid", "created_at", "attempts")
-    list_filter = ("storage_id",)
+    list_display = ("storage_key", "object_key", "node_uuid", "created_at", "attempts")
+    list_filter = ("storage_key",)
     search_fields = ("object_key", "node_uuid")
     readonly_fields = ("created_at",)
     date_hierarchy = "created_at"
@@ -209,7 +202,7 @@ class FsNodeArchiveItemAdmin(admin.ModelAdmin):
     )
     ordering = ("job", "position")
     list_select_related = ("job", "node")
-    exclude = ("object_key", "storage_id")
+    exclude = ("object_key", "storage_key")
 
     @admin.display(description=_("File"))
     def file_display(self, obj: FsNodeArchiveItem | None) -> str:
@@ -217,7 +210,7 @@ class FsNodeArchiveItemAdmin(admin.ModelAdmin):
             return "-"
         return format_html(
             '<strong>storage {}</strong>: <code>{}</code>',
-            obj.storage_id,
+            obj.storage_key,
             obj.object_key,
         )
 
@@ -229,7 +222,7 @@ class FsNodeArchiveItemAdmin(admin.ModelAdmin):
 
     def get_fields(self, request: HttpRequest, obj: FsNodeArchiveItem | None = None) -> tuple:
         fields = list(super().get_fields(request, obj))
-        for hidden in ("object_key", "storage_id"):
+        for hidden in ("object_key", "storage_key"):
             if hidden in fields:
                 fields.remove(hidden)
         return tuple(fields)

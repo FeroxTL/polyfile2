@@ -18,9 +18,10 @@ from polyfile.apps.storage import preview_service
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
+    use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode, FsStorage
+from polyfile.apps.storage.models import FsNode
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
 
@@ -35,20 +36,18 @@ class PreviewServiceTests(TestCase):
     """Unit tests for generation, caching and content keys."""
 
     def setUp(self) -> None:
-        self.temp_dir = self.enterContext(tempfile.TemporaryDirectory())
-        self.files_dir = self.enterContext(tempfile.TemporaryDirectory())
-        self.preview_dir = Path(self.temp_dir) / "previews"
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.files_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.files_dir.cleanup)
+        self.preview_dir = Path(self.temp_dir.name) / "previews"
 
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.files_dir, "upload_to": ""},
+        self.storage = self.enterContext(
+            use_storage(self.files_dir.name, backend=get_storage_path(FileSystemBackend)),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
 
         # preview_root() reads the setting lazily, so patch it per test.
         override = override_settings(POLYFILE_PREVIEW_DIR=str(self.preview_dir))
@@ -63,11 +62,10 @@ class PreviewServiceTests(TestCase):
         md5: str = "",
     ) -> FsNode:
         key = f"{uuid.uuid4()}-{name}"
-        fs_storages[self.storage.pk].save(key, BytesIO(content))
+        fs_storages[self.storage].save(key, BytesIO(content))
         return FsNodeFileFactory(
             name=name,
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             object_key=key,
             size=len(content),
@@ -201,28 +199,25 @@ class VideoPreviewTests(TestCase):
     """Video pipeline wiring with a stubbed ffmpeg."""
 
     def setUp(self) -> None:
-        self.temp_dir = self.enterContext(tempfile.TemporaryDirectory())
-        self.files_dir = self.enterContext(tempfile.TemporaryDirectory())
-        self.preview_dir = Path(self.temp_dir) / "previews"
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.files_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.files_dir.cleanup)
+        self.preview_dir = Path(self.temp_dir.name) / "previews"
         # Fake ffmpeg/ffprobe binaries: only their existence is checked.
-        self.ffmpeg = Path(self.temp_dir) / "ffmpeg.exe"
+        self.ffmpeg = Path(self.temp_dir.name) / "ffmpeg.exe"
         self.ffmpeg.write_bytes(b"")
-        (Path(self.temp_dir) / "ffprobe.exe").write_bytes(b"")
+        (Path(self.temp_dir.name) / "ffprobe.exe").write_bytes(b"")
 
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.files_dir, "upload_to": ""},
+        self.storage = self.enterContext(
+            use_storage(self.files_dir.name, backend=get_storage_path(FileSystemBackend)),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.user = UserFactory(storage=self.storage)
-        fs_storages[self.storage.pk].save("clip.mp4", BytesIO(b"fake video bytes"))
+        self.user = UserFactory()
+        fs_storages[self.storage].save("clip.mp4", BytesIO(b"fake video bytes"))
         self.node = FsNodeFileFactory(
             name="clip.mp4",
             owner=self.user,
-            storage=self.storage,
             object_key="clip.mp4",
             size=17,
             mime_type="video/mp4",
@@ -286,7 +281,7 @@ class VideoPreviewTests(TestCase):
         self.assertEqual(offset, 1.0)
 
     def test_probe_offset_without_ffprobe_falls_back(self) -> None:
-        (Path(self.temp_dir) / "ffprobe.exe").unlink()
+        (Path(self.temp_dir.name) / "ffprobe.exe").unlink()
         offset = preview_service._probe_offset_seconds(self.ffmpeg, self.node)
         self.assertEqual(offset, 1.0)
 

@@ -1,56 +1,60 @@
-import logging
+"""Registry of storage backends configured by the ``STORAGE_BACKENDS`` setting."""
 
-from django.apps.registry import apps
-from django.core.files.storage import InvalidStorageError, StorageHandler
-from django.utils.functional import cached_property
+from __future__ import annotations
 
-from polyfile.contrib.backends.base import StorageBackend
+from typing import TYPE_CHECKING
 
-logger = logging.getLogger(__name__)
+from django.conf import settings
+from django.core.files.storage import StorageHandler
+from django.dispatch import receiver
+from django.test.signals import setting_changed
 
+from polyfile.core.exceptions import InvalidUserStorageError
 
-def _get_backend_options() -> dict[str, dict]:
-    """Get storages from database."""
-    apps.check_models_ready()
-    storage_model = apps.get_model(app_label="storage", model_name="FsStorage", require_ready=True)
-    return {
-        instance.id: {
-            "BACKEND": instance.backend,
-            "OPTIONS": instance.options,
-        } for instance in storage_model.objects.values_list('id', 'backend', 'options', named=True)
-    }
+if TYPE_CHECKING:
+    from polyfile.apps.accounts.models import User
 
 
 class FsStorageHandler(StorageHandler):
-    _backends: dict | None
-    _storages: dict
+    """Resolve a storage key against ``settings.STORAGE_BACKENDS``.
 
-    @cached_property
+    Backends are built lazily and cached per key; the definitions themselves are
+    read on every lookup so ``override_settings`` takes effect immediately.
+    """
+
+    @property
     def backends(self) -> dict[str, dict]:
-        if self._backends is None:
-            self._backends = _get_backend_options()
-        return self._backends or {}
-
-    def clear(self) -> None:
-        """Clear all storages and invalidate cache."""
-        self._backends = None
-        self._storages.clear()
-        # Invalidate @cached_property
-        self.__dict__.pop("backends", None)
-
-
-def register_backend(storage_cls: type[StorageBackend]) -> None:
-    """Register storage backend."""
-    if not issubclass(storage_cls, StorageBackend):
-        raise InvalidStorageError(f"Invalid backend class {storage_cls!r}: must subclass StorageBackend")
-
-    backend = f"{storage_cls.__module__}.{storage_cls.__name__}"
-
-    if backend in registered_backends:
-        logger.warning(f"Backend {backend!r} is already registered")
-
-    registered_backends[backend] = storage_cls
+        return settings.STORAGE_BACKENDS
 
 
 fs_storages = FsStorageHandler()
-registered_backends: dict[str, type[StorageBackend]] = {}
+
+
+@receiver(setting_changed)
+def _clear_storage_instances(*, setting: str, **kwargs) -> None:
+    """Drop cached backend instances when the setting is overridden in tests."""
+    if setting == "STORAGE_BACKENDS":
+        fs_storages._storages.clear()
+
+
+def get_storage_choices() -> dict[str, str]:
+    """Return storage keys as model field choices (read lazily from settings)."""
+    return {key: key for key in settings.STORAGE_BACKENDS}
+
+
+def default_storage_key() -> str:
+    """Return the first configured key, used as the default for new users."""
+    return next(iter(settings.STORAGE_BACKENDS), "")
+
+
+def resolve_storage_key(owner: User) -> str:
+    """Return the storage key for new nodes of ``owner``.
+
+    Single seam for storage placement: a future size- or tiering-based policy
+    changes this function instead of every node-creation call site.
+    """
+    if not owner.storage_key:
+        raise InvalidUserStorageError(
+            detail="Your storage is not configured. Contact your administrator",
+        )
+    return owner.storage_key

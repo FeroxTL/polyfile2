@@ -19,9 +19,9 @@ from polyfile.apps.storage.archive import create_archive_job
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
+    use_storage,
 )
-from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNodeArchiveJob, FsStorage
+from polyfile.apps.storage.models import FsNodeArchiveJob
 from polyfile.apps.storage.utils import remove_fs_node
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
@@ -45,24 +45,18 @@ class ArchiveApiTestBase(TestCase):
         self.settings_override.enable()
         self.addCleanup(self.settings_override.disable)
 
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.source_dir.name, "upload_to": ""},
+        self.storage = self.enterContext(
+            use_storage(self.source_dir.name, backend=get_storage_path(FileSystemBackend)),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.user = UserFactory(storage=self.storage)
+        self.user = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.subdir = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file1 = self._create_file("a.txt", b"aaa", parent=self.root)
@@ -88,7 +82,6 @@ class ArchiveApiTestBase(TestCase):
             name=name,
             object_key=relative_path,
             owner=self.user,
-            storage=self.storage,
             parent=parent,
             size=len(content),
             md5=hashlib.md5(content).hexdigest(),

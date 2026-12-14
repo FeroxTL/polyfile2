@@ -140,22 +140,22 @@ class ArchiveModelTests(TestCase):
         self.assertTrue(FsNode.objects.filter(pk=node_id).exists())
 
     def test_pending_object_deletion_is_unique_by_storage_and_key(self) -> None:
-        PendingObjectDeletionFactory(storage_id=1, object_key="uploads/1/file.txt")
+        PendingObjectDeletionFactory(storage_key="s1", object_key="uploads/1/file.txt")
 
         with transaction.atomic(), self.assertRaises(IntegrityError):
-            PendingObjectDeletionFactory(storage_id=1, object_key="uploads/1/file.txt")
+            PendingObjectDeletionFactory(storage_key="s1", object_key="uploads/1/file.txt")
 
         self.assertEqual(PendingObjectDeletion.objects.count(), 1)
 
     def test_pending_object_deletion_exposes_storage_object(self) -> None:
         row = PendingObjectDeletionFactory(
-            storage_id=7,
+            storage_key="s7",
             object_key="uploads/7/file.txt",
         )
 
         self.assertEqual(
             row.storage_object,
-            StorageObjectRef(7, "uploads/7/file.txt"),
+            StorageObjectRef("s7", "uploads/7/file.txt"),
         )
 
     def test_fsnode_storage_object_uses_the_uploaded_file(self) -> None:
@@ -163,7 +163,7 @@ class ArchiveModelTests(TestCase):
 
         self.assertEqual(
             node.storage_object,
-            StorageObjectRef(node.storage_id, "uploads/1/file.txt"),
+            StorageObjectRef(node.storage_key, "uploads/1/file.txt"),
         )
 
     def test_fsnode_storage_object_is_none_without_an_upload(self) -> None:

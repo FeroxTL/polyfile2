@@ -15,7 +15,7 @@ from django_cte import CTE, with_cte
 from polyfile.apps.accounts.models import User
 from polyfile.apps.quota import services as quota_services
 from polyfile.apps.storage import resolver
-from polyfile.apps.storage.handler import fs_storages
+from polyfile.apps.storage.handler import fs_storages, resolve_storage_key
 from polyfile.apps.storage.managers import get_fs_node_ancestors
 from polyfile.apps.storage.models import FsNode, PendingObjectDeletion
 from polyfile.apps.storage.naming import next_free_name
@@ -71,8 +71,8 @@ def _copy_file_object(source: FsNode, copy: FsNode) -> str | None:
     """Duplicate the source object under a fresh key; returns the new key."""
     if not source.object_key:
         return None
-    source_backend = fs_storages[source.storage_id]
-    dest_backend = fs_storages[copy.storage_id]
+    source_backend = fs_storages[source.storage_key]
+    dest_backend = fs_storages[copy.storage_key]
     new_key = _build_object_key(copy)
     with source_backend.open(source.object_key, "rb") as content:
         dest_backend.save(new_key, content)
@@ -130,17 +130,18 @@ def copy_fs_node(
     quota_services.consume_nodes(dest_owner, total_nodes)
     quota_services.consume_bytes(dest_owner, total_bytes)
 
-    copied_objects: list[tuple[int, str]] = []
+    copied_objects: list[tuple[str, str]] = []
     try:
         with transaction.atomic():
             root_name = next_free_name(dest_owner, dest_parent_id, source.name)
+            dest_storage_key = resolve_storage_key(dest_owner)
             copies: dict[uuid.UUID, FsNode] = {}
             for node in tree:
                 copy = FsNode.objects.create(
                     type=node.type,
                     name=root_name if node.pk == source.pk else node.name,
                     owner=dest_owner,
-                    storage_id=dest_owner.storage_id,
+                    storage_key=dest_storage_key,
                     parent_id=(
                         dest_parent_id if node.pk == source.pk
                         else copies[node.parent_id].pk
@@ -153,7 +154,7 @@ def copy_fs_node(
                 if node.is_file:
                     new_key = _copy_file_object(node, copy)
                     if new_key:
-                        copied_objects.append((copy.storage_id, new_key))
+                        copied_objects.append((copy.storage_key, new_key))
                         copy.object_key = new_key
                         copy.save(update_fields=("object_key",))
     except Exception:
@@ -163,9 +164,9 @@ def copy_fs_node(
         quota_services.release_usage(
             dest_owner, bytes_delta=total_bytes, nodes_delta=total_nodes,
         )
-        for storage_id, key in copied_objects:
+        for storage_key, key in copied_objects:
             PendingObjectDeletion.objects.get_or_create(
-                storage_id=storage_id,
+                storage_key=storage_key,
                 object_key=key,
             )
         raise

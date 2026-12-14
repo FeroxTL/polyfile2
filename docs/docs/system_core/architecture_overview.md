@@ -20,7 +20,7 @@ polyfile/
 
 ### Backend (Django)
 - **Django 5.2.18** - Web framework
-- **Custom User model** (`apps.accounts.models.User`) - Extends `AbstractUser`, linked to `FsStorage`
+- **Custom User model** (`apps.accounts.models.User`) - Extends `AbstractUser`; its `storage_key` selects the backend new nodes are written to
 - **Storage service** (`apps.storage`) - Core file management logic, FsNode abstraction
 - **Share service** (`apps.share`) - Public sharing with signed tokens (HMAC-SHA256, Base36)
 - **REST API** - Path-based API in `apps.storage.api`, generic components in `polyfile.core.rest`/`core.api`
@@ -32,8 +32,8 @@ polyfile/
 - **FontAwesome** - Icons
 
 ### Storage abstraction
-- **FsNode** - Core entity representing files and directories in a tree structure
-- **FsStorage** - Configuration for storage backends
+- **FsNode** - Core entity representing files and directories in a tree structure; carries `object_key` and `storage_key`
+- **STORAGE_BACKENDS setting** - Backend definitions (class + options), overridable from `.env`; resolved by `fs_storages` in `apps.storage.handler`
 - **StorageBackend** - Abstract base for all storage backends
 - **FileSystemBackend** - Local filesystem implementation
 

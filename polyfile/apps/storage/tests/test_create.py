@@ -5,9 +5,9 @@ from django.urls import reverse
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, PendingObjectDeletion, TempUpload
 from polyfile.apps.storage.utils import create_fs_node, remove_fs_node
@@ -23,16 +23,16 @@ class CreateFsNodeByNameTests(TestCase):
     """Unit tests for `create_fs_node`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        self.file = FsNodeFileFactory(name="notes.txt", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        self.file = FsNodeFileFactory(name="notes.txt", owner=self.user)
 
     def test_create_in_virtual_root(self) -> None:
         node = create_fs_node(self.user, None, "docs", FsNode.TypeChoices.DIRECTORY)
         self.assertIsNone(node.parent_id)
         self.assertEqual(node.owner, self.user)
-        self.assertEqual(node.storage_id, self.storage.pk)
+        self.assertEqual(node.storage_key, self.storage)
 
     def test_create_nested(self) -> None:
         node = create_fs_node(
@@ -63,7 +63,7 @@ class CreateFsNodeByNameTests(TestCase):
         self.assertEqual(ctx.exception.extra["existing_type"], FsNode.TypeChoices.DIRECTORY)
 
     def test_foreign_parent_is_not_found(self) -> None:
-        other_user = UserFactory(storage=self.storage)
+        other_user = UserFactory()
         with self.assertRaises(FsNodeNotFoundError):
             create_fs_node(other_user, self.root.pk, "docs", FsNode.TypeChoices.DIRECTORY)
 
@@ -97,11 +97,11 @@ class FsNodeCreateByNameApiTests(TestCase):
     """API tests for mkdir/touch with `{parent_id, name}` JSON body."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.client.force_login(self.user)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        self.file = FsNodeFileFactory(name="notes.txt", owner=self.user, storage=self.storage)
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        self.file = FsNodeFileFactory(name="notes.txt", owner=self.user)
 
     def test_mkdir_in_root_via_body(self) -> None:
         response = self.client.post(
@@ -148,8 +148,8 @@ class FsNodeCreateByNameApiTests(TestCase):
         self.assertTrue(TempUpload.objects.filter(fs_node=node).exists())
 
     def test_mkdir_foreign_parent_is_not_found(self) -> None:
-        other_user = UserFactory(storage=self.storage)
-        foreign = FsNodeDirectoryFactory(name="foreign", owner=other_user, storage=self.storage)
+        other_user = UserFactory()
+        foreign = FsNodeDirectoryFactory(name="foreign", owner=other_user)
         response = self.client.post(
             reverse("fs_node_mkdir"),
             data=json.dumps({"parent_id": str(foreign.pk), "name": "docs"}),
@@ -199,7 +199,7 @@ class FsNodeCreateByNameApiTests(TestCase):
 
     def test_touch_conflict_with_existing_parenthesized_number(self) -> None:
         """Uploading 'foo(1).csv' when 'foo(1).csv' exists suggests 'foo(2).csv'."""
-        FsNodeFileFactory(name="foo(1).csv", owner=self.user, storage=self.storage)
+        FsNodeFileFactory(name="foo(1).csv", owner=self.user)
 
         response = self.client.post(
             reverse("fs_node_touch"),
@@ -262,6 +262,6 @@ class FsNodeCreateByNameApiTests(TestCase):
         self.assertEqual(self.file.size, len(b"replacement content"))
         self.assertNotEqual(self.file.object_key, old_object_key)
         self.assertTrue(PendingObjectDeletion.objects.filter(
-            storage_id=self.storage.pk,
+            storage_key=self.storage,
             object_key=old_object_key,
         ).exists())

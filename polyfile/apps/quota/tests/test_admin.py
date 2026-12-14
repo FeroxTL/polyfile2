@@ -11,16 +11,18 @@ from polyfile.apps.quota.factories import (
     QuotaUsageFactory,
 )
 from polyfile.apps.quota.models import QuotaMembership, QuotaPolicy
-from polyfile.apps.storage.factories import FsNodeFileFactory, StorageFactory
+from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
+    FsNodeFileFactory,
+)
 
 
 class QuotaAdminTestCase(TestCase):
     """Shared setup: a logged-in superuser."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
+        self.storage = TEST_STORAGE_KEY
         self.admin_user = UserFactory(
-            storage=self.storage,
             is_staff=True,
             is_superuser=True,
         )
@@ -32,7 +34,7 @@ class QuotaGroupAdminTests(QuotaAdminTestCase):
 
     def test_group_with_member_is_created_with_the_inline(self) -> None:
         policy = QuotaPolicyFactory(name="team-policy")
-        member = UserFactory(storage=self.storage)
+        member = UserFactory()
 
         response = self.client.post(
             reverse("admin:quota_quotagroup_add"),
@@ -54,7 +56,7 @@ class QuotaGroupAdminTests(QuotaAdminTestCase):
 
     def test_a_second_membership_for_the_same_user_is_rejected(self) -> None:
         existing = QuotaGroupFactory(name="existing")
-        member = UserFactory(storage=self.storage)
+        member = UserFactory()
         QuotaMembershipFactory(user=member, group=existing)
         policy = QuotaPolicyFactory(name="another-policy")
 
@@ -81,7 +83,7 @@ class UserAdminQuotaTests(QuotaAdminTestCase):
     """The user page manages the override and the group membership."""
 
     def test_change_page_renders_both_quota_inlines(self) -> None:
-        user = UserFactory(storage=self.storage)
+        user = UserFactory()
 
         response = self.client.get(
             reverse("admin:accounts_user_change", args=[user.pk]),
@@ -92,7 +94,7 @@ class UserAdminQuotaTests(QuotaAdminTestCase):
         self.assertContains(response, "Quota group membership")
 
     def test_assigning_a_group_from_the_user_page(self) -> None:
-        user = UserFactory(storage=self.storage)
+        user = UserFactory()
         group = QuotaGroupFactory(name="team")
 
         response = self.client.post(
@@ -128,8 +130,8 @@ class QuotaUsageAdminTests(QuotaAdminTestCase):
     """The recalculate action reconciles the denormalized counters."""
 
     def test_recalculate_action_fixes_the_counters(self) -> None:
-        user = UserFactory(storage=self.storage)
-        FsNodeFileFactory(owner=user, storage=self.storage, size=123)
+        user = UserFactory()
+        FsNodeFileFactory(owner=user, size=123)
         usage = QuotaUsageFactory(user=user, used_bytes=999, used_nodes=99)
 
         response = self.client.post(

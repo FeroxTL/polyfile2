@@ -21,9 +21,9 @@ from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import (
     FsNode,
@@ -47,30 +47,27 @@ class _Tree(TestCase):
     """A small tree: ``root/folder-a``, ``root/folder-b/file-b``."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
         self.alice = UserFactory()
         self.bob = UserFactory()
 
         self.root = FsNodeDirectoryFactory(
-            name="root", owner=self.owner, storage=self.storage,
+            name="root", owner=self.owner,
         )
         self.folder_a = FsNodeDirectoryFactory(
             name="folder-a", parent=self.root, owner=self.owner,
-            storage=self.storage,
         )
         self.folder_b = FsNodeDirectoryFactory(
             name="folder-b", parent=self.root, owner=self.owner,
-            storage=self.storage,
         )
         self.file_b = FsNodeFileFactory(
             name="file-b.txt", parent=self.folder_b, owner=self.owner,
-            storage=self.storage,
         )
 
     def _dir(self, name: str, owner=None) -> FsNode:
         return FsNodeDirectoryFactory(
-            name=name, owner=owner or self.owner, storage=self.storage,
+            name=name, owner=owner or self.owner,
             parent=self.root,
         )
 
@@ -85,7 +82,7 @@ class _Tree(TestCase):
         """Insert a symlink row the way ``materialize_grant_alias()`` does."""
         return FsNode.objects.create(
             type=FsNode.TypeChoices.SYMLINK, name=f"alias-{owner.username}",
-            link_target=target, owner=owner, storage_id=owner.storage_id,
+            link_target=target, owner=owner, storage_key=self.storage,
             mime_type=FsNode.SYMLINK_MIME_TYPE, parent=self.root,
         )
 
@@ -272,7 +269,7 @@ class EntryPointParityTests(_Tree):
         bob_root = FsNodeDirectoryFactory(name="bob-root", owner=self.bob)
         alias = FsNode.objects.create(
             type=FsNode.TypeChoices.SYMLINK, name="alias-broken",
-            link_target=None, owner=self.bob, storage_id=self.bob.storage_id,
+            link_target=None, owner=self.bob, storage_key=self.storage,
             mime_type=FsNode.SYMLINK_MIME_TYPE, parent=bob_root,
         )
         return bob_root, alias
@@ -294,7 +291,7 @@ class EntryPointParityTests(_Tree):
         alias = FsNode.objects.create(
             type=FsNode.TypeChoices.SYMLINK, name="link-to-folder-b",
             link_target=self.folder_b, owner=self.bob,
-            storage_id=self.bob.storage_id,
+            storage_key=self.storage,
             mime_type=FsNode.SYMLINK_MIME_TYPE, parent=bob_root,
         )
 
@@ -332,7 +329,7 @@ class EntryPointParityTests(_Tree):
         alias = FsNode.objects.create(
             type=FsNode.TypeChoices.SYMLINK, name="link-to-folder-b",
             link_target=self.folder_b, owner=self.bob,
-            storage_id=self.bob.storage_id,
+            storage_key=self.storage,
             mime_type=FsNode.SYMLINK_MIME_TYPE, parent=bob_root,
         )
         FsNode.objects.filter(pk=self.folder_b.pk).update(trashed_at=now())

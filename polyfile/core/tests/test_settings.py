@@ -107,6 +107,43 @@ class RuntimeDataDirTests(SimpleTestCase):
             self.assertTrue((expected / "archives").is_dir())
 
 
+class EnvFileEncodingTests(SimpleTestCase):
+    """A .env written by a Windows editor starts with a UTF-8 BOM."""
+
+    def test_env_file_with_bom_is_loaded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            env_file = Path(tmp_dir) / ".env"
+            env_file.write_bytes("\ufeffARCHIVE_ACCEL_PREFIX=/bom-test/\n".encode())
+            env = os.environ.copy()
+            for key in ("ARCHIVE_ACCEL_PREFIX", "POLYFILE_DATA_DIR", "DATABASE_URL"):
+                env.pop(key, None)
+            env.update(
+                {
+                    "POLYFILE_ENV_FILE": str(env_file),
+                    "SECRET_KEY": "subprocess-test-secret",
+                    "DJANGO_SETTINGS_MODULE": "polyfile.core.settings",
+                    "PYTHONPATH": os.pathsep.join(
+                        filter(None, [str(PROJECT_ROOT), env.get("PYTHONPATH", "")])
+                    ),
+                }
+            )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "from django.conf import settings; print(settings.ARCHIVE_ACCEL_PREFIX)",
+                ],
+                cwd=tmp_dir,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.stdout.strip(), "/bom-test/")
+
+
 class SecretKeyGuardTests(SimpleTestCase):
     """Secret key fallback is allowed for dev/test runs only."""
 

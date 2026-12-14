@@ -10,9 +10,9 @@ from django.utils.timezone import now
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.managers import get_fs_node_ancestors
 from polyfile.apps.storage.models import FsNode
@@ -24,17 +24,17 @@ class FsNodeAncestorsTests(TestCase):
     """Pin `get_fs_node_ancestors()` ordering and subtree scoping."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.leaf = FsNodeFileFactory(
-            name="leaf.txt", owner=self.user, storage=self.storage, parent=self.sub,
+            name="leaf.txt", owner=self.user, parent=self.sub,
         )
         self.sibling = FsNodeDirectoryFactory(
-            name="other", owner=self.user, storage=self.storage,
+            name="other", owner=self.user,
         )
 
     def test_ancestors_are_ordered_from_root_to_parent(self) -> None:
@@ -72,8 +72,8 @@ class FsNodeAncestorsTests(TestCase):
         self.assertIsNone(get_fs_node_ancestors(self.user, self.root.pk, stop_at=self.sub.pk))
 
     def test_foreign_node_is_not_visible(self) -> None:
-        other_user = UserFactory(storage=self.storage)
-        foreign = FsNodeDirectoryFactory(name="foreign", owner=other_user, storage=self.storage)
+        other_user = UserFactory()
+        foreign = FsNodeDirectoryFactory(name="foreign", owner=other_user)
         with self.assertRaises(FsNode.DoesNotExist):
             get_fs_node_ancestors(self.user, foreign.pk)
 
@@ -96,14 +96,14 @@ class FsNodeWithChildrenAncestorsTests(TestCase):
     """`get_fs_node_with_children()` must expose ancestors alongside the node."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.leaf = FsNodeFileFactory(
-            name="leaf.txt", owner=self.user, storage=self.storage, parent=self.sub,
+            name="leaf.txt", owner=self.user, parent=self.sub,
         )
 
     def test_virtual_root_has_no_identity_and_no_ancestors(self) -> None:
@@ -145,14 +145,14 @@ class FsNodeQueryShapeTests(TestCase):
     """Path resolution must scale with the path depth, not with the tree size."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.leaf = FsNodeFileFactory(
-            name="leaf.txt", owner=self.user, storage=self.storage, parent=self.sub,
+            name="leaf.txt", owner=self.user, parent=self.sub,
         )
 
     def test_ancestors_use_one_parent_lookup_per_level(self) -> None:
@@ -184,15 +184,15 @@ class FsNodeListApiAncestorsTests(TestCase):
     """The storage API response gains `id`, `parent_id` and `ancestors`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.client.force_login(self.user)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.leaf = FsNodeFileFactory(
-            name="leaf.txt", owner=self.user, storage=self.storage, parent=self.sub,
+            name="leaf.txt", owner=self.user, parent=self.sub,
         )
 
     def _get(self, path: str | None = None) -> dict:
@@ -251,14 +251,14 @@ class ShareApiAncestorsTests(TestCase):
     """Public share responses must not leak ancestors above the share root."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.owner, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.owner)
         self.shared = FsNodeDirectoryFactory(
-            name="shared", owner=self.owner, storage=self.storage, parent=self.root,
+            name="shared", owner=self.owner, parent=self.root,
         )
         self.nested = FsNodeDirectoryFactory(
-            name="nested", owner=self.owner, storage=self.storage, parent=self.shared,
+            name="nested", owner=self.owner, parent=self.shared,
         )
         self.share = SharedNodeFactory(owner=self.owner, root_fs_node=self.shared)
         self.client.logout()

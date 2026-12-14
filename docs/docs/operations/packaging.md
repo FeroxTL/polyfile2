@@ -123,16 +123,16 @@ If the console script is not on `PATH`, run the same commands through the module
 
 ## What goes where
 
-| Path                           | Purpose                                                                |
-|--------------------------------|------------------------------------------------------------------------|
-| `polyfile/`                    | Read-only package code and package data installed into `site-packages` |
-| `polyfile/web_assets/`         | Production bundles inside the package                                  |
-| `polyfile/webpack-stats.json`  | Bundle manifest used by `django-webpack-loader`                        |
-| `polyfile/docs/`               | Pre-built HTML documentation (`/docs/` when `DEBUG=True`)              |
-| `POLYFILE_DATA_DIR/db.sqlite3` | SQLite database (unless `DATABASE_URL` is set)                         |
-| `POLYFILE_DATA_DIR/static/`    | Output of `collectstatic`                                              |
-| `POLYFILE_DATA_DIR/media/`     | Default media root; actual file storage is configured per `FsStorage`  |
-| `POLYFILE_DATA_DIR/archives/`  | Temporary ZIP archives for asynchronous directory downloads            |
+| Path                           | Purpose                                                                    |
+|--------------------------------|----------------------------------------------------------------------------|
+| `polyfile/`                    | Read-only package code and package data installed into `site-packages`     |
+| `polyfile/web_assets/`         | Production bundles inside the package                                      |
+| `polyfile/webpack-stats.json`  | Bundle manifest used by `django-webpack-loader`                            |
+| `polyfile/docs/`               | Pre-built HTML documentation (`/docs/` when `DEBUG=True`)                  |
+| `POLYFILE_DATA_DIR/db.sqlite3` | SQLite database (unless `DATABASE_URL` is set)                             |
+| `POLYFILE_DATA_DIR/static/`    | Output of `collectstatic`                                                  |
+| `POLYFILE_DATA_DIR/media/`     | Default media root; user files use the backends from `STORAGE_BACKENDS__*` |
+| `POLYFILE_DATA_DIR/archives/`  | Temporary ZIP archives for asynchronous directory downloads                |
 
 `docs/` and `frontend/` are source directories for the repository; they are not part of
 the installed package.

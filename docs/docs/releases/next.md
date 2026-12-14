@@ -20,4 +20,23 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
 
 ## Changed
 
+- Downloading a file whose stored object is missing no longer answers with a server error:
+  browser clients get a styled HTML error page, API clients a JSON `NotFound`. The public
+  share download URL behaves the same.
+- Storage backends are configured in the `STORAGE_BACKENDS` setting and can be overridden
+  from `.env` (`STORAGE_BACKENDS__<key>__BACKEND`, `STORAGE_BACKENDS__<key>__OPTIONS__<option>`).
+  The `FsStorage` model and its admin UI are gone: backends are no longer database rows, a
+  restart is required after changes, and nodes reference backends by key (`FsNode.storage_key`)
+  stamped at creation via `resolve_storage_key(owner)`. Existing installations migrate
+  automatically: each former storage becomes a configuration key derived from its name. New
+  users and new nodes default to the built-in `local` backend rooted at
+  `POLYFILE_DATA_DIR/storage`. See [Storage backends](../system_core/storage_backends.md).
+
 ## Upgrade notes
+
+No manual steps: Django migrations convert existing storages (including user assignments) into
+configuration keys. If you ran custom backends through the old admin, add matching
+`STORAGE_BACKENDS__*` lines to `.env` before anyone uploads a file — a node pointing at a key
+missing from the configuration fails with an explicit backend-config error instead of writing
+bytes nowhere. Keys are identities: do not rename or remove a configured key while data still
+exists on it; drain those nodes first.

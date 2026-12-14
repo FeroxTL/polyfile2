@@ -2,8 +2,8 @@ from django.urls import reverse
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, NodeAccessGrant
 from polyfile.core.tests.utils import JsonApiTestCase
@@ -13,11 +13,11 @@ class SharingFolderRedirectTests(JsonApiTestCase):
     """Legacy /sharing/folders/<uuid> links resolve into the /files tree."""
 
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.target = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
         )
 
     def _offer_and_accept(self):
@@ -51,7 +51,7 @@ class SharingFolderRedirectTests(JsonApiTestCase):
 
     def test_redirects_to_the_folders_list_without_an_alias(self):
         other_dir = FsNodeDirectoryFactory(
-            name="unshared", owner=self.owner, storage=self.storage,
+            name="unshared", owner=self.owner,
         )
         self.client.force_login(self.recipient)
         response = self.client.get(

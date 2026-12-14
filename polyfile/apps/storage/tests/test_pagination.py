@@ -14,9 +14,9 @@ from django.utils.timezone import now
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode
 from polyfile.apps.storage.pagination import CURSOR_MAX_LENGTH
@@ -61,13 +61,12 @@ class PaginationTestBase(TestCase):
     """Shared user and directory fixtures."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.client.force_login(self.user)
         self.parent = FsNodeDirectoryFactory(
             name="parent",
             owner=self.user,
-            storage=self.storage,
         )
 
     def _children(self, parent: FsNode | None = None) -> list[FsNode]:
@@ -103,7 +102,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
         FsNodeFileFactory.create_batch(
             250,
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
             name=factory.Sequence(lambda n: f"file-{n:04d}.txt"),
         )
@@ -121,7 +119,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
         FsNodeFileFactory.create_batch(
             205,
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
             name=factory.Sequence(lambda n: f"file-{n:04d}.txt"),
         )
@@ -138,7 +135,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
             FsNodeFileFactory(
                 name=f"file-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
 
@@ -190,7 +186,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
                 name=name,
                 size=10,
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
 
@@ -203,7 +198,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
             FsNodeFileFactory(
                 name=f"file-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
             for index in range(6)
@@ -219,13 +213,11 @@ class FsNodePaginationApiTests(PaginationTestBase):
         FsNodeFileFactory(
             name="aaa.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
         )
         FsNodeFileFactory(
             name="file-2a.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
         )
 
@@ -240,18 +232,16 @@ class FsNodePaginationApiTests(PaginationTestBase):
         self.assertNotIn("aaa.txt", second_names)
 
     def test_foreign_cursor_is_rejected(self) -> None:
-        other = FsNodeDirectoryFactory(name="other", owner=self.user, storage=self.storage)
+        other = FsNodeDirectoryFactory(name="other", owner=self.user)
         for index in range(3):
             FsNodeFileFactory(
                 name=f"other-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=other,
             )
             FsNodeFileFactory(
                 name=f"here-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
 
@@ -267,23 +257,20 @@ class FsNodePaginationApiTests(PaginationTestBase):
         self.assertEqual(response.status_code, 400)
 
     def test_cursor_of_another_user_is_rejected(self) -> None:
-        other_user = UserFactory(storage=self.storage)
+        other_user = UserFactory()
         other_root = FsNodeDirectoryFactory(
             name="foreign",
             owner=other_user,
-            storage=self.storage,
         )
         for index in range(3):
             FsNodeFileFactory(
                 name=f"foreign-{index}.txt",
                 owner=other_user,
-                storage=self.storage,
                 parent=other_root,
             )
             FsNodeFileFactory(
                 name=f"here-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
 
@@ -306,7 +293,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
             FsNodeFileFactory(
                 name=f"file-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
 
@@ -325,7 +311,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
         FsNodeFileFactory(
             name="file.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
         )
 
@@ -341,7 +326,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
         FsNodeFileFactory(
             name="file.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
         )
 
@@ -374,7 +358,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
         FsNodeFileFactory.create_batch(
             6,
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
             name=factory.Sequence(lambda n: f"file-{n:04d}.txt"),
         )
@@ -394,8 +377,8 @@ class FsNodePaginationApiTests(PaginationTestBase):
         self.assertEqual(len(first), len(second))
 
     def _make_mixed_children(self) -> list[FsNode]:
-        FsNodeDirectoryFactory(name="Beta", owner=self.user, storage=self.storage, parent=self.parent)
-        FsNodeDirectoryFactory(name="alpha", owner=self.user, storage=self.storage, parent=self.parent)
+        FsNodeDirectoryFactory(name="Beta", owner=self.user, parent=self.parent)
+        FsNodeDirectoryFactory(name="alpha", owner=self.user, parent=self.parent)
 
         children: list[FsNode] = []
         for index, (name, size) in enumerate(
@@ -406,7 +389,6 @@ class FsNodePaginationApiTests(PaginationTestBase):
                     name=name,
                     size=size,
                     owner=self.user,
-                    storage=self.storage,
                     parent=self.parent,
                 ),
             )
@@ -437,7 +419,6 @@ class SharePaginationApiTests(PaginationTestBase):
             FsNodeFileFactory(
                 name=f"file-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
         share = SharedNodeFactory(owner=self.user, root_fs_node=self.parent)
@@ -479,15 +460,13 @@ class SharePaginationApiTests(PaginationTestBase):
             FsNodeFileFactory(
                 name=f"file-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
-        other_dir = FsNodeDirectoryFactory(name="other", owner=self.user, storage=self.storage)
+        other_dir = FsNodeDirectoryFactory(name="other", owner=self.user)
         for index in range(2):
             FsNodeFileFactory(
                 name=f"other-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=other_dir,
             )
 
@@ -510,14 +489,12 @@ class SharePaginationApiTests(PaginationTestBase):
         nested = FsNodeDirectoryFactory(
             name="nested",
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
         )
         for index in range(4):
             FsNodeFileFactory(
                 name=f"nested-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=nested,
             )
         share = SharedNodeFactory(owner=self.user, root_fs_node=self.parent)
@@ -546,7 +523,6 @@ class SharePaginationApiTests(PaginationTestBase):
         nested = FsNodeDirectoryFactory(
             name="nested",
             owner=self.user,
-            storage=self.storage,
             parent=self.parent,
         )
         share = SharedNodeFactory(owner=self.user, root_fs_node=nested)
@@ -558,13 +534,12 @@ class SharePaginationApiTests(PaginationTestBase):
         self.assertEqual(response.json()["ancestors"], [])
 
     def _make_share_children(self) -> list[FsNode]:
-        FsNodeDirectoryFactory(name="dir", owner=self.user, storage=self.storage, parent=self.parent)
+        FsNodeDirectoryFactory(name="dir", owner=self.user, parent=self.parent)
         for index, size in enumerate((10, 5, 30)):
             FsNodeFileFactory(
                 name=f"file-{index}.txt",
                 size=size,
                 owner=self.user,
-                storage=self.storage,
                 parent=self.parent,
             )
         return list(FsNode.active.filter(owner=self.user, parent=self.parent))

@@ -128,10 +128,11 @@ uv run python manage.py migrate
 
 ## Backups
 
-Back up two things: the **database** and the **storage roots** configured in
-[FSStorage](../system_core/models_data_model.md#fsstorage). Everything else is derived and can
-be recreated: previews are regenerated on demand, archives are rebuilt by the archive worker,
-`static/` comes from the package. Skip them — they are large and worthless in a backup.
+Back up two things: the **database** and the **storage roots** configured via
+`STORAGE_BACKENDS` (see [Storage backends](../system_core/storage_backends.md)). Everything
+else is derived and can be recreated: previews are regenerated on demand, archives are rebuilt
+by the archive worker, `static/` comes from the package. Skip them — they are large and
+worthless in a backup.
 
 ### What must be consistent
 
@@ -255,12 +256,26 @@ used only when `DEBUG=True`.
 
 ## Storage
 
-Configure [FsStorage](../system_core/models_data_model.md#fsstorage) instances via Django
-admin for each backend you want to use. Ensure directories/credentials are set up correctly
-and have appropriate permissions.
+Backends are defined in the `STORAGE_BACKENDS` setting and can be overridden entirely from
+`.env` (see [Storage backends](../system_core/storage_backends.md) for the variable syntax):
 
-Note that user files are stored under each storage's `root_path` from the database, not in
-`MEDIA_ROOT`. `POLYFILE_DATA_DIR` does not move existing storage roots automatically.
+```env
+STORAGE_BACKENDS__local__BACKEND=polyfile.contrib.backends.file_system_backend.backend.FileSystemBackend
+STORAGE_BACKENDS__local__OPTIONS__location=/mnt/storage
+STORAGE_BACKENDS__local__OPTIONS__upload_to=%Y/%m/%d/
+```
+
+As long as at least one `STORAGE_BACKENDS__*` variable exists, the whole configuration comes
+from the environment and the built-in default (one `local` key rooted at
+`POLYFILE_DATA_DIR/storage`) is ignored. A restart is required after changing them; there is
+no admin form or database entity for backends anymore. Ensure directories/credentials are set
+up correctly and have appropriate permissions before switching a deployment over.
+
+Note that user files are stored under the `location` of their backend key, not in
+`MEDIA_ROOT`. `POLYFILE_DATA_DIR` does not move existing storage roots automatically, so point
+`local`'s `OPTIONS__location` at whatever path you already have data under before migrating a
+production instance. Removing or renaming a configured key orphans the nodes and objects that
+reference it — never change keys while data exists on them.
 
 ## Background worker
 

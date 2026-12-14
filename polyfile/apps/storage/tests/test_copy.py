@@ -1,4 +1,4 @@
-﻿import io
+import io
 import tempfile
 
 from django.test import TestCase, override_settings
@@ -11,11 +11,11 @@ from polyfile.apps.storage.copy_service import copy_fs_node
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
+    use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.models import (
     FsNode,
-    FsStorage,
     NodeAccessGrant,
 )
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
@@ -28,16 +28,12 @@ class CopyFsNodeTests(TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.temp_dir.name},
+        self.storage = self.enterContext(
+            use_storage(self.temp_dir.name, backend=get_storage_path(FileSystemBackend))
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.target = self._make_tree()
 
     def _make_tree(self):
@@ -48,14 +44,14 @@ class CopyFsNodeTests(TestCase):
         return target
 
     def _dir(self, name, *, owner, parent=None):
-        return FsNodeDirectoryFactory(name=name, owner=owner, storage=self.storage, parent=parent)
+        return FsNodeDirectoryFactory(name=name, owner=owner, parent=parent)
 
     def _file(self, name, content: bytes, *, owner, parent=None):
         node = FsNodeFileFactory(
-            name=name, owner=owner, storage=self.storage, parent=parent,
+            name=name, owner=owner, parent=parent,
             size=len(content), mime_type="text/plain", object_key="",
         )
-        fs_storages[self.storage.pk].save(f"src/{node.pk}-{name}", io.BytesIO(content))
+        fs_storages[self.storage].save(f"src/{node.pk}-{name}", io.BytesIO(content))
         node.object_key = f"src/{node.pk}-{name}"
         node.save(update_fields=("object_key",))
         return node
@@ -78,7 +74,7 @@ class CopyFsNodeTests(TestCase):
         return NodeAccessGrant.objects.get(pk=grant_id)
 
     def _object_content(self, node) -> bytes:
-        with fs_storages[node.storage_id].open(node.object_key, "rb") as handle:
+        with fs_storages[node.storage_key].open(node.object_key, "rb") as handle:
             return handle.read()
 
     def test_recipient_copies_shared_folder_to_their_root(self):

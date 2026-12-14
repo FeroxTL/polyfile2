@@ -18,9 +18,8 @@ from polyfile.apps.share.services import create_public_share, revoke_public_shar
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
+    use_storage,
 )
-from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
 from polyfile.apps.storage.trash_service import (
     empty_trash,
@@ -31,8 +30,6 @@ from polyfile.apps.storage.trash_service import (
 )
 from polyfile.apps.storage.upload_service import save_upload
 from polyfile.apps.storage.utils import remove_fs_node
-from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
-from polyfile.contrib.backends.utils import get_storage_path
 from polyfile.core import exceptions
 
 QUOTA_ON = override_settings(POLYFILE_QUOTA_ENABLED=True)
@@ -51,14 +48,10 @@ class EnforcementTestCase(TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
-        self.storage = StorageFactory(
-            name="Quota test disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.temp_dir.name, "upload_to": "%Y/%m/%d"},
+        self.storage = self.enterContext(
+            use_storage(self.temp_dir, "%Y/%m/%d"),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
-        self.user = UserFactory(storage=self.storage)
+        self.user = UserFactory()
         self.client.force_login(self.user)
 
     def mkdir(self, name: str, parent_id=None):
@@ -397,10 +390,10 @@ class ShareEnforcementTests(EnforcementTestCase):
         super().setUp()
         QuotaPolicyFactory(name="p", is_default=True, max_active_shares=1)
         self.root = FsNodeDirectoryFactory(
-            name="root", owner=self.user, storage=self.storage,
+            name="root", owner=self.user,
         )
         self.other = FsNodeDirectoryFactory(
-            name="other", owner=self.user, storage=self.storage,
+            name="other", owner=self.user,
         )
 
     def test_share_creation_counts_against_the_limit(self) -> None:
@@ -456,13 +449,13 @@ class TrashLifecycleTests(EnforcementTestCase):
         super().setUp()
         QuotaPolicyFactory(name="p", is_default=True)
         self.root = FsNodeDirectoryFactory(
-            name="root", owner=self.user, storage=self.storage,
+            name="root", owner=self.user,
         )
         self.sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.file = FsNodeFileFactory(
-            name="f.txt", owner=self.user, storage=self.storage,
+            name="f.txt", owner=self.user,
             parent=self.sub, size=50,
         )
         # Establish the steady-state counters as the running system would.
@@ -535,10 +528,10 @@ class TrashLifecycleTests(EnforcementTestCase):
         remove_fs_node(self.user, self.root.pk)
         # A new active tree with the same names appears.
         new_root = FsNodeDirectoryFactory(
-            name="root", owner=self.user, storage=self.storage,
+            name="root", owner=self.user,
         )
         new_sub = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=new_root,
+            name="sub", owner=self.user, parent=new_root,
         )
         services.recalculate_usage(self.user)
         self.assertEqual(_usage(self.user).used_nodes, 5)
@@ -572,7 +565,7 @@ class OverLimitReadOnlyTests(EnforcementTestCase):
         self.assertEqual(delete.status_code, 200)
 
     def test_superuser_does_not_bypass_the_quota(self) -> None:
-        staff = UserFactory(storage=self.storage, is_superuser=True)
+        staff = UserFactory(storage_key=self.storage, is_superuser=True)
         self.client.force_login(staff)
 
         self.assertEqual(self.mkdir("a").status_code, 200)

@@ -10,9 +10,9 @@ from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.accounts.models import User, UserBlock
 from polyfile.apps.storage import trash_service
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, NodeAccessGrant
 from polyfile.apps.storage.node_access import get_node_access, is_read_access
@@ -20,18 +20,16 @@ from polyfile.apps.storage.node_access import get_node_access, is_read_access
 
 class NodeAccessGrantsApiTests(TestCase):
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="shared-root",
             owner=self.owner,
-            storage=self.storage,
         )
         self.subdir = FsNodeDirectoryFactory(
             name="nested",
             owner=self.owner,
-            storage=self.storage,
             parent=self.root,
         )
 
@@ -298,12 +296,12 @@ class NodeAccessGrantsApiTests(TestCase):
 
 class NodeAccessUnitTests(TestCase):
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.other = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.owner, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.other = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.owner)
         self.child = FsNodeDirectoryFactory(
-            name="child", owner=self.owner, storage=self.storage, parent=self.root,
+            name="child", owner=self.owner, parent=self.root,
         )
 
     def test_owner_access(self):
@@ -329,11 +327,11 @@ class NodeAccessConsentApiTests(TestCase):
     """Consent flow: pending offers, accept/decline/leave, revoke and offer TTL."""
 
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.root = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
         )
 
     def _offer(self, *, accept=False):
@@ -565,7 +563,7 @@ class NodeAccessConsentApiTests(TestCase):
 
     def test_grant_on_file_is_rejected(self):
         file_node = FsNodeFileFactory(
-            name="report.txt", owner=self.owner, storage=self.storage,
+            name="report.txt", owner=self.owner,
         )
         self.client.force_login(self.owner)
         response = self.client.post(
@@ -612,16 +610,15 @@ class NodeAccessLimitsTests(TestCase):
     """Server-side offer ceilings: per pair, per recipient and per day."""
 
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
-        self.other_recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
+        self.other_recipient = UserFactory()
 
     def _offer_to(self, recipient, *, node=None):
         node = node or FsNodeDirectoryFactory(
             name=f"dir-{uuid.uuid4().hex}",
             owner=self.owner,
-            storage=self.storage,
         )
         response = self.client.post(
             reverse("node_access_grants_by_node", kwargs={"node_id": node.pk}),
@@ -660,7 +657,7 @@ class NodeAccessLimitsTests(TestCase):
 
         self.client.force_login(self.owner)
         node = FsNodeDirectoryFactory(
-            name=f"dir-{uuid.uuid4().hex}", owner=self.owner, storage=self.storage,
+            name=f"dir-{uuid.uuid4().hex}", owner=self.owner,
         )
         first = self._offer_to(self.recipient, node=node)
         self.assertEqual(first.status_code, 201, first.content)
@@ -711,11 +708,11 @@ class NodeAccessRestrictionsTests(TestCase):
     NEUTRAL_DETAIL = "This user can not receive sharing offers"
 
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.root = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
         )
 
     def _offer(self):
@@ -768,7 +765,7 @@ class NodeAccessRestrictionsTests(TestCase):
         offer_response = self._offer()
         self.assertEqual(self._accept(offer_response.json()["id"]).status_code, 200)
         second_dir = FsNodeDirectoryFactory(
-            name=f"owner-dir-{uuid.uuid4().hex}", owner=self.owner, storage=self.storage,
+            name=f"owner-dir-{uuid.uuid4().hex}", owner=self.owner,
         )
         self.client.force_login(self.owner)
         second_offer = self.client.post(
@@ -780,7 +777,7 @@ class NodeAccessRestrictionsTests(TestCase):
 
         # Recipient -> owner: a pending offer for one of their own folders.
         other_dir = FsNodeDirectoryFactory(
-            name="recipients-dir", owner=self.recipient, storage=self.storage,
+            name="recipients-dir", owner=self.recipient,
         )
         self.client.force_login(self.recipient)
         reverse_offer = self.client.post(
@@ -852,10 +849,10 @@ class SharingDisabledTests(TestCase):
     """The feature flag hides the sharing API behind 404."""
 
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
         self.root = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
         )
 
     def test_endpoints_answer_404(self):
@@ -875,7 +872,7 @@ class SharingDisabledTests(TestCase):
     def test_recipient_actions_answer_404(self):
         """A stale offer must not be acceptable while the feature is off."""
 
-        recipient = UserFactory(storage=self.storage)
+        recipient = UserFactory()
         grant = NodeAccessGrant.objects.create(
             node=self.root,
             user=recipient,

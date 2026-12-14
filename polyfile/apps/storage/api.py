@@ -275,11 +275,6 @@ class FsNodeCreateApiView(CreateApiView):
         """Create an FsNode of ``fs_node_type`` from the JSON body params."""
         assert request.user.is_authenticated and isinstance(request.user, User)
 
-        if request.user.storage_id is None:
-            raise exceptions.InvalidUserStorageError(
-                detail="Your storage is not configured. Contact your administrator",
-            )
-
         params = cls.load_params(request)
         return create_fs_node(
             user=request.user,

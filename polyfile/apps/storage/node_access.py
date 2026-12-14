@@ -11,12 +11,12 @@ from django.db.models import Q
 from django.utils import timezone
 
 from polyfile.apps.accounts.models import User, UserBlock, UserSettings
+from polyfile.apps.storage.handler import resolve_storage_key
 from polyfile.apps.storage.models import FsNode, NodeAccessGrant
 from polyfile.apps.storage.naming import next_free_name
 from polyfile.core.exceptions import (
     BadRequest,
     FsNodeNotFoundError,
-    InvalidUserStorageError,
     NotFound,
 )
 
@@ -558,16 +558,12 @@ def materialize_grant_alias(grant: NodeAccessGrant) -> FsNode | None:
         return None
 
     recipient = grant.user
-    if recipient.storage_id is None:
-        raise InvalidUserStorageError(
-            detail="Your storage is not configured. Contact your administrator",
-        )
     alias = FsNode.objects.create(
         type=FsNode.TypeChoices.SYMLINK,
         name=next_free_name(recipient, None, node.name),
         link_target=node,
         owner=recipient,
-        storage_id=recipient.storage_id,
+        storage_key=resolve_storage_key(recipient),
         mime_type=FsNode.SYMLINK_MIME_TYPE,
     )
     grant.link_node = alias

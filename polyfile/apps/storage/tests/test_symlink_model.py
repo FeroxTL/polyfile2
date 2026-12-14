@@ -2,8 +2,8 @@ from django.test import TestCase
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, NodeAccessGrant
 
@@ -12,11 +12,11 @@ class SymlinkModelTests(TestCase):
     """Model-level contract for directory symlink nodes (navigation only)."""
 
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.target = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
         )
 
     def _make_alias(self) -> FsNode:
@@ -26,7 +26,6 @@ class SymlinkModelTests(TestCase):
             link_target=self.target,
             mime_type=FsNode.SYMLINK_MIME_TYPE,
             owner=self.recipient,
-            storage=self.storage,
         )
 
     def test_symlink_is_directory_but_not_file(self):

@@ -1,16 +1,52 @@
+import contextlib
+import pathlib
+
 import factory
+from django.test import override_settings
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.models import (
     FsNode,
     FsNodeArchiveItem,
     FsNodeArchiveJob,
-    FsStorage,
     NodeAccessGrant,
     PendingObjectDeletion,
 )
 from polyfile.contrib.backends.base import StorageBackend
-from polyfile.contrib.backends.utils import get_storage_path
+
+# Matches the default key of ``settings.DEFAULT_STORAGE_BACKENDS``, so nodes
+# created by factories without an explicit backend use the configured one.
+TEST_STORAGE_KEY = "local"
+
+
+def storage_backends(
+    location: str | pathlib.Path,
+    upload_to: str = "",
+    backend: str | None = None,
+) -> dict[str, dict]:
+    """Return a ``STORAGE_BACKENDS`` dict pointing at ``location``."""
+    return {
+        TEST_STORAGE_KEY: {
+            "BACKEND": backend or f"{__name__}.TestFsBackend",
+            "OPTIONS": {"location": str(location), "upload_to": upload_to},
+        },
+    }
+
+
+@contextlib.contextmanager
+def use_storage(
+    location: str | pathlib.Path,
+    upload_to: str = "",
+    backend: str | None = None,
+):
+    """Temporarily make ``TEST_STORAGE_KEY`` a backend rooted at ``location``.
+
+    Yields the key so callers can use it for ``User.storage_key`` and assertions.
+    """
+    with override_settings(
+        STORAGE_BACKENDS=storage_backends(location, upload_to, backend),
+    ):
+        yield TEST_STORAGE_KEY
 
 
 class TestFsBackend(StorageBackend):
@@ -20,6 +56,7 @@ class TestFsBackend(StorageBackend):
 
     def __init__(self, **kwargs):
         self.options = kwargs
+        self.upload_to = kwargs.get("upload_to", "")
 
     def open(self, name: str, mode: str = "rb"):
         raise NotImplementedError
@@ -40,21 +77,11 @@ class TestFsBackend(StorageBackend):
         return "/test/url/"
 
 
-class StorageFactory(factory.django.DjangoModelFactory):
-    """Storage factory."""
-    class Meta:
-        model = FsStorage
-        django_get_or_create = ("backend",)
-
-    backend = get_storage_path(TestFsBackend)
-    name = 'Test Storage'
-
-
 class FsNodeDirectoryFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = FsNode
 
-    storage = factory.SubFactory(StorageFactory)
+    storage_key = TEST_STORAGE_KEY
     type = FsNode.TypeChoices.DIRECTORY
     size = 0
     mime_type = ""
@@ -84,7 +111,7 @@ class PendingObjectDeletionFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = PendingObjectDeletion
 
-    storage_id = factory.Sequence(lambda n: n + 1)
+    storage_key = TEST_STORAGE_KEY
     object_key = factory.Sequence(lambda n: f"uploads/{n}/file.txt")
     node_uuid = factory.Faker("uuid4")
 
@@ -108,7 +135,7 @@ class FsNodeArchiveItemFactory(factory.django.DjangoModelFactory):
     entry_type = FsNodeArchiveItem.EntryType.FILE
     zip_path = factory.Sequence(lambda n: f"file-{n}.txt")
     object_key = factory.Sequence(lambda n: f"uploads/{n}/file.txt")
-    storage_id = factory.LazyAttribute(lambda o: o.node.storage_id)
+    storage_key = factory.LazyAttribute(lambda o: o.node.storage_key)
     size = factory.LazyAttribute(lambda o: o.node.size)
     md5 = factory.LazyAttribute(lambda o: o.node.md5)
     modified_at = factory.LazyAttribute(lambda o: o.node.modified_at)

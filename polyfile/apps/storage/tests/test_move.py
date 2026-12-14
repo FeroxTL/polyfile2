@@ -1,21 +1,25 @@
 import json
+import tempfile
 import uuid
 from unittest import mock
 
+from django.conf import settings
 from django.db import IntegrityError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
-from polyfile.apps.storage.models import FsNode, FsStorage
+from polyfile.apps.storage.models import FsNode
 from polyfile.apps.storage.trash_service import trash_fs_node
 from polyfile.apps.storage.utils import move_fs_node
+from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
+from polyfile.contrib.backends.utils import get_storage_path
 from polyfile.core.exceptions import (
     FsNodeExistsError,
     FsNodeIsNotADirectoryError,
@@ -28,28 +32,24 @@ class MoveFsNodeTests(TestCase):
     """Unit tests for `move_fs_node`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.other = FsNodeDirectoryFactory(
             name="other",
             owner=self.user,
-            storage=self.storage,
         )
         self.sub = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file = FsNodeFileFactory(
             name="leaf.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
@@ -135,7 +135,6 @@ class MoveFsNodeTests(TestCase):
         deep = FsNodeDirectoryFactory(
             name="deep",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
@@ -155,7 +154,6 @@ class MoveFsNodeTests(TestCase):
         existing = FsNodeFileFactory(
             name="leaf.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.other,
         )
 
@@ -171,11 +169,10 @@ class MoveFsNodeTests(TestCase):
         self.assertEqual(moved.parent_id, self.other.pk)
 
     def test_rejects_foreign_node(self) -> None:
-        other_user = UserFactory(storage=self.storage)
+        other_user = UserFactory()
         foreign = FsNodeFileFactory(
             name="foreign.txt",
             owner=other_user,
-            storage=self.storage,
             parent=self.other,
         )
 
@@ -183,11 +180,10 @@ class MoveFsNodeTests(TestCase):
             move_fs_node(self.user, foreign.pk, self.sub.pk)
 
     def test_rejects_foreign_destination(self) -> None:
-        other_user = UserFactory(storage=self.storage)
+        other_user = UserFactory()
         foreign_dir = FsNodeDirectoryFactory(
             name="foreign-dir",
             owner=other_user,
-            storage=self.storage,
             parent=self.other,
         )
 
@@ -207,28 +203,35 @@ class MoveFsNodeTests(TestCase):
             move_fs_node(self.user, self.file.pk, self.other.pk)
 
     def test_allows_cross_storage_destination(self) -> None:
-        other_storage = FsStorage.objects.create(
-            name="Other Storage",
-            backend=self.storage.backend,
-        )
-        foreign_storage_dir = FsNodeDirectoryFactory(
-            name="other-storage-dir",
-            owner=self.user,
-            storage=other_storage,
-            parent=self.other,
-        )
+        other_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(other_dir.cleanup)
 
-        moved = move_fs_node(self.user, self.file.pk, foreign_storage_dir.pk)
+        with override_settings(
+            STORAGE_BACKENDS={
+                **settings.STORAGE_BACKENDS,
+                "other": {
+                    "BACKEND": get_storage_path(FileSystemBackend),
+                    "OPTIONS": {"location": other_dir.name},
+                },
+            },
+        ):
+            foreign_storage_dir = FsNodeDirectoryFactory(
+                name="other-storage-dir",
+                owner=self.user,
+                storage_key="other",
+                parent=self.other,
+            )
+
+            moved = move_fs_node(self.user, self.file.pk, foreign_storage_dir.pk)
 
         self.assertEqual(moved.parent_id, foreign_storage_dir.pk)
         # A reparent never changes the backend the row was stored on.
-        self.assertEqual(FsNode.active.get(pk=self.file.pk).storage_id, self.storage.pk)
+        self.assertEqual(FsNode.active.get(pk=self.file.pk).storage_key, TEST_STORAGE_KEY)
 
     def test_integrity_error_maps_to_conflict(self) -> None:
         existing = FsNodeFileFactory(
             name="leaf.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.other,
         )
 
@@ -257,44 +260,38 @@ class MoveFsNodeApiTests(TestCase):
     """API tests for moving via `PATCH /api/v1/fs-node/<uuid:node_id>/`."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.client.force_login(self.user)
 
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.other = FsNodeDirectoryFactory(
             name="other",
             owner=self.user,
-            storage=self.storage,
         )
         self.sub = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file = FsNodeFileFactory(
             name="leaf.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
         self.deep = FsNodeDirectoryFactory(
             name="deep",
             owner=self.user,
-            storage=self.storage,
             parent=self.sub,
         )
 
-        self.other_user = UserFactory(storage=self.storage)
+        self.other_user = UserFactory()
         self.foreign = FsNodeDirectoryFactory(
             name="foreign",
             owner=self.other_user,
-            storage=self.storage,
         )
 
     @staticmethod
@@ -382,7 +379,6 @@ class MoveFsNodeApiTests(TestCase):
         existing = FsNodeFileFactory(
             name="leaf.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.other,
         )
 

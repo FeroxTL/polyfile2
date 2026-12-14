@@ -4,17 +4,20 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from polyfile.apps.accounts.factories import UserFactory
-from polyfile.apps.storage.factories import FsNodeDirectoryFactory, StorageFactory
+from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
+    FsNodeDirectoryFactory,
+)
 from polyfile.apps.storage.models import FsNode, NodeAccessGrant
 
 
 class MaterializeAccessGrantsCommandTests(TestCase):
     def setUp(self):
-        self.storage = StorageFactory()
-        self.owner = UserFactory(storage=self.storage)
-        self.recipient = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.owner = UserFactory()
+        self.recipient = UserFactory()
         self.target = FsNodeDirectoryFactory(
-            name="shared-root", owner=self.owner, storage=self.storage,
+            name="shared-root", owner=self.owner,
         )
 
     def _grant(self, *, state, with_alias=False, link_target=None):
@@ -30,7 +33,6 @@ class MaterializeAccessGrantsCommandTests(TestCase):
                 name="shared-root",
                 link_target=link_target or self.target,
                 owner=self.recipient,
-                storage=self.storage,
                 mime_type=FsNode.SYMLINK_MIME_TYPE,
             )
             grant.link_node = alias
@@ -69,7 +71,7 @@ class MaterializeAccessGrantsCommandTests(TestCase):
     def test_skips_pending_and_unavailable_targets(self):
         pending = self._grant(state=NodeAccessGrant.State.PENDING)
         trashed_target = FsNodeDirectoryFactory(
-            name="gone", owner=self.owner, storage=self.storage,
+            name="gone", owner=self.owner,
             trashed_at="2026-01-01T00:00:00Z",
         )
         unavailable = self._grant(

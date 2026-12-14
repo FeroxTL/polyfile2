@@ -7,9 +7,9 @@ from django.urls import reverse
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
 from polyfile.apps.storage.utils import create_fs_node, remove_fs_node
@@ -18,12 +18,12 @@ from polyfile.core.exceptions import FsNodeExistsError
 
 class RecursiveDeletionTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        self.subdir = FsNodeDirectoryFactory(name="sub", owner=self.user, storage=self.storage, parent=self.root)
-        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
-        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, storage=self.storage, parent=self.subdir)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        self.subdir = FsNodeDirectoryFactory(name="sub", owner=self.user, parent=self.root)
+        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
+        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, parent=self.subdir)
 
     def test_remove_directory_marks_subtree_tombstone(self) -> None:
         job = remove_fs_node(self.user, self.root.pk)
@@ -87,12 +87,12 @@ class RecursiveDeletionTests(TestCase):
 
 class DeletionWorkerTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        self.subdir = FsNodeDirectoryFactory(name="sub", owner=self.user, storage=self.storage, parent=self.root)
-        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
-        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, storage=self.storage, parent=self.subdir)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        self.subdir = FsNodeDirectoryFactory(name="sub", owner=self.user, parent=self.root)
+        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
+        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, parent=self.subdir)
 
     def test_worker_processes_job_and_removes_all_nodes(self) -> None:
         stdout = io.StringIO()
@@ -123,7 +123,7 @@ class DeletionWorkerTests(TestCase):
 
     def test_worker_handles_empty_directory(self) -> None:
         stdout = io.StringIO()
-        empty_dir = FsNodeDirectoryFactory(name="empty", owner=self.user, storage=self.storage, parent=self.root)
+        empty_dir = FsNodeDirectoryFactory(name="empty", owner=self.user, parent=self.root)
         job = remove_fs_node(self.user, empty_dir.pk)
         self.assertEqual(FsNode.objects.filter(pk=empty_dir.pk).count(), 1)
         call_command("run_deletion_worker", "--once", stdout=stdout, stderr=stdout)

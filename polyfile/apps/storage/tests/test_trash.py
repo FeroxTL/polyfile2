@@ -16,9 +16,9 @@ from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage import trash_service
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob, TempUpload
 from polyfile.apps.storage.trash_service import (
@@ -45,12 +45,12 @@ class TrashTestCase(JsonApiTestCase):
     """Shared fixtures: root/ sub/ file1, file2 under sub."""
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        self.sub = FsNodeDirectoryFactory(name="sub", owner=self.user, storage=self.storage, parent=self.root)
-        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
-        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, storage=self.storage, parent=self.sub)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        self.sub = FsNodeDirectoryFactory(name="sub", owner=self.user, parent=self.root)
+        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
+        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, parent=self.sub)
 
 
 class TrashFsNodeTests(TrashTestCase):
@@ -86,7 +86,7 @@ class TrashFsNodeTests(TrashTestCase):
     def test_can_create_active_node_with_same_name_as_trashed(self) -> None:
         trash_fs_node(self.user, self.file1.pk)
         # Recreating the same name at the same parent is allowed.
-        FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
+        FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
         self.assertEqual(
             FsNode.active.filter(name="f1.txt", parent=self.root, owner=self.user).count(),
             1,
@@ -167,7 +167,7 @@ class RestoreTests(TrashTestCase):
 
     def test_restore_conflict_fails_by_default(self) -> None:
         trash_fs_node(self.user, self.file1.pk)
-        conflict = FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
+        conflict = FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
 
         with self.assertRaises(FsNodeExistsError) as ctx:
             restore_fs_node(self.user, self.file1.pk)
@@ -176,7 +176,7 @@ class RestoreTests(TrashTestCase):
 
     def test_restore_conflict_rename(self) -> None:
         trash_fs_node(self.user, self.file1.pk)
-        FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
+        FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
 
         restored = restore_fs_node(
             self.user, self.file1.pk, on_conflict=RESTORE_CONFLICT_RENAME
@@ -190,7 +190,7 @@ class RestoreTests(TrashTestCase):
 
     def test_restore_rejects_foreign_entry(self) -> None:
         entry = trash_fs_node(self.user, self.file1.pk)
-        other = UserFactory(storage=self.storage)
+        other = UserFactory()
         with self.assertRaises(FsNodeNotFoundError):
             restore_fs_node(other, entry.pk)
 
@@ -223,8 +223,8 @@ class RestoreTests(TrashTestCase):
         trash_fs_node(self.user, self.file2.pk)
         remove_fs_node(self.user, self.root.pk)
         # A new active "sub" appears under a new active "root".
-        new_root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        new_sub = FsNodeDirectoryFactory(name="sub", owner=self.user, storage=self.storage, parent=new_root)
+        new_root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        new_sub = FsNodeDirectoryFactory(name="sub", owner=self.user, parent=new_root)
 
         restored = restore_fs_node(self.user, self.file2.pk).node
 
@@ -239,7 +239,7 @@ class RestoreTests(TrashTestCase):
         trash_fs_node(self.user, self.file2.pk)
         remove_fs_node(self.user, self.root.pk)
         # A new active "sub" is a file, so it cannot be merged into.
-        FsNodeFileFactory(name="root", owner=self.user, storage=self.storage)
+        FsNodeFileFactory(name="root", owner=self.user)
         restored = restore_fs_node(self.user, self.file2.pk).node
 
         # The retained chain is un-hidden and renamed where needed.
@@ -444,8 +444,8 @@ class TrashApiTests(TrashTestCase):
         )
 
     def test_trash_list_hides_other_users_entries(self) -> None:
-        other = UserFactory(storage=self.storage)
-        other_file = FsNodeFileFactory(name="other.txt", owner=other, storage=self.storage)
+        other = UserFactory()
+        other_file = FsNodeFileFactory(name="other.txt", owner=other)
         trash_fs_node(self.user, self.file1.pk)
         trash_fs_node(other, other_file.pk)
 
@@ -476,7 +476,7 @@ class TrashApiTests(TrashTestCase):
 
     def test_restore_endpoint_conflict_returns_409(self) -> None:
         trash_fs_node(self.user, self.file1.pk)
-        conflict = FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
+        conflict = FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
 
         resp = self.client.post(
             reverse("trash_entry_restore", kwargs={"entry_id": self.file1.pk}),
@@ -492,7 +492,7 @@ class TrashApiTests(TrashTestCase):
 
     def test_restore_endpoint_rename(self) -> None:
         trash_fs_node(self.user, self.file1.pk)
-        FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
+        FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
 
         resp = self.client.post(
             reverse("trash_entry_restore", kwargs={"entry_id": self.file1.pk}),
@@ -636,7 +636,7 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
         self.assertEqual(list(get_trash_roots(self.user)), [])
 
     def test_restore_top_level_entry_has_no_ancestors(self) -> None:
-        top = FsNodeDirectoryFactory(name="top", owner=self.user, storage=self.storage)
+        top = FsNodeDirectoryFactory(name="top", owner=self.user)
         trash_fs_node(self.user, top.pk)
         result = restore_fs_node(self.user, top.pk)
         self.assertIsNone(result.node.parent_id)
@@ -644,8 +644,8 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
 
     def test_next_free_name_skips_taken_suffixes(self) -> None:
         trash_fs_node(self.user, self.file1.pk)
-        FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
-        FsNodeFileFactory(name="f1 (1).txt", owner=self.user, storage=self.storage, parent=self.root)
+        FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
+        FsNodeFileFactory(name="f1 (1).txt", owner=self.user, parent=self.root)
 
         restored = restore_fs_node(
             self.user, self.file1.pk, on_conflict=RESTORE_CONFLICT_RENAME
@@ -655,9 +655,9 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
 
     def test_next_free_name_truncates_long_base_name(self) -> None:
         long_name = "a" * 255
-        node = FsNodeFileFactory(name=long_name, owner=self.user, storage=self.storage, parent=self.root)
+        node = FsNodeFileFactory(name=long_name, owner=self.user, parent=self.root)
         trash_fs_node(self.user, node.pk)
-        FsNodeFileFactory(name=long_name, owner=self.user, storage=self.storage, parent=self.root)
+        FsNodeFileFactory(name=long_name, owner=self.user, parent=self.root)
 
         restored = restore_fs_node(
             self.user, node.pk, on_conflict=RESTORE_CONFLICT_RENAME

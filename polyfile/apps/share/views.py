@@ -185,11 +185,16 @@ def public_share_download(
             user_agent=request.META.get("HTTP_USER_AGENT", ""),
         )
 
-        return serve_file(
-            request=request,
-            fs_node=node,
-            skip_permission_check=True,
-        )
+        try:
+            return serve_file(
+                request=request,
+                fs_node=node,
+                skip_permission_check=True,
+            )
+        except exceptions.HttpException as exc:
+            return render(request, "share/error.html", status=exc.status_code, context={
+                "error_message": exc.detail,
+            })
 
     if node.pk != share.root_fs_node_id:
         return render(request, "share/error.html", status=404, context={

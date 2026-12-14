@@ -87,6 +87,7 @@ Before asserting that a feature exists or does not exist, verify it against the 
     - Use specific exceptions: `PolyfileError`, `StorageBackendError`, or standard Django exceptions (e.g., `PermissionDenied`, `NotFoundError`).
     - Exceptions must provide clear, actionable messages.
 - **Code Style**: Follow standard PEP 8. Use type hints where possible, especially in `FsBackend` method signatures.
+- **Module constants**: module-level constants (`Final`) are declared at the top of the file with the other constants, never between functions.
 - **Quotes**: Use double quotes (`"`) for strings as the project standard; we are gradually transitioning away from single quotes.
 
 ## 6. Core Architecture & Logic
@@ -117,7 +118,7 @@ Before asserting that a feature exists or does not exist, verify it against the 
 
 ### Previews / Thumbnails
 - **Service**: `polyfile/apps/storage/preview_service.py`. Variants (longest edge, px): `thumb` 256, `small` 960, `medium` 1920, `large` 3840; output is WebP via Pillow.
-- **Cache**: local disk only (`POLYFILE_PREVIEW_DIR`, default `POLYFILE_DATA_DIR/previews`), never user `FsStorage` backends. Key = content fingerprint (`FsNode.md5`, fallback `<uuid>_<modified_at timestamp>`), so renames/moves keep URLs stable and replacements invalidate implicitly. Served URLs carry a strong ETag (the content key); cache hits bump `mtime` via `os.utime`, which doubles as the last-used marker (atime is unreliable, especially on Windows).
+- **Cache**: local disk only (`POLYFILE_PREVIEW_DIR`, default `POLYFILE_DATA_DIR/previews`), never configured storage backends. Key = content fingerprint (`FsNode.md5`, fallback `<uuid>_<modified_at timestamp>`), so renames/moves keep URLs stable and replacements invalidate implicitly. Served URLs carry a strong ETag (the content key); cache hits bump `mtime` via `os.utime`, which doubles as the last-used marker (atime is unreliable, especially on Windows).
 - **Endpoints**: `GET /api/v1/fs-node/<uuid>/preview/<variant>/` (owner-only) and signed `GET /s/preview/<token>/<node_id>/<variant>/<time_offset>/<signature>/` (reuses the download-token scheme; 1-hour expiry).
 - **Schema**: `FsNodeItemSchema.preview_urls` maps variant → URL; `ShareFsNodeItemSchema` overrides it to build signed share URLs. Empty `{}` for non-previewable nodes (directories, non-image/video, or when disabled).
     - **Contract**: `preview_urls` is the server's answer to *"which previews exist and at which addresses"*, **not** a convenience shortcut for `<uuid>`. Do not remove it as "derivable" and do not build these URLs client-side:

@@ -20,11 +20,9 @@ class ApiKeyTestBase(TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.user = UserFactory(username="api-key-user")
-        self.storage = self.user.storage
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.api_key, self.token = ApiKey.create_for_user(
             self.user,
@@ -139,7 +137,6 @@ class ApiKeyAuthenticationTests(ApiKeyTestBase):
         FsNodeDirectoryFactory(
             name="other-root",
             owner=other_user,
-            storage=other_user.storage,
         )
 
         response = self.client.get(reverse("fs_node") + "?path=/", **self.auth_headers())

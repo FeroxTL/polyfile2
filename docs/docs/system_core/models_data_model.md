@@ -4,15 +4,15 @@
 
 Polyfile's data model is built around representing a user file tree that can span different storage backends. The key idea is that files and directories are represented as entities in the database, while the actual file contents live in the configured [storage backends](storage_backends.md).
 
-### FsStorage
-`FsStorage` holds configuration for a storage backend (which backend class to use and its options). A [User](authentication_accounts.md) can be linked to a specific `FsStorage`. This allows different users/storages to be configured independently.
+### Storage backends (configuration, not a model)
+Backends are no longer rows in the database. They live in the `STORAGE_BACKENDS` setting (see [Storage backends](storage_backends.md)); each entry is a backend class plus options keyed by a storage key string. Overriding from `.env` replaces the whole configuration.
 
 ### FsNode
 `FsNode` is the central entity representing files, directories and shared-folder links (symlinks) in the logical tree. 
 
 - **Directories are virtual**: creating a directory does not necessarily create physical directories on disk in all backends - the tree structure is maintained in the database via parent-child relationships.
-- **Files live in backends**: the actual content of files is stored by the [storage backend](storage_backends.md) (e.g., [FileSystemBackend](storage_backends.md#file-system-backend)). `FsNode` keeps metadata (name, size, mime type, md5) and a reference to the file in that backend.
-- **Multi-backend capable**: different nodes can be associated with different `FsStorage` instances (via the `storage` relation), enabling flexible storage layouts.
+- **Files live in backends**: the actual content of files is stored by the [storage backend](storage_backends.md) (e.g., [FileSystemBackend](storage_backends.md#file-system-backend)). `FsNode` keeps metadata (name, size, mime type, md5), the object key inside the backend (`object_key`) and the storage key that identifies the backend (`storage_key`).
+- **Storage is per node**: different nodes can live on different backends. `storage_key` is stamped once at creation via `resolve_storage_key(owner)`; a rename or move keeps it, so bytes never move between backends.
 - **Symlinks are navigation only**: `type="symlink"` nodes (`link_target` FK, mime `inode/symlink`) represent a folder shared with the user inside their own tree. They carry no content, have no database children, are never trashed or tombstoned and do not count towards the node quota. See [personal sharing](#nodeaccessgrant).
 
 ### Deletion model

@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.test import SimpleTestCase
 
-from polyfile.core.utils import parse_duration, parse_size
+from polyfile.core.utils import parse_duration, parse_size, read_storage_backends
 
 
 class ParseDurationTests(SimpleTestCase):
@@ -40,3 +40,66 @@ class ParseSizeTests(SimpleTestCase):
         for value in ("", "GB", "10XB", "-1GB", "nanGB", "infGB", -1):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_size(value)
+
+
+class ReadStorageBackendsTests(SimpleTestCase):
+    def test_builds_nested_dict_from_prefixed_variables(self) -> None:
+        environ = {
+            "DATABASE_URL": "sqlite:///db.sqlite3",
+            "STORAGE_BACKENDS__local__BACKEND": "a.B",
+            "STORAGE_BACKENDS__local__OPTIONS__location": "/mnt/storage",
+            "STORAGE_BACKENDS__local__OPTIONS__upload_to": "%Y/%m/%d/",
+            "STORAGE_BACKENDS__s3__BACKEND": "c.D",
+        }
+
+        self.assertEqual(
+            read_storage_backends(environ),
+            {
+                "local": {
+                    "BACKEND": "a.B",
+                    "OPTIONS": {"location": "/mnt/storage", "upload_to": "%Y/%m/%d/"},
+                },
+                "s3": {"BACKEND": "c.D"},
+            },
+        )
+
+    def test_ignores_segment_case(self) -> None:
+        # Windows reports every variable name uppercased.
+        unix_style = {
+            "STORAGE_BACKENDS__local__BACKEND": "a.B",
+            "STORAGE_BACKENDS__local__OPTIONS__location": "/mnt/storage",
+        }
+        windows_style = {key.upper(): value for key, value in unix_style.items()}
+
+        self.assertEqual(read_storage_backends(windows_style), read_storage_backends(unix_style))
+
+    def test_returns_empty_dict_when_nothing_is_configured(self) -> None:
+        self.assertEqual(read_storage_backends({"DATABASE_URL": "x"}), {})
+
+    def test_keeps_empty_option_value(self) -> None:
+        environ = {
+            "STORAGE_BACKENDS__local__BACKEND": "a.B",
+            "STORAGE_BACKENDS__local__OPTIONS__upload_to": "",
+        }
+
+        self.assertEqual(
+            read_storage_backends(environ),
+            {"local": {"BACKEND": "a.B", "OPTIONS": {"upload_to": ""}}},
+        )
+
+    def test_rejects_invalid_variable_names(self) -> None:
+        for var in (
+            "STORAGE_BACKENDS",
+            "STORAGE_BACKENDS__local",
+            "STORAGE_BACKENDS__local__OPTS__location",
+            "STORAGE_BACKENDS__local__BACKEND__extra",
+            "STORAGE_BACKENDS__local__OPTIONS__nested__key",
+            "STORAGE_BACKENDS__local__OPTIONS",
+            "STORAGE_BACKENDS____BACKEND",
+        ):
+            with self.subTest(var=var), self.assertRaises(ValueError):
+                read_storage_backends({var: "x"})
+
+    def test_requires_backend(self) -> None:
+        with self.assertRaises(ValueError):
+            read_storage_backends({"STORAGE_BACKENDS__local__OPTIONS__location": "/mnt/storage"})

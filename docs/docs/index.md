@@ -22,10 +22,11 @@ directory tree without holding an HTTP request open for minutes.
   `FsNode.id`, while reading and browser URLs stay path-based. API responses carry both: `id`/`parent_id`/
   `ancestors` for navigation and a derived `path` for display.
 - **Paths are logical, not physical.** A path like `/projects/2026/report.pdf` identifies a node in Polyfile's
-  tree. Where that file actually lives is decided by the node's `FsStorage` and its backend.
-- **Storage is a configuration detail.** Each user can be assigned an `FsStorage` with its own backend and options.
-  A single installation can therefore serve several independent storage roots, and moving to a new backend is an
-  implementation task rather than an API change.
+  tree. Where that file actually lives is decided by the node's `storage_key` and the backend configured under
+  it in `STORAGE_BACKENDS`.
+- **Storage is configuration, not state.** Backends live in the `STORAGE_BACKENDS` setting (overridable from `.env`);
+  nodes reference them by key. A single installation can therefore serve several independent storage roots, and
+  moving to a new backend is an implementation task rather than an API change.
 - **Uploads are explicit two-step transfers.** Creating a file returns a `TempUpload` token and an upload URL; the
   raw bytes are sent separately. That keeps metadata creation, validation, MD5 calculation, MIME detection and the
   actual transfer under the application's control. Replacing a file reuses its node and writes new bytes to a fresh
@@ -48,7 +49,7 @@ directory tree without holding an HTTP request open for minutes.
   IP address, user agent and timestamp.
 - **Recursive deletion worker** — batch processing, `select_for_update(skip_locked=True)`, stale-job recovery,
   retries and graceful shutdown.
-- **Django admin integration** — manage users, assign storages, and inspect files, directories and shares.
+- **Django admin integration** — manage users and inspect files, directories and shares.
 - **Cross-platform guardrails** — path length under 260 characters, filenames up to 255 characters, and a
   forbidden-character set that keeps names valid on Windows, macOS, Linux and object storage.
 
@@ -56,7 +57,7 @@ directory tree without holding an HTTP request open for minutes.
 
 | Layer | Responsibility | Where to read more |
 | --- | --- | --- |
-| Data model | `FsNode` tree, `FsStorage` configuration, upload and deletion state | [Models & data model](system_core/models_data_model.md) |
+| Data model | `FsNode` tree, per-node storage keys, upload and deletion state | [Models & data model](system_core/models_data_model.md) |
 | Storage | Reading, writing and deleting bytes through `FsBackendBase` | [Storage backends](system_core/storage_backends.md) |
 | API | Authenticated path-based endpoints for the SPA and integrations | [API reference](operations/api_reference.md) |
 | Sharing | Public share lifecycle and HMAC-signed download tokens | [Sharing & signed tokens](system_core/sharing_signed_tokens.md) |
@@ -86,8 +87,8 @@ uv run python manage.py run_deletion_worker
 and create a deletion job, but the physical files are never removed and the jobs stay pending. The worker also
 drains objects queued by file replacement, which are no longer referenced by any node.
 
-Open `http://127.0.0.1:8000`, sign in, and assign an `FsStorage` to your user in the Django admin before creating
-files. The full sequence, including the wheel-based installation, is in
+Open `http://127.0.0.1:8000` and sign in — out of the box files are written to the single `local` backend rooted at
+`POLYFILE_DATA_DIR/storage`. The full sequence, including the wheel-based installation, is in
 [Installation & configuration](operations/installation.md).
 
 ## Popular sections
@@ -99,7 +100,7 @@ files. The full sequence, including the wheel-based installation, is in
 - [Security](system_core/security.md) — the threats Polyfile is designed to resist and the rules every feature follows.
 
 ### Core concepts
-- [Models & data model](system_core/models_data_model.md) — `FsNode`, `FsStorage`, `TempUpload` and CTE-based paths.
+- [Models & data model](system_core/models_data_model.md) — `FsNode`, `TempUpload` and CTE-based paths.
 - [Storage backends](system_core/storage_backends.md) — how bytes are stored, uploaded, downloaded and deleted.
 - [Sharing & signed tokens](system_core/sharing_signed_tokens.md) — how public links stay compact and tamper-resistant.
 - [Recursive deletion & background jobs](system_core/recursive_deletion_background_jobs.md) — why deletes are jobs and how the worker runs them.

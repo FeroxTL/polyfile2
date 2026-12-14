@@ -1,7 +1,7 @@
 """Lazy generation and local caching of FsNode preview images.
 
 Previews are derived, ephemeral data. They live in a local cache directory
-(``POLYFILE_PREVIEW_DIR``) — never in user ``FsStorage`` backends — keyed by a
+(``POLYFILE_PREVIEW_DIR``) — never in user storage backends — keyed by a
 content fingerprint (``FsNode.md5`` with a node/timestamp fallback), so
 renames and moves keep URLs stable while replacements invalidate implicitly.
 Stale entries are removed by the ``purge_expired_previews`` command.

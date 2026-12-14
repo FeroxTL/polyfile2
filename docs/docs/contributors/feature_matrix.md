@@ -40,7 +40,8 @@ Everything else committed for this release is tracked in the
 | **Authentication** | Temporary IP ban after repeated failed logins | Planned | |
 | **Authentication** | Password reset | Planned | |
 | **Authentication** | OAuth2 / custom auth | Ideas | |
-| **Storage** | Local filesystem backend (`FileSystemBackend`) | Done | Reference backend |
+| **Storage** | Local filesystem backend (`FileSystemBackend`) | Done | Reference backend; out-of-the-box `local` key under `POLYFILE_DATA_DIR/storage` |
+| **Storage** | Multiple backends per installation | Done | Any number of keys in `STORAGE_BACKENDS`, configurable via `.env`; nodes are placed by `resolve_storage_key(owner)` at creation |
 | **Storage** | S3 / cloud backends | Planned | Via `django-storages` |
 | **Storage** | Proxy storage (read from backend) | Planned | |
 | **Storage** | Migration between backends | Planned | |
@@ -74,7 +75,7 @@ Everything else committed for this release is tracked in the
 | **File management** | Access tokens with per-node permissions | Planned | |
 | **File management** | User settings | Planned | |
 | **File management** | Toasts for completed actions | Planned | |
-| **File management** | Initial setup wizard | Planned | For first superuser and `FsStorage` |
+| **File management** | Initial setup wizard | Planned | For the initial superuser |
 | **File management** | Continuous session renewal | Planned | |
 | **Search** | Search across file names and content | Planned | |
 | **SPA** | Web file manager | Done | Mithril.js SPA, Bootstrap 5 |
@@ -86,7 +87,7 @@ Everything else committed for this release is tracked in the
 | **Background tasks** | Django management commands | Done | `run_deletion_worker`, `run_archive_worker`, `purge_expired_trash`, `purge_expired_previews` |
 | **Background tasks** | Celery integration | N/A | Not used; tasks use Django management commands |
 | **Background tasks** | Sending email | Planned | |
-| **Security** | Path traversal protection | Done | Validated against `FsStorage` root |
+| **Security** | Path traversal protection | Done | Name validation rejects `.`, `..` and forbidden characters; path resolution stays within owner trees and configured backend locations |
 | **Security** | IDOR protection | Done | `FsNode` access validated against owner |
 | **Security** | Input sanitization of file names | Done | Cross-platform safe regex |
 | **Security** | Signed download tokens | Done | HMAC-SHA256, Base36 encoded |

@@ -16,21 +16,46 @@ default; use `POLYFILE_ENV_FILE` to point to another file.
 
 ## Runtime Paths
 
-| Variable            | Type   | Default                      | Description                                                                 |
-|---------------------|--------|------------------------------|-----------------------------------------------------------------------------|
-| `POLYFILE_DATA_DIR` | `path` | `<cwd>/local`                | Root for the SQLite database, static files, media, and directory archives.  |
-| `POLYFILE_ENV_FILE` | `path` | `<cwd>/.env`                 | Path to the `.env` file loaded at startup.                                  |
-| `STATIC_ROOT`       | `path` | `<POLYFILE_DATA_DIR>/static` | Destination for `collectstatic`. Serve this directory in production.        |
-| `MEDIA_ROOT`        | `path` | `<POLYFILE_DATA_DIR>/media`  | Default media root. Actual file storage is configured per `FsStorage`.      |
+| Variable            | Type   | Default                      | Description                                                                                   |
+|---------------------|--------|------------------------------|-----------------------------------------------------------------------------------------------|
+| `POLYFILE_DATA_DIR` | `path` | `<cwd>/local`                | Root for the SQLite database, static files, media, and directory archives.                    |
+| `POLYFILE_ENV_FILE` | `path` | `<cwd>/.env`                 | Path to the `.env` file loaded at startup.                                                    |
+| `STATIC_ROOT`       | `path` | `<POLYFILE_DATA_DIR>/static` | Destination for `collectstatic`. Serve this directory in production.                          |
+| `MEDIA_ROOT`        | `path` | `<POLYFILE_DATA_DIR>/media`  | Default media root. User file storage uses the backends configured via `STORAGE_BACKENDS__*`. |
 
 Runtime data must stay outside `site-packages`; otherwise package upgrades can overwrite it
 and the package directory may be read-only. The default `<cwd>/local` keeps the working
 directory clean; set `POLYFILE_DATA_DIR` to an absolute, persistent path in production.
 
+## Storage backends
+
+Backends are defined by a family of variables. Any `STORAGE_BACKENDS__*` variable switches
+the whole configuration from the built-in default to the environment-driven one:
+
+```env
+STORAGE_BACKENDS__local__BACKEND=polyfile.contrib.backends.file_system_backend.backend.FileSystemBackend
+STORAGE_BACKENDS__local__OPTIONS__location=/mnt/storage
+STORAGE_BACKENDS__local__OPTIONS__upload_to=%Y/%m/%d/
+```
+
+| Variable                                     | Type  | Description                                                |
+|----------------------------------------------|-------|------------------------------------------------------------|
+| `STORAGE_BACKENDS__<key>__BACKEND`           | `str` | Dotted path of the backend class for key `<key>`.          |
+| `STORAGE_BACKENDS__<key>__OPTIONS__<option>` | `str` | One option of that backend's constructor, e.g. `location`. |
+
+Rules enforced at startup (`ImproperlyConfigured` otherwise):
+
+- Only the two forms above are accepted; bare `STORAGE_BACKENDS=...` is rejected.
+- Segment case is ignored — storage keys, field names and option names are normalized to lowercase (Windows uppercases every variable name), values keep their text.
+- Every key must define a `BACKEND`.
+- A restart is required after changing them; backends are not managed in the database or admin.
+
+The parser lives in `polyfile.core.utils.read_storage_backends()`. See [Storage backends](../system_core/storage_backends.md) for the default configuration and what node-level `storage_key` means.
+
 ## Directory Archives
 
 Directory downloads are built asynchronously into a ZIP archive. Archives are stored outside
-`MEDIA_ROOT`/`FsStorage` so they keep a separate lifecycle and access policy.
+the user-storage backends so they keep a separate lifecycle and access policy.
 
 | Variable                        | Type   | Default                        | Description                                                                                             |
 |---------------------------------|--------|--------------------------------|---------------------------------------------------------------------------------------------------------|

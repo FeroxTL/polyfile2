@@ -17,8 +17,8 @@ from polyfile.apps.storage.factories import (
     FsNodeArchiveJobFactory,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
+    use_storage,
 )
-from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.management.archive_job_strategies import (
     RelationalArchiveClaimStrategy,
     SQLiteArchiveClaimStrategy,
@@ -28,7 +28,6 @@ from polyfile.apps.storage.management.commands.run_archive_worker import (
 )
 from polyfile.apps.storage.models import (
     FsNodeArchiveJob,
-    FsStorage,
 )
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
@@ -118,30 +117,23 @@ class ArchiveWorkerTests(TestCase):
         self.settings_override.enable()
         self.addCleanup(self.settings_override.disable)
 
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.source_dir.name, "upload_to": ""},
+        self.storage = self.enterContext(
+            use_storage(self.source_dir.name, backend=get_storage_path(FileSystemBackend))
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.user = UserFactory(storage=self.storage)
+        self.user = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
         self.subdir = FsNodeDirectoryFactory(
             name="sub",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.empty_dir = FsNodeDirectoryFactory(
             name="empty",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         self.file1 = self._create_file("a.txt", b"aaa", parent=self.root)
@@ -153,7 +145,6 @@ class ArchiveWorkerTests(TestCase):
             name=name,
             object_key=name,
             owner=self.user,
-            storage=self.storage,
             parent=parent,
             size=len(content),
             md5=hashlib.md5(content).hexdigest(),
@@ -282,7 +273,6 @@ class ArchiveWorkerTests(TestCase):
             name="empty.txt",
             object_key="",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=0,
         )

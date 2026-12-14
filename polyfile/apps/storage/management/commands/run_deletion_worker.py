@@ -280,7 +280,7 @@ class DeletionWorker(BaseCommand):
                     continue
                 outbox.append(
                     PendingObjectDeletion(
-                        storage_id=ref.storage_id,
+                        storage_key=ref.storage_key,
                         object_key=ref.key,
                         node_uuid=node.pk,
                     )
@@ -312,14 +312,14 @@ class DeletionWorker(BaseCommand):
         if not rows:
             return
 
-        by_storage: dict[int, list[PendingObjectDeletion]] = {}
+        by_storage: dict[str, list[PendingObjectDeletion]] = {}
         for row in rows:
-            by_storage.setdefault(row.storage_id, []).append(row)
+            by_storage.setdefault(row.storage_key, []).append(row)
 
         successful_ids: list[int] = []
-        for storage_id, entries in by_storage.items():
+        for storage_key, entries in by_storage.items():
             try:
-                storage = fs_storages[storage_id]
+                storage = fs_storages[storage_key]
             except Exception as exc:  # noqa: BLE001 - backend initialization can raise arbitrary errors
                 self._mark_outbox_failure(entries, exc)
                 continue

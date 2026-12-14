@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 
 class StorageObjectRef(NamedTuple):
-    """Immutable reference to one physical object: storage id plus object key.
+    """Immutable reference to one physical object: storage key plus object key.
 
     Some rows must outlive the ``FsNode`` they describe (archive manifests and
     the deletion outbox), so they store the pair as two plain columns. Use the
@@ -12,5 +12,5 @@ class StorageObjectRef(NamedTuple):
     around separately.
     """
 
-    storage_id: int
+    storage_key: str
     key: str

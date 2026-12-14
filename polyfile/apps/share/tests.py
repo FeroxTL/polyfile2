@@ -22,7 +22,7 @@ from polyfile.apps.share.utils import (
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
+    use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.models import FsNode
@@ -36,38 +36,32 @@ class ShareBaseTest(TestCase):
     def setUp(self) -> None:
         """Set up a real local-disk storage, users and a small tree."""
         super().setUp()
-        self.temp_dir = self.enterContext(tempfile.TemporaryDirectory())
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
 
         self.owner = UserFactory(username="share_owner")
 
-        self.storage = StorageFactory(
-            backend=get_storage_path(FileSystemBackend),
-            options={
-                "location": str(self.temp_dir),
-                "upload_to": "",
-            },
+        self.storage = self.enterContext(
+            use_storage(self.temp_dir.name, backend=get_storage_path(FileSystemBackend)),
         )
 
         self.root_dir = FsNodeDirectoryFactory(
             name="root_dir",
             owner=self.owner,
-            storage=self.storage,
         )
         self.child_file = FsNodeFileFactory(
             name="notes.txt",
             owner=self.owner,
             size=5,
-            storage=self.storage,
             parent=self.root_dir,
             mime_type="text/plain",
         )
         self.child_file.object_key = "notes.txt"
         self.child_file.save(update_fields=["object_key"])
-        fs_storages[self.child_file.storage_id].save("notes.txt", BytesIO(b"hello"))
+        fs_storages[self.child_file.storage_key].save("notes.txt", BytesIO(b"hello"))
         self.child_dir = FsNodeDirectoryFactory(
             name="nested",
             owner=self.owner,
-            storage=self.storage,
             parent=self.root_dir,
         )
 
@@ -213,7 +207,7 @@ class ShareCreateByIdTests(ShareBaseTest):
 
     def test_create_share_for_foreign_node_is_not_found(self) -> None:
         foreign = FsNodeDirectoryFactory(
-            name="foreign", owner=self.other_user, storage=self.storage,
+            name="foreign", owner=self.other_user,
         )
         response = self._create({"node_id": str(foreign.pk)})
         self.assertEqual(response.status_code, 404)
@@ -447,7 +441,7 @@ class ShareDetailApiTests(ShareBaseTest):
         share = SharedNodeFactory(owner=self.owner, root_fs_node=self.root_dir)
 
         outside_dir = FsNodeDirectoryFactory(
-            name="outside", owner=self.owner, storage=self.storage
+            name="outside", owner=self.owner
         )
         self.child_file.parent_id = outside_dir.pk
         self.child_file.save(update_fields=["parent_id"])
@@ -460,14 +454,13 @@ class ShareDetailApiTests(ShareBaseTest):
         sibling = FsNodeFileFactory(
             name="sibling.txt",
             owner=self.owner,
-            storage=self.storage,
             parent=self.root_dir,
             mime_type="text/plain",
             size=len(b"sib"),
         )
         sibling.object_key = "sibling.txt"
         sibling.save(update_fields=["object_key"])
-        fs_storages[sibling.storage_id].save("sibling.txt", BytesIO(b"sib"))
+        fs_storages[sibling.storage_key].save("sibling.txt", BytesIO(b"sib"))
 
         sibling_response = self.client.get(share_download_url(share.token, sibling.pk))
         self.assertEqual(sibling_response.status_code, 200)
@@ -575,13 +568,12 @@ class ShareDetailApiTests(ShareBaseTest):
             name="notes1.txt",
             owner=self.owner,
             size=5,
-            storage=self.storage,
             parent=self.child_dir,
             mime_type="text/plain",
         )
         nested_node.object_key = "notes1.txt"
         nested_node.save(update_fields=["object_key"])
-        fs_storages[nested_node.storage_id].save("notes1.txt", BytesIO(b"hello"))
+        fs_storages[nested_node.storage_key].save("notes1.txt", BytesIO(b"hello"))
 
         self.client.logout()
         response = self.client.get(self._api_url(share.token, f"/{self.child_dir.name}"))
@@ -656,14 +648,13 @@ class SharePreviewTests(ShareBaseTest):
             name="photo.jpg",
             owner=self.owner,
             size=len(buffer.getvalue()),
-            storage=self.storage,
             parent=self.root_dir,
             mime_type="image/jpeg",
             md5="p" * 32,
         )
         self.image_node.object_key = "photo.jpg"
         self.image_node.save(update_fields=["object_key"])
-        fs_storages[self.image_node.storage_id].save("photo.jpg", buffer)
+        fs_storages[self.image_node.storage_key].save("photo.jpg", buffer)
 
         share = SharedNodeFactory(owner=self.owner, root_fs_node=self.root_dir)
         self.share = share
@@ -727,7 +718,7 @@ class SharePreviewTests(ShareBaseTest):
     def test_moved_out_of_subtree_is_rejected(self) -> None:
         """A signed preview URL stops working once the node leaves the subtree."""
         outside_dir = FsNodeDirectoryFactory(
-            name="outside", owner=self.owner, storage=self.storage
+            name="outside", owner=self.owner
         )
         self.image_node.parent_id = outside_dir.pk
         self.image_node.save(update_fields=["parent_id"])

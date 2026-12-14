@@ -1,5 +1,6 @@
 """Small helpers shared by core modules."""
 
+from collections.abc import Mapping
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Final
@@ -25,6 +26,13 @@ _DURATION_UNITS: Final[dict[str, int]] = {
 
 _SIZE_UNITS_BY_LENGTH: Final[tuple[str, ...]] = tuple(
     sorted(_SIZE_UNITS, key=len, reverse=True),
+)
+
+_STORAGE_BACKENDS_PREFIX: Final[str] = "STORAGE_BACKENDS"
+
+_STORAGE_BACKENDS_EXPECTED: Final[str] = (
+    "expected STORAGE_BACKENDS__<key>__BACKEND "
+    "or STORAGE_BACKENDS__<key>__OPTIONS__<option>"
 )
 
 
@@ -72,3 +80,40 @@ def parse_size(value: str | int) -> int:
         raise ValueError(f"Invalid size: {value!r}")
 
     return int(amount * multiplier)
+
+
+def read_storage_backends(environ: Mapping[str, str]) -> dict[str, dict]:
+    """Read ``STORAGE_BACKENDS`` from ``STORAGE_BACKENDS__<key>__<field>`` variables.
+
+    ``BACKEND`` and ``OPTIONS__<option>`` are the only accepted fields; options
+    are a flat dict and values stay strings. Segment case is ignored (Windows
+    reports every variable name uppercased). Returns ``{}`` when nothing is
+    configured.
+    """
+    storages: dict[str, dict] = {}
+    for var, value in environ.items():
+        upper = var.upper()
+        if upper == _STORAGE_BACKENDS_PREFIX:
+            raise ValueError(
+                f"{var}: a dict cannot be set from the environment, "
+                "use STORAGE_BACKENDS__<key>__BACKEND"
+            )
+        if not upper.startswith(_STORAGE_BACKENDS_PREFIX + "__"):
+            continue
+        key, _, rest = var[len(_STORAGE_BACKENDS_PREFIX) + 2:].partition("__")
+        field, _, option = rest.partition("__")
+        if not key or not field or "__" in option:
+            raise ValueError(f"{var}: {_STORAGE_BACKENDS_EXPECTED}")
+
+        if field.upper() == "BACKEND" and not option:
+            storages.setdefault(key.lower(), {})["BACKEND"] = value.strip()
+        elif field.upper() == "OPTIONS" and option:
+            block = storages.setdefault(key.lower(), {})
+            block.setdefault("OPTIONS", {})[option.lower()] = value.strip()
+        else:
+            raise ValueError(f"{var}: {_STORAGE_BACKENDS_EXPECTED}")
+
+    for key, block in storages.items():
+        if not block.get("BACKEND"):
+            raise ValueError(f"{_STORAGE_BACKENDS_PREFIX}__{key}__BACKEND is required")
+    return storages

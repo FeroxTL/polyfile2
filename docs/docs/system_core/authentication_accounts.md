@@ -6,7 +6,7 @@ Polyfile uses a custom user model: `apps.accounts.models.User`, which extends Dj
 
 Key aspects:
 
-- **Storage assignment**: Each user can be linked to a [FsStorage](models_data_model.md#fsstorage) via the `storage` ForeignKey (`null`/`blank` allowed, `on_delete=SET_NULL`). This determines which storage backend/filesystem root the user's files live in.
+- **Storage placement**: `User.storage_key` names the [backend](storage_backends.md) the user's new nodes are written to. It defaults to the first configured key of `STORAGE_BACKENDS`. Changing it affects only files created afterwards — existing files keep their key.
 - **Display name**: The `full_name` property returns a combined first/last name or falls back to username.
 - **Ownership**: [FsNode](models_data_model.md#fsnode) objects are owned by users; all file operations must validate ownership ([Security](security.md)).
 
@@ -41,14 +41,14 @@ key hashes can be rotated independently of `SECRET_KEY`.
 
 ## Storage requirements for file operations
 
-Many file operations require the user to have a configured storage:
+Node creation needs a usable storage key on the user:
 
-- Creating directories ([mkdir](../operations/api_reference.md#create-directory)) and files ([touch/initiate upload](../operations/api_reference.md#initiate-file-upload)) check `user.storage_id` and raise `InvalidUserStorageError` if missing.
-- This ensures files are created in a valid backend location rather than failing unpredictably.
+- Every write ([mkdir](../operations/api_reference.md#create-directory), [touch/initiate upload](../operations/api_reference.md#initiate-file-upload)) goes through `resolve_storage_key(owner)`. An empty or unknown `User.storage_key` raises `InvalidUserStorageError` with an actionable message.
+- This ensures files are created on a backend that exists in configuration rather than failing unpredictably deep inside a backend call.
 
 ## Administration
 
-The Django admin (`/admin/`) allows administrators to manage users, assign storages, and manage [FsNode](models_data_model.md), [shares](sharing_signed_tokens.md), and related objects. Storage settings/forms are available in admin as noted in the [Feature Matrix](../contributors/feature_matrix.md).
+The Django admin (`/admin/`) allows administrators to manage users and [FsNode](models_data_model.md), [shares](sharing_signed_tokens.md), and related objects. Backends themselves live in the `STORAGE_BACKENDS` setting (see [Storage backends](storage_backends.md)), not in the database or admin forms.
 
 ## Related docs
 - [Models & data model](models_data_model.md)

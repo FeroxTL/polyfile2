@@ -11,19 +11,19 @@ from django.conf import settings
 from django.core.management import call_command
 from django.db import DatabaseError
 from django.db.models.manager import Manager
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeArchiveItemFactory,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
     TestFsBackend,
+    use_storage,
 )
-from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.management.commands.run_deletion_worker import DeletionWorker
 from polyfile.apps.storage.management.job_strategies import (
     JobStrategyFactory,
@@ -33,7 +33,6 @@ from polyfile.apps.storage.management.job_strategies import (
 from polyfile.apps.storage.models import (
     FsNode,
     FsNodeDeletionJob,
-    FsStorage,
     PendingObjectDeletion,
 )
 from polyfile.apps.storage.utils import remove_fs_node
@@ -63,20 +62,6 @@ class FailingDeleteBackend(TestFsBackend):
         raise OSError("storage is unavailable")
 
 
-class PartialFailingDeleteBackend(TestFsBackend):
-    """Test backend that fails only on files with 'stuck' in the name."""
-
-    def delete_many(self, names) -> dict[str, bool | Exception]:
-        return {
-            name: OSError("storage is unavailable") if "stuck" in name else True
-            for name in names
-        }
-
-    def delete(self, name) -> None:
-        if "stuck" in name:
-            raise OSError("storage is unavailable")
-
-
 class SuccessfulDeleteBackend(TestFsBackend):
     """Test backend that reports every object as deleted."""
 
@@ -89,8 +74,8 @@ class SuccessfulDeleteBackend(TestFsBackend):
 
 class JobStrategyTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
 
     def test_factory_selects_strategy_for_database_engine(self) -> None:
         """Verify that the correct JobStrategy is selected based on the Django database engine."""
@@ -169,8 +154,8 @@ class JobStrategyTests(TestCase):
 
 class DeletionWorkerClaimTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
 
     def _create_job(self, status=FsNodeDeletionJob.Status.PENDING, **kwargs) -> FsNodeDeletionJob:
         return FsNodeDeletionJob.objects.create(
@@ -306,8 +291,8 @@ class DeletionWorkerReanimationTests(TestCase):
     lock_timeout = 300
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
 
     def _create_running_job(self, *, locked_until, attempts=1, **kwargs) -> FsNodeDeletionJob:
         return FsNodeDeletionJob.objects.create(
@@ -395,9 +380,9 @@ class DeletionWorkerReanimationTests(TestCase):
                 self.assertEqual(job.status, status)
 
     def test_worker_recovers_and_processes_a_stale_job(self) -> None:
-        root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        root = FsNodeDirectoryFactory(name="root", owner=self.user)
         FsNodeFileFactory(
-            name="file.txt", owner=self.user, storage=self.storage, parent=root, size=3,
+            name="file.txt", owner=self.user, parent=root, size=3,
         )
         job = remove_fs_node(self.user, root.pk)
         FsNodeDeletionJob.objects.filter(pk=job.pk).update(
@@ -414,9 +399,9 @@ class DeletionWorkerReanimationTests(TestCase):
         self.assertEqual(FsNode.objects.filter(deletion_job=job).count(), 0)
 
     def test_worker_does_not_revive_a_job_that_exhausted_attempts(self) -> None:
-        root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        root = FsNodeDirectoryFactory(name="root", owner=self.user)
         FsNodeFileFactory(
-            name="file.txt", owner=self.user, storage=self.storage, parent=root, size=3,
+            name="file.txt", owner=self.user, parent=root, size=3,
         )
         job = remove_fs_node(self.user, root.pk)
         FsNodeDeletionJob.objects.filter(pk=job.pk).update(
@@ -455,20 +440,20 @@ class DeletionWorkerReanimationTests(TestCase):
 
 class DeletionWorkerProcessingTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.subdir = FsNodeDirectoryFactory(
-            name="sub", owner=self.user, storage=self.storage, parent=self.root,
+            name="sub", owner=self.user, parent=self.root,
         )
         self.file1 = FsNodeFileFactory(
-            name="f1.txt", owner=self.user, storage=self.storage, parent=self.root, size=10,
+            name="f1.txt", owner=self.user, parent=self.root, size=10,
         )
         self.file2 = FsNodeFileFactory(
-            name="f2.txt", owner=self.user, storage=self.storage, parent=self.subdir, size=20,
+            name="f2.txt", owner=self.user, parent=self.subdir, size=20,
         )
         self.empty_dir = FsNodeDirectoryFactory(
-            name="empty", owner=self.user, storage=self.storage, parent=self.subdir,
+            name="empty", owner=self.user, parent=self.subdir,
         )
 
     def test_deletes_the_whole_subtree_and_completes_the_job(self) -> None:
@@ -500,11 +485,10 @@ class DeletionWorkerProcessingTests(TestCase):
             parent = FsNodeDirectoryFactory(
                 name=f"level-{index}",
                 owner=self.user,
-                storage=self.storage,
                 parent=parent,
             )
         FsNodeFileFactory(
-            name="deep.txt", owner=self.user, storage=self.storage, parent=parent, size=1,
+            name="deep.txt", owner=self.user, parent=parent, size=1,
         )
         job = remove_fs_node(self.user, self.root.pk)
 
@@ -519,7 +503,6 @@ class DeletionWorkerProcessingTests(TestCase):
             FsNodeFileFactory(
                 name=f"bulk-{index}.txt",
                 owner=self.user,
-                storage=self.storage,
                 parent=self.subdir,
                 size=index,
             )
@@ -534,10 +517,10 @@ class DeletionWorkerProcessingTests(TestCase):
 
     def test_worker_does_not_delete_active_nodes_outside_the_job(self) -> None:
         active_dir = FsNodeDirectoryFactory(
-            name="keep", owner=self.user, storage=self.storage,
+            name="keep", owner=self.user,
         )
         active_file = FsNodeFileFactory(
-            name="keep.txt", owner=self.user, storage=self.storage, parent=active_dir, size=5,
+            name="keep.txt", owner=self.user, parent=active_dir, size=5,
         )
         job = remove_fs_node(self.user, self.root.pk)
 
@@ -554,10 +537,10 @@ class DeletionWorkerProcessingTests(TestCase):
         """Verify that the 'once' worker only affects what it's supposed to and leaves other pending jobs untouched."""
         first_job = remove_fs_node(self.user, self.root.pk)
         keep_dir = FsNodeDirectoryFactory(
-            name="keep", owner=self.user, storage=self.storage,
+            name="keep", owner=self.user,
         )
         keep_file = FsNodeFileFactory(
-            name="keep.txt", owner=self.user, storage=self.storage, parent=keep_dir, size=5,
+            name="keep.txt", owner=self.user, parent=keep_dir, size=5,
         )
         second_job = remove_fs_node(self.user, keep_dir.pk)
         FsNodeDeletionJob.objects.filter(pk=second_job.pk).update(
@@ -663,14 +646,14 @@ class DeletionWorkerProcessingTests(TestCase):
 
 class DeletionWorkerProgressTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.file1 = FsNodeFileFactory(
-            name="f1.txt", owner=self.user, storage=self.storage, parent=self.root, size=11,
+            name="f1.txt", owner=self.user, parent=self.root, size=11,
         )
         self.file2 = FsNodeFileFactory(
-            name="f2.txt", owner=self.user, storage=self.storage, parent=self.root, size=31,
+            name="f2.txt", owner=self.user, parent=self.root, size=31,
         )
 
     def test_worker_calculates_total_nodes_when_job_has_no_totals(self) -> None:
@@ -687,7 +670,7 @@ class DeletionWorkerProgressTests(TestCase):
     def test_directory_only_job_has_node_progress(self) -> None:
         """Verify node progress for an empty directory."""
         empty_dir = FsNodeDirectoryFactory(
-            name="empty", owner=self.user, storage=self.storage, parent=self.root,
+            name="empty", owner=self.user, parent=self.root,
         )
         job = remove_fs_node(self.user, empty_dir.pk)
 
@@ -703,15 +686,11 @@ class DeletionWorkerStorageTests(TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.temp_dir.name, "upload_to": ""},
+        self.storage = self.enterContext(
+            use_storage(self.temp_dir.name, backend=get_storage_path(FileSystemBackend))
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
 
     def _create_file_node(self, name: str, content: bytes, parent=None) -> FsNode:
         path = Path(self.temp_dir.name, name)
@@ -720,7 +699,6 @@ class DeletionWorkerStorageTests(TestCase):
             name=name,
             object_key=name,
             owner=self.user,
-            storage=self.storage,
             parent=parent or self.root,
             size=len(content),
         )
@@ -745,7 +723,6 @@ class DeletionWorkerStorageTests(TestCase):
             name="already-gone.txt",
             object_key="already-gone.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=4,
         )
@@ -760,15 +737,14 @@ class DeletionWorkerStorageTests(TestCase):
 
 class DeletionWorkerStorageFailureTests(TestCase):
     def setUp(self) -> None:
-        self.storage = FsStorage.objects.create(
-            name="Failing storage",
-            backend=get_storage_path(FailingDeleteBackend),
-            options={},
+        self.storage = self.enterContext(
+            use_storage(
+                tempfile.mkdtemp(),
+                backend=get_storage_path(FailingDeleteBackend),
+            ),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
 
     def test_storage_failure_keeps_outbox_for_retry(self) -> None:
         """A failed storage delete leaves an outbox row, not an orphan object."""
@@ -776,7 +752,6 @@ class DeletionWorkerStorageFailureTests(TestCase):
             name="stuck.txt",
             object_key="stuck.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=5,
         )
@@ -789,7 +764,7 @@ class DeletionWorkerStorageFailureTests(TestCase):
         self.assertFalse(FsNode.objects.filter(pk=node.pk).exists())
 
         outbox = PendingObjectDeletion.objects.get(
-            storage_id=self.storage.pk,
+            storage_key=self.storage,
             object_key="stuck.txt",
         )
         self.assertEqual(outbox.attempts, 1)
@@ -797,17 +772,23 @@ class DeletionWorkerStorageFailureTests(TestCase):
 
     def test_storage_failure_does_not_block_healthy_storage_nodes(self) -> None:
         """Files from healthy storage are removed even if another storage fails."""
-        healthy_storage = FsStorage.objects.create(
-            name="Healthy storage",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": tempfile.mkdtemp(), "upload_to": ""},
+        healthy_storage = "healthy"
+        self.enterContext(
+            override_settings(
+                STORAGE_BACKENDS={
+                    **settings.STORAGE_BACKENDS,
+                    healthy_storage: {
+                        "BACKEND": get_storage_path(FileSystemBackend),
+                        "OPTIONS": {"location": tempfile.mkdtemp(), "upload_to": ""},
+                    },
+                },
+            ),
         )
-        fs_storages.clear()
         FsNodeFileFactory(
             name="healthy.txt",
             object_key="healthy.txt",
             owner=self.user,
-            storage=healthy_storage,
+            storage_key=healthy_storage,
             parent=self.root,
             size=5,
         )
@@ -815,7 +796,6 @@ class DeletionWorkerStorageFailureTests(TestCase):
             name="stuck.txt",
             object_key="stuck.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=5,
         )
@@ -829,69 +809,34 @@ class DeletionWorkerStorageFailureTests(TestCase):
         self.assertFalse(FsNode.objects.filter(pk=stuck_file.pk).exists())
         self.assertFalse(
             PendingObjectDeletion.objects.filter(
-                storage_id=healthy_storage.pk,
+                storage_key=healthy_storage,
                 object_key="healthy.txt",
             ).exists()
         )
         self.assertTrue(
             PendingObjectDeletion.objects.filter(
-                storage_id=self.storage.pk,
+                storage_key=self.storage,
                 object_key="stuck.txt",
             ).exists()
         )
-
-    # def test_partial_storage_failure_deletes_only_successful_files(self) -> None:
-    #     """Only FsNode rows for successfully deleted files are removed from DB."""
-    #     partial_storage = FsStorage.objects.create(
-    #         name="Partial storage",
-    #         backend=get_storage_path(PartialFailingDeleteBackend),
-    #         options={},
-    #     )
-    #     fs_storages.clear()
-    #     ok_file = FsNodeFileFactory(
-    #         name="ok.txt",
-    #         object_key="ok.txt",
-    #         owner=self.user,
-    #         storage=partial_storage,
-    #         parent=self.root,
-    #         size=5,
-    #     )
-    #     stuck_file = FsNodeFileFactory(
-    #         name="stuck.txt",
-    #         object_key="stuck.txt",
-    #         owner=self.user,
-    #         storage=partial_storage,
-    #         parent=self.root,
-    #         size=5,
-    #     )
-    #     job = remove_fs_node(self.user, self.root.pk)
-    #
-    #     run_worker()
-    #
-    #     job.refresh_from_db()
-    #     self.assertEqual(job.status, FsNodeDeletionJob.Status.FAILED)
-    #     self.assertFalse(FsNode.objects.filter(pk=ok_file.pk).exists())
-    #     self.assertTrue(FsNode.objects.filter(pk=stuck_file.pk).exists())
 
 
 class DeletionWorkerProtectionTests(TestCase):
     """Deletion must back off while an archive manifest still references a node."""
 
     def setUp(self) -> None:
-        self.storage = FsStorage.objects.create(
-            name="Protecting storage",
-            backend=get_storage_path(SuccessfulDeleteBackend),
-            options={},
+        self.storage = self.enterContext(
+            use_storage(
+                tempfile.mkdtemp(),
+                backend=get_storage_path(SuccessfulDeleteBackend),
+            ),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.file = FsNodeFileFactory(
             name="protected.txt",
             object_key="protected.txt",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             size=5,
         )
@@ -936,18 +881,14 @@ class DeletionWorkerOutboxTests(TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
-        self.storage = FsStorage.objects.create(
-            name="Outbox storage",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.temp_dir.name, "upload_to": ""},
+        self.storage = self.enterContext(
+            use_storage(self.temp_dir.name, backend=get_storage_path(FileSystemBackend)),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
     def test_outbox_is_drained_without_a_deletion_job(self) -> None:
         Path(self.temp_dir.name, "orphan.txt").write_bytes(b"orphan")
         PendingObjectDeletion.objects.create(
-            storage_id=self.storage.pk,
+            storage_key=self.storage,
             object_key="orphan.txt",
         )
 
@@ -958,7 +899,7 @@ class DeletionWorkerOutboxTests(TestCase):
 
     def test_missing_object_is_treated_as_success(self) -> None:
         PendingObjectDeletion.objects.create(
-            storage_id=self.storage.pk,
+            storage_key=self.storage,
             object_key="missing.txt",
         )
 
@@ -967,14 +908,20 @@ class DeletionWorkerOutboxTests(TestCase):
         self.assertFalse(PendingObjectDeletion.objects.exists())
 
     def test_failed_outbox_entry_is_retried_on_next_run(self) -> None:
-        failing_storage = FsStorage.objects.create(
-            name="Failing outbox storage",
-            backend=get_storage_path(FailingDeleteBackend),
-            options={},
+        failing_storage = "failing"
+        self.enterContext(
+            override_settings(
+                STORAGE_BACKENDS={
+                    **settings.STORAGE_BACKENDS,
+                    failing_storage: {
+                        "BACKEND": get_storage_path(FailingDeleteBackend),
+                        "OPTIONS": {},
+                    },
+                },
+            ),
         )
-        fs_storages.clear()
         PendingObjectDeletion.objects.create(
-            storage_id=failing_storage.pk,
+            storage_key=failing_storage,
             object_key="stuck.txt",
         )
 
@@ -992,9 +939,9 @@ class DeletionWorkerOutboxTests(TestCase):
 
 class DeletionWorkerTinyBatchTests(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
 
     def test_tiny_batch_can_finish_a_deep_chain(self) -> None:
         """
@@ -1007,11 +954,10 @@ class DeletionWorkerTinyBatchTests(TestCase):
             parent = FsNodeDirectoryFactory(
                 name=f"level-{index}",
                 owner=self.user,
-                storage=self.storage,
                 parent=parent,
             )
         FsNodeFileFactory(
-            name="deep.txt", owner=self.user, storage=self.storage, parent=parent, size=1,
+            name="deep.txt", owner=self.user, parent=parent, size=1,
         )
         job = remove_fs_node(self.user, self.root.pk)
 
@@ -1032,8 +978,8 @@ class TestDeletionWorkerSignals(TestCase):
     """
 
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
         self.stream = io.StringIO()
         self.worker = DeletionWorker(stdout=self.stream, stderr=self.stream)
 

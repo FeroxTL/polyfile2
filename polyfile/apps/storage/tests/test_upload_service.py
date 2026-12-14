@@ -15,31 +15,25 @@ from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
+    use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode, FsStorage, PendingObjectDeletion
+from polyfile.apps.storage.models import FsNode, PendingObjectDeletion
 from polyfile.apps.storage.upload_service import _build_object_key, save_upload
-from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
-from polyfile.contrib.backends.utils import get_storage_path
 
 
 class BuildObjectKeyTests(TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.temp_dir.name, "upload_to": "%Y/%m/%d"},
+        self.storage = self.enterContext(
+            use_storage(self.temp_dir, "%Y/%m/%d"),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.user = UserFactory(storage=self.storage)
+        self.user = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="root",
             owner=self.user,
-            storage=self.storage,
         )
 
     def _create_file(self, name: str, parent=None):
@@ -47,7 +41,6 @@ class BuildObjectKeyTests(TestCase):
             name=name,
             object_key="",
             owner=self.user,
-            storage=self.storage,
             parent=parent or self.root,
         )
 
@@ -65,7 +58,6 @@ class BuildObjectKeyTests(TestCase):
         other_dir = FsNodeDirectoryFactory(
             name="other",
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
         )
         first = self._create_file("report.txt")
@@ -97,14 +89,8 @@ class BuildObjectKeyTests(TestCase):
         self.assertTrue(node.object_key.endswith("-old-name.txt"))
 
     def test_key_without_upload_to(self) -> None:
-        storage = FsStorage.objects.create(
-            name="Flat",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.temp_dir.name, "upload_to": ""},
-        )
-        fs_storages.clear()
+        self.enterContext(use_storage(self.temp_dir, ""))
         node = self._create_file("flat.txt")
-        node.storage = storage
 
         self.assertEqual(_build_object_key(node), f"{node.pk}-flat.txt")
 
@@ -117,15 +103,11 @@ class SaveUploadReplacementTests(TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.temp_dir.name, "upload_to": "%Y/%m/%d"},
+        self.storage = self.enterContext(
+            use_storage(self.temp_dir, "%Y/%m/%d"),
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.user = UserFactory(storage=self.storage)
+        self.user = UserFactory()
         self.node = FsNodeFileFactory(
             name="report.txt",
             object_key=self.OLD_KEY,
@@ -133,9 +115,8 @@ class SaveUploadReplacementTests(TestCase):
             md5="old-md5",
             mime_type="text/plain",
             owner=self.user,
-            storage=self.storage,
         )
-        self.backend = fs_storages[self.storage.pk]
+        self.backend = fs_storages[self.storage]
 
     def test_failed_save_keeps_the_old_object_and_metadata(self) -> None:
         request = RequestFactory().post(
@@ -170,7 +151,7 @@ class SaveUploadReplacementTests(TestCase):
         self.assertNotEqual(self.node.object_key, self.OLD_KEY)
         self.assertEqual(self.node.size, len(b"replacement content"))
         pending = PendingObjectDeletion.objects.get(
-            storage_id=self.storage.pk,
+            storage_key=self.storage,
         )
         self.assertEqual(pending.object_key, self.OLD_KEY)
         self.assertEqual(pending.node_uuid, self.node.pk)

@@ -9,9 +9,9 @@ from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
+    TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
-    StorageFactory,
 )
 from polyfile.apps.storage.models import FsNode, FsNodeDeletionJob
 from polyfile.apps.storage.trash_service import (
@@ -23,12 +23,12 @@ from polyfile.apps.storage.utils import remove_fs_node
 
 class TrashCommandTestCase(TestCase):
     def setUp(self) -> None:
-        self.storage = StorageFactory()
-        self.user = UserFactory(storage=self.storage)
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
-        self.sub = FsNodeDirectoryFactory(name="sub", owner=self.user, storage=self.storage, parent=self.root)
-        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, storage=self.storage, parent=self.root)
-        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, storage=self.storage, parent=self.sub)
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        self.sub = FsNodeDirectoryFactory(name="sub", owner=self.user, parent=self.root)
+        self.file1 = FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
+        self.file2 = FsNodeFileFactory(name="f2.txt", owner=self.user, parent=self.sub)
 
     def _expire(self, entry: FsNode) -> None:
         FsNode.objects.filter(pk=entry.pk).update(trash_purge_after=now() - timedelta(minutes=1))
@@ -127,7 +127,7 @@ class DeletionWorkerTrashSweepTests(TrashCommandTestCase):
     def test_worker_processes_sweep_created_jobs(self) -> None:
         # Jobs created by the sweep must run to completion across passes.
         files = [
-            FsNodeFileFactory(name=f"expired{i}.txt", owner=self.user, storage=self.storage, parent=self.root)
+            FsNodeFileFactory(name=f"expired{i}.txt", owner=self.user, parent=self.root)
             for i in range(3)
         ]
         for file in files:

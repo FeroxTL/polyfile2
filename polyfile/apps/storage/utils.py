@@ -20,6 +20,7 @@ from polyfile.apps.quota import services as quota_services
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage import pagination, resolver
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_subtree
+from polyfile.apps.storage.handler import resolve_storage_key
 from polyfile.apps.storage.managers import (
     get_fs_node_ancestors,
     resolve_fs_node_path,
@@ -220,8 +221,7 @@ def get_fs_node_with_children(
         fs_node = FsNode(
             name='',
             type=FsNode.TypeChoices.DIRECTORY,
-            storage=None,
-            storage_id=None,
+            storage_key=None,
             owner=owner,
             created_at=owner.date_joined,
             modified_at=owner.date_joined,
@@ -429,7 +429,7 @@ def _get_active_sibling(
     return (
         FsNode.active.filter(
             owner=owner,
-            storage_id=fs_node.storage_id,
+            storage_key=fs_node.storage_key,
             parent_id=fs_node.parent_id,
             name=name,
         )
@@ -464,10 +464,7 @@ def create_fs_node(
 
     owner, parent_fs_node, access = resolve_write_dir(user, parent_id)
     ensure_can_write(access)
-    if owner.storage_id is None:
-        raise exceptions.InvalidUserStorageError(
-            detail="Your storage is not configured. Contact your administrator",
-        )
+    storage_key = resolve_storage_key(owner)
 
     existing = FsNode.active.filter(
         name=name,
@@ -495,7 +492,7 @@ def create_fs_node(
             parent=parent_fs_node,
             defaults={
                 'type': fs_node_type,
-                'storage_id': owner.storage_id,
+                'storage_key': storage_key,
             },
         )
     except IntegrityError:
@@ -571,7 +568,7 @@ def _get_move_conflict(
     return (
         FsNode.active.filter(
             owner=owner,
-            storage_id=fs_node.storage_id,
+            storage_key=fs_node.storage_key,
             parent_id=parent_id,
             name=fs_node.name,
         )

@@ -14,9 +14,10 @@ from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
+    use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode, FsStorage
+from polyfile.apps.storage.models import FsNode
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
 
@@ -31,22 +32,19 @@ class FsNodePreviewApiTests(TestCase):
     """Pin the contract of the authenticated preview endpoint."""
 
     def setUp(self) -> None:
-        self.files_dir = self.enterContext(tempfile.TemporaryDirectory())
+        self.files_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.files_dir.cleanup)
         self.preview_dir = Path(self.enterContext(tempfile.TemporaryDirectory())) / "previews"
 
-        self.storage = FsStorage.objects.create(
-            name="Local disk",
-            backend=get_storage_path(FileSystemBackend),
-            options={"location": self.files_dir, "upload_to": ""},
+        self.storage = self.enterContext(
+            use_storage(self.files_dir.name, backend=get_storage_path(FileSystemBackend))
         )
-        fs_storages.clear()
-        self.addCleanup(fs_storages.clear)
 
-        self.user = UserFactory(storage=self.storage)
-        self.other_user = UserFactory(storage=self.storage)
+        self.user = UserFactory()
+        self.other_user = UserFactory()
         self.client.force_login(self.user)
 
-        self.root = FsNodeDirectoryFactory(name="root", owner=self.user, storage=self.storage)
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
         self.image_node = self._make_file(
             name="photo.jpg",
             content=jpeg_bytes(),
@@ -66,11 +64,10 @@ class FsNodePreviewApiTests(TestCase):
 
     def _make_file(self, name: str, content: bytes, mime_type: str, md5: str) -> FsNode:
         key = f"{uuid.uuid4()}-{name}"
-        fs_storages[self.storage.pk].save(key, BytesIO(content))
+        fs_storages[self.storage].save(key, BytesIO(content))
         return FsNodeFileFactory(
             name=name,
             owner=self.user,
-            storage=self.storage,
             parent=self.root,
             object_key=key,
             size=len(content),

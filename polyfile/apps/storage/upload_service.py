@@ -1,7 +1,7 @@
 """Generic upload logic for user files.
 
 This service is storage-backend agnostic: it resolves the backend from
-``FsNode.storage_id``, builds a safe object key, streams the request body,
+``FsNode.storage_key``, builds a safe object key, streams the request body,
 computes metadata and publishes the file.
 """
 
@@ -38,7 +38,7 @@ def _build_object_key(fs_node: FsNode, suffix: str | None = None) -> str:
     object intact if the upload fails, and the old key is queued for deletion
     only after the new content is safely stored.
     """
-    backend = fs_storages[fs_node.storage_id]
+    backend = fs_storages[fs_node.storage_key]
     upload_to = getattr(backend, "upload_to", "")
     dirname = datetime.now().strftime(upload_to) if upload_to else ""
     stem = "-".join(map(str, filter(None, (fs_node.pk, suffix, fs_node.name,))))
@@ -68,7 +68,7 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
     content, so a failed upload leaves the old file untouched.
 
     Quota enforcement (``polyfile.apps.quota``): the body is streamed to a
-    temporary file and the actually received bytes are counted — ``Content-Length``
+    temporary file and the actually received bytes are counted вЂ” ``Content-Length``
     is never trusted. A body larger than ``max_file_size`` aborts mid-stream,
     and the byte growth of the node is applied atomically before publishing so
     concurrent uploads cannot overshoot ``max_bytes``. A replacement that does
@@ -77,7 +77,7 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
     """
     owner = fs_node.owner
     old_size = fs_node.size or 0
-    backend = fs_storages[fs_node.storage_id]
+    backend = fs_storages[fs_node.storage_key]
     old_object_key = fs_node.object_key
     suffix = uuid.uuid4().hex[:12] if old_object_key else None
     object_key = _build_object_key(fs_node, suffix=suffix)
@@ -120,7 +120,7 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
 
     if old_object_key and old_object_key != object_key:
         PendingObjectDeletion.objects.get_or_create(
-            storage_id=fs_node.storage_id,
+            storage_key=fs_node.storage_key,
             object_key=old_object_key,
             defaults={"node_uuid": fs_node.pk},
         )
