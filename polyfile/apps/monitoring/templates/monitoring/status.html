@@ -1,0 +1,69 @@
+{% extends "admin/base_site.html" %}
+
+{% block title %}Server status — Polyfile{% endblock %}
+
+{% block extrahead %}
+  <style>
+    .status-block { background: #fff; border: 1px solid #dee2e6; border-radius: .5rem; padding: .75rem 1rem; margin-bottom: .75rem; }
+    .status-block h2 { font-size: 1.1rem; margin: 0 0 .5rem; border-bottom: 1px solid #eee; padding-bottom: .25rem; }
+    .status-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; padding: .25rem 0; }
+    .badge { font-size: 1.1rem; }
+    .row-label { font-weight: 600; }
+    .row-value { font-variant-numeric: tabular-nums; }
+    .row-link, .muted a { color: #0d6efd; font-size: .85rem; }
+    .row-hint { width: 100%; margin-left: 1.6rem; font-size: .85rem; color: #6c757d; }
+    .muted { color: #6c757d; font-size: .9rem; }
+    ul.check-list { margin: 0 0 .5rem; padding-left: 1.2rem; }
+    ul.check-list li { margin: .25rem 0; }
+    table.backend-table { border-collapse: collapse; }
+    table.backend-table th, table.backend-table td { border: 1px solid #dee2e6; padding: .25rem .75rem; text-align: left; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <h1>Server status</h1>
+  <p class="muted">
+    Read-only overview of cluster state. All values come from the shared database.
+    Thresholds live in <code>polyfile/apps/monitoring/views.py</code>.
+  </p>
+
+  {% for block in blocks %}
+  <section class="status-block">
+    <h2>{{ block.title }}</h2>
+    {% for row in block.rows %}
+    <div class="status-row status-row-{{ row.level }}">
+      <span class="badge" aria-hidden="true">{{ row.emoji }}</span>
+      <span class="row-label">{{ row.label }}</span>
+      <span class="row-value">{{ row.value }}</span>
+      {% if row.link %}<a class="row-link" href="{{ row.link }}">open in admin</a>{% endif %}
+      {% if row.hint %}<div class="row-hint">{{ row.hint }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+  <section class="status-block">
+    <h2>Configuration checks</h2>
+    {% if check_items %}
+    <ul class="check-list">
+      {% for item in check_items %}
+      <li><span class="badge" aria-hidden="true">{{ item.badge }}</span> <code>{{ item.id }}</code> — {{ item.msg }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No errors or warnings.</p>
+    {% endif %}
+  </section>
+
+  <section class="status-block">
+    <h2>Storage backends</h2>
+    <table class="backend-table">
+      <tbody>
+        {% for backend in backends %}
+        <tr><td><code>{{ backend.key }}</code></td><td>{{ backend.type }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">Backend parameters are not shown for security reasons.</p>
+  </section>
+{% endblock %}

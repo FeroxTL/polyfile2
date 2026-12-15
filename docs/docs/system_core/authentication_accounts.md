@@ -48,7 +48,7 @@ Node creation needs a usable storage key on the user:
 
 ## Administration
 
-The Django admin (`/admin/`) allows administrators to manage users and [FsNode](models_data_model.md), [shares](sharing_signed_tokens.md), and related objects. Backends themselves live in the `STORAGE_BACKENDS` setting (see [Storage backends](storage_backends.md)), not in the database or admin forms.
+The Django admin (`/admin/`) allows administrators to manage users and [FsNode](models_data_model.md), [shares](sharing_signed_tokens.md), and related objects. Staff can also open `/admin/status/` for a read-only cluster health overview (job backlogs, checks framework, storage backends, brute-force signals). Backends themselves live in the `STORAGE_BACKENDS` setting (see [Storage backends](storage_backends.md)), not in the database or admin forms.
 
 ## Related docs
 - [Models & data model](models_data_model.md)

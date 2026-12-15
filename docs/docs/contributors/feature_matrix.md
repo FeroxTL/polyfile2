@@ -94,6 +94,7 @@ Everything else committed for this release is tracked in the
 | **Security** | Share access validation | Done | Expiration, revocation, deleted nodes |
 | **Security** | Brute-force protection | Done | django-axes, configurable |
 | **Documentation** | Project docs (MkDocs + Sphinx) | Done | `docs/` and `sphinx-docs/` |
+| **Administration** | Server status page (staff) | Done | `/admin/status/`: read-only cluster health from the shared DB — job backlogs, Django checks, storage backends, brute-force signals; entry in the admin sidebar |
 
 ## Ideas / under consideration
 

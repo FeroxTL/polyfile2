@@ -63,6 +63,8 @@ public_page_patterns = [
 ]
 
 urlpatterns: list[URLPattern | URLResolver] = [
+    # Registered before the admin resolver so /admin/status/ wins over /admin/.
+    path("admin/status/", include("polyfile.apps.monitoring.urls")),
     path("admin/", admin.site.urls),
     path("", include("polyfile.apps.accounts.urls")),
     path("", include("polyfile.apps.share.urls")),

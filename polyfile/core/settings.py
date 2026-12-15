@@ -117,7 +117,10 @@ POLYFILE_SHARING_OFFER_TTL_DAYS = env.int(
 
 # Application definition
 INSTALLED_APPS = [
-    'django.contrib.admin',
+    # Custom admin site: adds a "Server status" entry to the app sidebar and
+    # index. Swapping ``admin.site`` directly doesn't work — it's a lazy proxy
+    # that reads this config, so the entry itself is replaced instead.
+    'polyfile.apps.monitoring.sites.StatusAdminConfig',
     'django.contrib.auth',
     'axes',
     'django.contrib.contenttypes',
@@ -132,6 +135,7 @@ INSTALLED_APPS = [
     'polyfile.apps.storage',
     'polyfile.apps.share',
     'polyfile.apps.quota',
+    'polyfile.apps.monitoring',
     'polyfile.contrib.backends',
 ]
 
