@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 
 from django.core.files.utils import validate_file_name
+from django.db import transaction
 from django.http import HttpRequest
 
 from polyfile.apps.quota import services as quota_services
@@ -65,7 +66,9 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
 
     A replacement writes to a new object key first. The previous object is
     queued for asynchronous deletion only after the node points to the new
-    content, so a failed upload leaves the old file untouched.
+    content, so a failed upload leaves the old file untouched. If the metadata
+    cannot be persisted afterwards, the written object is deleted best-effort
+    instead of being left unreferenced on disk.
 
     Quota enforcement (``polyfile.apps.quota``): the body is streamed to a
     temporary file and the actually received bytes are counted вЂ” ``Content-Length``
@@ -107,20 +110,32 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
                 quota_services.release_bytes(owner, growth)
             raise
 
-    fs_node.object_key = object_key
-    fs_node.size = size
-    fs_node.md5 = md5
-    fs_node.mime_type = mime_type
-    fs_node.save(update_fields=("object_key", "size", "md5", "mime_type"))
+    # Metadata and the outbox entry for the replaced object are persisted as a
+    # single unit: if either fails the node keeps pointing at its previous key,
+    # which is the correct state for the object that was just superseded.
+    try:
+        with transaction.atomic():
+            fs_node.object_key = object_key
+            fs_node.size = size
+            fs_node.md5 = md5
+            fs_node.mime_type = mime_type
+            fs_node.save(update_fields=("object_key", "size", "md5", "mime_type"))
 
-    # A successful replacement that shrinks the file returns the freed bytes,
-    # so an over-limit user can free space by uploading a smaller version.
-    if growth < 0:
-        quota_services.release_bytes(owner, -growth)
+            # A successful replacement that shrinks the file returns the freed
+            # bytes, so an over-limit user can free space by uploading a smaller
+            # version.
+            if growth < 0:
+                quota_services.release_bytes(owner, -growth)
 
-    if old_object_key and old_object_key != object_key:
-        PendingObjectDeletion.objects.get_or_create(
-            storage_key=fs_node.storage_key,
-            object_key=old_object_key,
-            defaults={"node_uuid": fs_node.pk},
-        )
+            if old_object_key and old_object_key != object_key:
+                PendingObjectDeletion.objects.get_or_create(
+                    storage_key=fs_node.storage_key,
+                    object_key=old_object_key,
+                    defaults={"node_uuid": fs_node.pk},
+                )
+    except Exception:
+        # The content reached the backend but the reference did not persist;
+        # delete it best-effort so it never becomes an unreferenced orphan.
+        # Backend deletes ignore missing objects, so this cannot mask anything.
+        backend.delete(object_key)
+        raise

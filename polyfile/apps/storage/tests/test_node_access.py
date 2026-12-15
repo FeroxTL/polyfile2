@@ -15,7 +15,13 @@ from polyfile.apps.storage.factories import (
     FsNodeFileFactory,
 )
 from polyfile.apps.storage.models import FsNode, NodeAccessGrant
-from polyfile.apps.storage.node_access import get_node_access, is_read_access
+from polyfile.apps.storage.node_access import (
+    accept_grant,
+    get_node_access,
+    is_read_access,
+    leave_grant,
+    revoke_grant,
+)
 
 
 class NodeAccessGrantsApiTests(TestCase):
@@ -386,6 +392,53 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertTrue(NodeAccessGrant.objects.get(pk=grant_id).is_active)
         self.assertEqual(self._node_response().status_code, 200)
 
+    def test_accept_rolls_back_when_alias_creation_fails(self):
+        """A failed alias creation must not leave an accepted offer without its alias."""
+
+        grant_id = self._offer()
+
+        with mock.patch(
+            "polyfile.apps.storage.node_access.materialize_grant_alias",
+            side_effect=RuntimeError("alias creation failed"),
+        ), self.assertRaises(RuntimeError):
+            accept_grant(self.recipient, grant_id)
+
+        grant = NodeAccessGrant.objects.get(pk=grant_id)
+        self.assertEqual(grant.state, NodeAccessGrant.State.PENDING)
+        self.assertIsNone(grant.link_node_id)
+
+    def test_revoke_rolls_back_when_alias_deletion_fails(self):
+        """A failed alias deletion must not leave the offer revoked with its alias around."""
+
+        grant_id = self._offer(accept=True)
+        alias_id = NodeAccessGrant.objects.get(pk=grant_id).link_node_id
+        self.assertIsNotNone(alias_id)
+
+        with mock.patch(
+            "polyfile.apps.storage.node_access.delete_grant_alias",
+            side_effect=RuntimeError("alias deletion failed"),
+        ), self.assertRaises(RuntimeError):
+            revoke_grant(NodeAccessGrant.objects.get(pk=grant_id))
+
+        grant = NodeAccessGrant.objects.get(pk=grant_id)
+        self.assertIsNone(grant.revoked_at)
+        self.assertIsNotNone(grant.link_node_id)
+
+    def test_leave_rolls_back_when_alias_deletion_fails(self):
+        """A failed alias deletion must not leave the offer marked left with its alias around."""
+
+        grant_id = self._offer(accept=True)
+
+        with mock.patch(
+            "polyfile.apps.storage.node_access.delete_grant_alias",
+            side_effect=RuntimeError("alias deletion failed"),
+        ), self.assertRaises(RuntimeError):
+            leave_grant(self.recipient, grant_id)
+
+        grant = NodeAccessGrant.objects.get(pk=grant_id)
+        self.assertEqual(grant.state, NodeAccessGrant.State.ACCEPTED)
+        self.assertIsNotNone(grant.link_node_id)
+
     def test_decline_keeps_access_absent_and_owner_sees_declined(self):
         grant_id = self._offer()
         self.assertEqual(self._act(grant_id, "decline").status_code, 200)
@@ -590,9 +643,14 @@ class NodeAccessConsentApiTests(TestCase):
         outgoing = self._outgoing(direction="outgoing", status="unavailable")
         self.assertEqual(outgoing.json()["items"][0]["status"], "unavailable")
 
-        # Restoring the folder returns the access.
+        # Restoring the folder returns the access and re-materializes the
+        # recipient's alias (it was removed when the subtree was trashed).
         trash_service.restore_fs_node(self.owner, self.root.pk)
         self.assertEqual(self._node_response().status_code, 200)
+
+        grant = NodeAccessGrant.objects.get(pk=grant_id)
+        self.assertIsNotNone(grant.link_node_id)
+        self.assertTrue(FsNode.objects.filter(pk=grant.link_node_id).exists())
 
     def test_owner_is_visible_in_current(self):
         self._offer(accept=True)

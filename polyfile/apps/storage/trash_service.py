@@ -265,20 +265,21 @@ def restore_fs_node(
     notices: list[dict] = []
     with transaction.atomic():
         _restore_entry(owner, entry, on_conflict, restored_entries, notices)
+        # Accepted grants on the restored nodes re-materialize the recipients'
+        # aliases (they were removed when the subtree was trashed); this must
+        # commit together with the restore itself.
+        restored_ids = [entry.pk, *[restored.pk for restored in restored_entries]]
+        for grant in NodeAccessGrant.objects.filter(
+            node_id__in=restored_ids,
+            state=NodeAccessGrant.State.ACCEPTED,
+            revoked_at__isnull=True,
+        ):
+            materialize_grant_alias(grant)
+
     # The batch UPDATE happened in SQL; refresh every returned node.
     entry.refresh_from_db()
     for restored in restored_entries:
         restored.refresh_from_db()
-
-    # Accepted grants on the restored nodes re-materialize the recipients'
-    # aliases (they were removed when the subtree was trashed).
-    restored_ids = [entry.pk, *[restored.pk for restored in restored_entries]]
-    for grant in NodeAccessGrant.objects.filter(
-        node_id__in=restored_ids,
-        state=NodeAccessGrant.State.ACCEPTED,
-        revoked_at__isnull=True,
-    ):
-        materialize_grant_alias(grant)
 
     return RestoreResult(node=entry, restored_entries=restored_entries, notices=notices)
 

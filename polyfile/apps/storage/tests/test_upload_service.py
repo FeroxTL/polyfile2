@@ -1,11 +1,14 @@
-"""Tests for the object key built at upload time.
+"""Tests for storage upload internals.
 
-The key must be unique per physical object so that the deletion worker cannot
-remove a file that still belongs to another (or a re-uploaded) node.
+Object keys must be unique per physical object so the deletion worker cannot
+remove an object that now belongs to a different node. A failed replacement
+must leave the stored file intact, and a metadata write that cannot persist
+must not orphan the freshly written object.
 """
 
 import tempfile
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import patch
 
 from django.test import RequestFactory, TestCase
@@ -155,3 +158,63 @@ class SaveUploadReplacementTests(TestCase):
         )
         self.assertEqual(pending.object_key, self.OLD_KEY)
         self.assertEqual(pending.node_uuid, self.node.pk)
+
+
+class SaveUploadMetadataFailureTests(TestCase):
+    """A failed metadata persist rolls the node back and removes the object
+    written under the new key instead of leaving it unreferenced on disk."""
+
+    OLD_KEY = "2026/01/01/old-report.txt"
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.enterContext(use_storage(self.temp_dir, "%Y/%m/%d"))
+
+        self.user = UserFactory()
+        self.node = FsNodeFileFactory(
+            name="report.txt",
+            object_key=self.OLD_KEY,
+            size=3,
+            md5="old-md5",
+            mime_type="text/plain",
+            owner=self.user,
+        )
+        old_path = Path(self.temp_dir.name, self.OLD_KEY)
+        old_path.parent.mkdir(parents=True, exist_ok=True)
+        old_path.write_bytes(b"old content")
+
+    def test_failed_persist_rolls_back_and_removes_the_written_object(self) -> None:
+        request = RequestFactory().post(
+            "/",
+            data=b"replacement content",
+            content_type="application/octet-stream",
+        )
+
+        with (
+            patch.object(
+                self.node,
+                "save",
+                side_effect=OSError("database connection lost"),
+            ),
+            self.assertRaises(OSError),
+        ):
+            save_upload(self.node, request)
+
+        # The transaction rolled back: the node still points at the replaced
+        # object and no outbox entry was committed for it. If metadata had
+        # committed while the outbox write failed (no atomic block), the node
+        # would sit on the new key instead.
+        self.node.refresh_from_db()
+        self.assertEqual(self.node.object_key, self.OLD_KEY)
+        self.assertEqual(self.node.size, 3)
+        self.assertFalse(PendingObjectDeletion.objects.exists())
+
+        # The replaced content is untouched and the object written under the
+        # new key was compensated-deleted rather than left as an orphan.
+        stored_files = sorted(
+            path.relative_to(self.temp_dir.name).as_posix()
+            for path in Path(self.temp_dir.name).rglob("*")
+            if path.is_file()
+        )
+        self.assertEqual(stored_files, [self.OLD_KEY])

@@ -7,6 +7,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -588,9 +589,12 @@ def accept_grant(actor: User, grant_id: uuid.UUID) -> NodeAccessGrant:
         raise BadRequest(detail="This offer has expired")
     if grant.node.trashed_at is not None or grant.node.trash_retained_at is not None:
         raise BadRequest(detail="This folder is not available")
-    grant.state = NodeAccessGrant.State.ACCEPTED
-    grant.save(update_fields=("state", "updated_at"))
-    materialize_grant_alias(grant)
+    with transaction.atomic():
+        grant.state = NodeAccessGrant.State.ACCEPTED
+        grant.save(update_fields=("state", "updated_at"))
+        # One commit: a partial write must not leave an accepted offer
+        # without its alias (recoverable only via materialize_access_grants).
+        materialize_grant_alias(grant)
     return grant
 
 
@@ -607,17 +611,23 @@ def leave_grant(actor: User, grant_id: uuid.UUID) -> NodeAccessGrant:
     grant = _recipient_grant(actor, grant_id)
     if grant.state != NodeAccessGrant.State.ACCEPTED or grant.revoked_at is not None:
         raise BadRequest(detail="Only an accepted grant can be left")
-    grant.state = NodeAccessGrant.State.LEFT
-    grant.save(update_fields=("state", "updated_at"))
-    delete_grant_alias(grant)
+    with transaction.atomic():
+        grant.state = NodeAccessGrant.State.LEFT
+        grant.save(update_fields=("state", "updated_at"))
+        # One commit: a partial write must not leave the user in with the
+        # alias while the offer is already marked as left.
+        delete_grant_alias(grant)
     return grant
 
 
 def revoke_grant(grant: NodeAccessGrant) -> NodeAccessGrant:
     if grant.revoked_at is None:
-        grant.revoked_at = timezone.now()
-        grant.save(update_fields=("revoked_at", "updated_at"))
-    delete_grant_alias(grant)
+        with transaction.atomic():
+            grant.revoked_at = timezone.now()
+            grant.save(update_fields=("revoked_at", "updated_at"))
+            # One commit: a partial write must not leave the alias while the
+            # offer is already marked as revoked.
+            delete_grant_alias(grant)
     return grant
 
 

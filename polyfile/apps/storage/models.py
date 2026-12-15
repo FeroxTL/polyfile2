@@ -132,9 +132,15 @@ class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):
         return StorageObjectRef(self.storage_key, self.object_key)
 
     def delete(self, using=None, keep_parents=False) -> tuple[int, dict[str, int]]:
-        """Delete associated file while deleting node instance."""
-        result = super().delete(using=using, keep_parents=keep_parents)
+        """Delete associated file while deleting node instance.
+
+        The physical object is removed *before* the row: if the backend delete
+        fails the row stays intact and retrying is safe (backend deletes ignore
+        missing objects), while a failed row write afterwards cannot leave an
+        unreferenced object on disk.
+        """
         self.file.delete()
+        result = super().delete(using=using, keep_parents=keep_parents)
         return result
 
 
