@@ -438,6 +438,46 @@ class DeletionWorkerReanimationTests(TestCase):
         self.assertEqual(job.status, FsNodeDeletionJob.Status.PENDING)
 
 
+class DeletionWorkerLeaseHeartbeatTests(TestCase):
+    """A batch slower than lock_timeout must not be reanimated and stolen mid-processing."""
+
+    def setUp(self) -> None:
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+        root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        for index in range(3):
+            FsNodeFileFactory(
+                name=f"file{index}.txt",
+                object_key=f"file{index}.txt",
+                owner=self.user,
+                parent=root,
+                size=1,
+            )
+        self.job = remove_fs_node(self.user, root.pk)
+
+    def test_lease_is_renewed_before_every_batch(self) -> None:
+        """Each batch starts from a freshly renewed lease, even for old ones."""
+        stale = now() - timedelta(hours=2)
+        self.job.locked_until = stale  # simulate an about-to-expire lease
+
+        original_delete = DeletionWorker._delete_file_nodes
+        recorded = []
+
+        def fake_delete(file_nodes):
+            recorded.append(self.job.locked_until)
+            original_delete(file_nodes)
+
+        with patch.object(DeletionWorker, "_delete_file_nodes", staticmethod(fake_delete)):
+            DeletionWorker(lock_timeout=60)._process_job(self.job, batch_size=1)
+
+        self.assertEqual(len(recorded), 3)
+        # A value at or older than the seed means its batch never renewed it.
+        for value in recorded:
+            self.assertGreater(value, stale)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, FsNodeDeletionJob.Status.DONE)
+
+
 class DeletionWorkerProcessingTests(TestCase):
     def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
@@ -935,6 +975,51 @@ class DeletionWorkerOutboxTests(TestCase):
 
         outbox.refresh_from_db()
         self.assertEqual(outbox.attempts, 2)
+
+    def test_outbox_entry_is_parked_after_max_attempts(self) -> None:
+        """An entry at the retry cap leaves the drain queue instead of looping forever."""
+        failing_storage = "failing"
+        self.enterContext(
+            override_settings(
+                STORAGE_BACKENDS={
+                    **settings.STORAGE_BACKENDS,
+                    failing_storage: {
+                        "BACKEND": get_storage_path(FailingDeleteBackend),
+                        "OPTIONS": {},
+                    },
+                },
+            ),
+        )
+        PendingObjectDeletion.objects.create(
+            storage_key=failing_storage,
+            object_key="stuck.txt",
+            attempts=49,
+        )
+
+        stdout = StringIO()
+        call_command(
+            "run_deletion_worker",
+            "--once",
+            stdout=stdout,
+            stderr=StringIO(),
+            outbox_max_attempts=50,
+        )
+
+        outbox = PendingObjectDeletion.objects.get(object_key="stuck.txt")
+        self.assertEqual(outbox.attempts, 50)
+        self.assertIn("parked", stdout.getvalue())
+        self.assertIn("stuck.txt", stdout.getvalue())
+
+        # A parked entry is excluded from later drains and never retried.
+        call_command(
+            "run_deletion_worker",
+            "--once",
+            stdout=StringIO(),
+            stderr=StringIO(),
+            outbox_max_attempts=50,
+        )
+        outbox.refresh_from_db()
+        self.assertEqual(outbox.attempts, 50)
 
 
 class DeletionWorkerTinyBatchTests(TestCase):

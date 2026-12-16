@@ -13,9 +13,14 @@ crash between the DB and storage cannot leave an object without a retry key.
 Key features:
 - Stale job reanimation: Automatically recovers jobs that timed out or crashed.
 - Concurrency safe: Uses `select_for_update(skip_locked=True)` for job claiming.
+- Lease heartbeat: The job lease is renewed on every batch, so a batch slower
+  than ``lock_timeout`` cannot be reanimated and stolen mid-processing.
 - Batch processing: Deletes nodes in chunks to optimize performance and resource usage.
 - Archive protection: `FsNodeArchiveItem` uses `PROTECT`; a protected batch is
   rolled back and the job is rescheduled instead of failing terminally.
+- Outbox retry cap: Physical-object deletions are retried up to
+  ``--outbox-max-attempts``; beyond that an outbox entry is parked (left out of
+  the drain queue) so a permanently broken object cannot loop forever.
 """
 
 import os
@@ -66,12 +71,23 @@ class DeletionWorker(BaseCommand):
 
     PROTECTED_RETRY_DELAY = timedelta(seconds=60)
 
-    def __init__(self, *args, lock_timeout: int = 300, max_attempts: int = 10, **kwargs) -> None:
+    def __init__(
+        self,
+        *args,
+        lock_timeout: int = 300,
+        max_attempts: int = 10,
+        outbox_max_attempts: int = 50,
+        **kwargs,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.keep_running = True
         self.strategy = JobStrategyFactory.get_strategy()
         self.lock_timeout: int = lock_timeout
         self.max_attempts: int = max_attempts
+        # Generous enough to ride out transient storage outages given the
+        # worker's polling cadence; dead objects stop looping once parked and
+        # wait for manual triage (the admin changelist allows editing attempts).
+        self.outbox_max_attempts: int = outbox_max_attempts
         # Throttle for the trash sweep; set to 0 to disable it.
         self.trash_sweep_interval: int = 300
         self._last_trash_sweep: float = 0.0
@@ -83,6 +99,12 @@ class DeletionWorker(BaseCommand):
         parser.add_argument("--batch-size", type=int, default=100, help="Number of nodes to process per batch")
         parser.add_argument("--lock-timeout", type=int, default=self.lock_timeout, help="Lock timeout in seconds")
         parser.add_argument("--max-attempts", type=int, default=self.max_attempts, help="Max attempts before marking FAILED")
+        parser.add_argument(
+            "--outbox-max-attempts",
+            type=int,
+            default=self.outbox_max_attempts,
+            help="Failed outbox retries before an entry is parked (0 parks on first failure)",
+        )
         parser.add_argument(
             "--trash-sweep-interval",
             type=int,
@@ -106,6 +128,7 @@ class DeletionWorker(BaseCommand):
         batch_size = options["batch_size"]
         self.lock_timeout = options["lock_timeout"]
         self.max_attempts = options["max_attempts"]
+        self.outbox_max_attempts = options["outbox_max_attempts"]
         self.trash_sweep_interval = options["trash_sweep_interval"]
         worker_id = f"{socket.gethostname()}:{os.getpid()}"
 
@@ -211,6 +234,11 @@ class DeletionWorker(BaseCommand):
 
         # Process in batches: delete files first, then empty directories (leaf-first)
         while True:
+            # Renew the lease on every batch so a slow batch is never mistaken
+            # for an abandoned job and stolen by another worker mid-processing.
+            job.locked_until = now() + timedelta(seconds=self.lock_timeout)
+            job.save(update_fields=("locked_until",))
+
             # 1) Delete file nodes (definitely leaves)
             file_nodes = list(
                 FsNode.objects.filter(deletion_job=job, type=FsNode.TypeChoices.FILE)
@@ -306,8 +334,10 @@ class DeletionWorker(BaseCommand):
 
     def _process_outbox(self, batch_size: int) -> None:
         """Delete physical objects whose DB rows have already been removed."""
+        # Entries at the retry cap are parked for manual triage; skipping them
+        # here also keeps newer, healthy entries from starving behind a dead one.
         rows = list(
-            PendingObjectDeletion.objects.order_by("created_at", "pk")[:batch_size]
+            PendingObjectDeletion.objects.filter(attempts__lt=self.outbox_max_attempts).order_by("created_at", "pk")[:batch_size]
         )
         if not rows:
             return
@@ -347,8 +377,8 @@ class DeletionWorker(BaseCommand):
         if successful_ids:
             PendingObjectDeletion.objects.filter(pk__in=successful_ids).delete()
 
-    @staticmethod
     def _mark_outbox_failure(
+        self,
         entries: list[PendingObjectDeletion],
         exc: Exception,
     ) -> None:
@@ -357,6 +387,15 @@ class DeletionWorker(BaseCommand):
             entry.attempts += 1
             entry.last_error = message
             entry.save(update_fields=("attempts", "last_error"))
+            if entry.attempts >= self.outbox_max_attempts:
+                # Parked here on purpose: the row stays (with last_error) for
+                # manual triage instead of being retried forever.
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"Outbox entry parked after {entry.attempts} failed attempts "
+                        f"({entry.storage_key}:{entry.object_key}): {message}"
+                    )
+                )
 
     def _reschedule_protected_job(self, job: FsNodeDeletionJob, exc: ProtectedError) -> None:
         """Retry a job later when an archive manifest still protects its nodes."""

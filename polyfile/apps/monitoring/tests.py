@@ -153,7 +153,7 @@ class ServerStatusContentTests(TestCase):
 
     def test_stuck_objects_and_uploads_flagged(self):
         html = self.page()
-        self.assertIn("hit the 5-attempt retry cap", html)
+        self.assertIn("failed 5+ times", html)
         self.assertIn("running too long", html)
 
     def test_axes_locked_out_hint(self):

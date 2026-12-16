@@ -68,16 +68,19 @@ start it, so it must be run alongside them in every environment; otherwise delet
 - **Leaf-first deletion**: Files are deleted before directories to ensure directories become empty before removal.
 - **Batch processing**: Processes nodes in configurable batches for efficiency and memory control.
 - **Concurrency safe**: Uses `select_for_update(skip_locked=True)` to claim jobs without blocking.
+- **Lease heartbeat**: The job lease is renewed before every batch, so a batch slower than the lock timeout cannot be reanimated and handed to another worker mid-processing.
 - **Stale job reanimation**: Recovers jobs stuck in running state (timeouts/crashes).
-- **Retry logic**: Tracks attempts and marks failed after exceeding max attempts.
+- **Retry logic**: Tracks attempts and marks failed after exceeding max attempts. Physical objects whose deletion keeps failing are parked after `--outbox-max-attempts` attempts (default `50`) instead of being retried forever; the outbox row stays with its last error for manual triage, and resetting `attempts` in the admin re-queues it.
 - **Graceful shutdown**: Handles SIGINT/SIGTERM.
 
 ### Options
 ```bash
-python manage.py run_deletion_worker [--once] [--sleep SECONDS] [--batch-size N] [--lock-timeout SECONDS] [--max-attempts N] [--trash-sweep-interval SECONDS]
+python manage.py run_deletion_worker [--once] [--sleep SECONDS] [--batch-size N] [--lock-timeout SECONDS] [--max-attempts N] [--outbox-max-attempts N] [--trash-sweep-interval SECONDS]
 ```
 
 `--trash-sweep-interval` controls how often expired trash entries are enqueued for purging (default `300`; `0` disables the sweep).
+
+`--outbox-max-attempts` caps physical-object deletion retries in the outbox (default `50`); raise it when storage backends see long transient outages.
 
 ## purge_expired_trash
 

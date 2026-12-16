@@ -37,7 +37,7 @@ FAILED_JOBS_BAD_COUNT = 5
 BACKLOG_GOOD_MAX = 10
 BACKLOG_BAD_MAX = 25
 PENDING_STUCK_AFTER = timedelta(hours=1)
-STUCK_OBJECT_ATTEMPTS = 5  # matches the deletion worker's default max_attempts
+STUCK_OBJECT_ATTEMPTS = 5  # soft warning; parking happens at the worker's --outbox-max-attempts cap
 UPLOADS_STUCK_AFTER = timedelta(minutes=30)
 TRASH_EXPIRING_SOON = timedelta(hours=24)
 TRASH_EXPIRED_BAD_COUNT = 5
@@ -168,7 +168,7 @@ def server_status_view(request):
                 _row(
                     "Pending objects", object_total,
                     BAD if capped_objects else (WARN if object_total else OK),
-                    hint=f"{capped_objects} hit the {STUCK_OBJECT_ATTEMPTS}-attempt retry cap" if capped_objects else "",
+                    hint=f"{capped_objects} row(s) failed {STUCK_OBJECT_ATTEMPTS}+ times" if capped_objects else "",
                     link=reverse("admin:storage_pendingobjectdeletion_changelist"),
                 ),
             ],
