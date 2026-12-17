@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 import {
   API_V1_ACCESS_GRANTS,
@@ -51,7 +52,7 @@ export class SharedFoldersListService {
       ? { direction: "outgoing" }
       : { direction: "incoming", status: SECTION_STATUSES[section] };
 
-    return m.request(API_V1_ACCESS_GRANTS, {
+    return apiRequest(API_V1_ACCESS_GRANTS, {
       method: "GET",
       params,
     })
@@ -87,7 +88,7 @@ export class SharedFoldersListService {
    * @returns {Promise<Object>} Updated grant payload.
    */
   act(grantId, action) {
-    return m.request(m.buildPathname(API_V1_ACCESS_GRANT_ACTION, {
+    return apiRequest(m.buildPathname(API_V1_ACCESS_GRANT_ACTION, {
       id: grantId,
       action,
     }), {
@@ -130,7 +131,7 @@ export class SharedFoldersListService {
    * @returns {Promise<void>}
    */
   cancelOffer(grant) {
-    return m.request(`/api/v1/fs-node/${grant.node_id}/access-grants/${grant.id}/`, {
+    return apiRequest(`/api/v1/fs-node/${grant.node_id}/access-grants/${grant.id}/`, {
       method: "DELETE",
     }).then(() => this.loadSection("outgoing"));
   }

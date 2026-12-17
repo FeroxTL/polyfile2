@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 import { getApiErrorDetail } from "../modals/Errors";
 import { API_V1_ME_APPEARANCE } from "../constants/endpoints";
 import { SettingsShell } from "../components/SettingsShell";
@@ -50,7 +51,7 @@ export const AppearanceSettingsDashboardView = {
     vnode.state.isLoading = true;
     vnode.state.error = null;
     try {
-      vnode.state.settings = await m.request(API_V1_ME_APPEARANCE, { method: "GET" });
+      vnode.state.settings = await apiRequest(API_V1_ME_APPEARANCE, { method: "GET" });
     } catch (error) {
       vnode.state.error = getApiErrorDetail(error);
     } finally {
@@ -70,7 +71,7 @@ export const AppearanceSettingsDashboardView = {
     // Optimistic: repaint with the new theme right away, roll back on failure.
     ThemeManager.setMode(mode);
     try {
-      state.settings = await m.request(API_V1_ME_APPEARANCE, {
+      state.settings = await apiRequest(API_V1_ME_APPEARANCE, {
         method: "PATCH",
         body: { color_mode: mode },
       });

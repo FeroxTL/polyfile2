@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 import { API_V1_SHARE_LIST, API_V1_SHARE_PERMANENT_DELETE } from "../constants/endpoints";
 import { refreshQuotaIfLoaded } from "./Quota";
@@ -37,7 +38,7 @@ export class ShareListService {
       page_size: pageSize,
     };
 
-    return m.request(API_V1_SHARE_LIST, {
+    return apiRequest(API_V1_SHARE_LIST, {
       method: "GET",
       params: query,
     })
@@ -70,7 +71,7 @@ export class ShareListService {
       return Promise.resolve();
     }
 
-    return m.request(m.buildPathname(API_V1_SHARE_PERMANENT_DELETE, {
+    return apiRequest(m.buildPathname(API_V1_SHARE_PERMANENT_DELETE, {
       share_token: shareToken,
     }), {
       method: "DELETE",

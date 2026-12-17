@@ -1,4 +1,4 @@
-import m from "mithril";
+import { apiRequest } from "./apiRequest";
 
 import { ArchiveJob } from "../models/ArchiveJob";
 
@@ -70,8 +70,7 @@ export const ArchiveDownloadService = {
       return Promise.reject(new Error("Archive download URL is missing."));
     }
 
-    return m
-      .request(downloadUrl, {
+    return apiRequest(downloadUrl, {
         method: "GET",
         params: { format: "json" },
         headers: JSON_HEADERS,
@@ -84,8 +83,7 @@ export const ArchiveDownloadService = {
       return Promise.reject(new Error("Archive status URL is missing."));
     }
 
-    return m
-      .request(statusUrl, {
+    return apiRequest(statusUrl, {
         method: "GET",
         headers: JSON_HEADERS,
       })
@@ -104,8 +102,7 @@ export const ArchiveDownloadService = {
       return Promise.reject(new Error("Archive file URL is missing."));
     }
 
-    return m
-      .request(fileUrl, {
+    return apiRequest(fileUrl, {
         method: "HEAD",
         headers: ARCHIVE_HEADERS,
       })

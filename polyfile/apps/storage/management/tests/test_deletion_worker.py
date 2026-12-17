@@ -468,7 +468,10 @@ class DeletionWorkerLeaseHeartbeatTests(TestCase):
             original_delete(file_nodes)
 
         with patch.object(DeletionWorker, "_delete_file_nodes", staticmethod(fake_delete)):
-            DeletionWorker(lock_timeout=60)._process_job(self.job, batch_size=1)
+            # The job finishes as DONE inside _process_job, so the command's
+            # "Job ... completed" stdout line would leak to the console.
+            worker = DeletionWorker(stdout=StringIO(), lock_timeout=60)
+            worker._process_job(self.job, batch_size=1)
 
         self.assertEqual(len(recorded), 3)
         # A value at or older than the seed means its batch never renewed it.

@@ -1,4 +1,4 @@
-import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 const grantsUrl = (nodeId) => `/api/v1/fs-node/${nodeId}/access-grants/`;
 const grantUrl = (nodeId, grantId) => `/api/v1/fs-node/${nodeId}/access-grants/${grantId}/`;
@@ -8,7 +8,7 @@ export const NodeAccessService = {
     if (!nodeId) {
       return Promise.resolve([]);
     }
-    return m.request(grantsUrl(nodeId), {
+    return apiRequest(grantsUrl(nodeId), {
       method: "GET",
     }).then((data) => data?.items || []);
   },
@@ -21,7 +21,7 @@ export const NodeAccessService = {
     if (typeof userId === "number") {
       body.user_id = userId;
     }
-    return m.request(grantsUrl(nodeId), {
+    return apiRequest(grantsUrl(nodeId), {
       method: "POST",
       body,
     });
@@ -29,7 +29,7 @@ export const NodeAccessService = {
 
   /** Change one recipient's role (accepted grants only). */
   updateRole(nodeId, grantId, role) {
-    return m.request(grantUrl(nodeId, grantId), {
+    return apiRequest(grantUrl(nodeId, grantId), {
       method: "PATCH",
       body: { role },
     });
@@ -37,14 +37,14 @@ export const NodeAccessService = {
 
   /** Revoke one recipient: an accepted grant is revoked, a pending offer is cancelled. */
   remove(nodeId, grantId) {
-    return m.request(grantUrl(nodeId, grantId), {
+    return apiRequest(grantUrl(nodeId, grantId), {
       method: "DELETE",
     });
   },
 
   /** Revoke sharing for every recipient of the node. */
   revokeAll(nodeId) {
-    return m.request(grantsUrl(nodeId), {
+    return apiRequest(grantsUrl(nodeId), {
       method: "DELETE",
     });
   },

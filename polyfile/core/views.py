@@ -13,6 +13,7 @@ from django.http import (
 )
 from django.shortcuts import render
 from django.urls import reverse
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.static import serve
 
 from polyfile.apps.accounts.models import User
@@ -34,6 +35,7 @@ def _resolve_initial_fs_node_id(user: User, path: str) -> str | None:
 
 
 @login_required
+@ensure_csrf_cookie
 def fs_node_browse_view(request: HttpRequest, path: str = '') -> HttpResponse:
     """Static page for SPA."""
     dashboard_urls = json.dumps(list(map(asdict, get_sidebar_urls(request.user))))
@@ -49,6 +51,7 @@ def fs_node_browse_view(request: HttpRequest, path: str = '') -> HttpResponse:
 
 
 @login_required
+@ensure_csrf_cookie
 def dashboard_view(request: HttpRequest) -> HttpResponse:
     """Static page for SPA."""
     dashboard_urls = json.dumps(list(map(asdict, get_sidebar_urls(request.user))))

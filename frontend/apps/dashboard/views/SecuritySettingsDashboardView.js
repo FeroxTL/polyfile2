@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 import { SettingsShell } from "../components/SettingsShell";
 import { getApiErrorDetail } from "../modals/Errors";
 import {
@@ -30,7 +31,7 @@ export const SecuritySettingsDashboardView = {
     state.isSettingsLoading = true;
     state.settingsError = null;
     try {
-      state.settings = await m.request(API_V1_ME_PRIVACY, { method: "GET" });
+      state.settings = await apiRequest(API_V1_ME_PRIVACY, { method: "GET" });
     } catch {
       state.settingsError = "Failed to load settings.";
     } finally {
@@ -48,7 +49,7 @@ export const SecuritySettingsDashboardView = {
     state.isSettingsSaving = true;
     state.settingsError = null;
     try {
-      state.settings = await m.request(API_V1_ME_PRIVACY, {
+      state.settings = await apiRequest(API_V1_ME_PRIVACY, {
         method: "PATCH",
         body: { who_can_share: whoCanShare },
       });
@@ -65,7 +66,7 @@ export const SecuritySettingsDashboardView = {
     state.isBlocksLoading = true;
     state.blocksError = null;
     try {
-      const data = await m.request(API_V1_ME_BLOCKS, { method: "GET" });
+      const data = await apiRequest(API_V1_ME_BLOCKS, { method: "GET" });
       state.blocks = Array.isArray(data?.items) ? data.items : [];
     } catch {
       state.blocks = [];
@@ -88,7 +89,7 @@ export const SecuritySettingsDashboardView = {
     state.isBlockSaving = true;
     state.blockActionError = null;
     try {
-      const block = await m.request(API_V1_ME_BLOCKS, {
+      const block = await apiRequest(API_V1_ME_BLOCKS, {
         method: "POST",
         body: { username },
       });
@@ -109,7 +110,7 @@ export const SecuritySettingsDashboardView = {
     state.unblockingId = block.id;
     state.blockActionError = null;
     try {
-      await m.request(m.buildPathname(API_V1_ME_BLOCK, { id: block.id }), {
+      await apiRequest(m.buildPathname(API_V1_ME_BLOCK, { id: block.id }), {
         method: "DELETE",
       });
       state.blocks = state.blocks.filter((item) => item.id !== block.id);

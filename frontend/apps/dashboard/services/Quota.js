@@ -1,4 +1,4 @@
-import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 import { API_V1_QUOTA } from "../constants/endpoints";
 
@@ -224,7 +224,7 @@ export class QuotaService {
 
     this.loading = true;
     try {
-      const data = await m.request({ method: "GET", url: API_V1_QUOTA });
+      const data = await apiRequest({ method: "GET", url: API_V1_QUOTA });
       this.data = data || { enabled: false, limits: [] };
       this.error = null;
       this.loadedAt = Date.now();

@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 import {FsNodeList} from "@polyfile/core/services/FsNodeList";
 import {normalizePath} from "@polyfile/core/utils/urls";
 import {DashboardFsNode} from "../models/DashboardFsNode";
@@ -70,7 +71,7 @@ export class DashboardFsNodeListService extends FsNodeList {
    * @returns {Promise<Object>} Backend node payload.
    */
   renameFsNode(fsNode, name) {
-    return m.request(m.buildPathname(API_V1_FSNODE_BY_ID, { id: fsNode.id }), {
+    return apiRequest(m.buildPathname(API_V1_FSNODE_BY_ID, { id: fsNode.id }), {
       method: "PATCH",
       body: { name },
     }).then((data) => {
@@ -94,7 +95,7 @@ export class DashboardFsNodeListService extends FsNodeList {
    * @returns {Promise<Object>} Backend node payload.
    */
   moveFsNode(fsNode, parentId) {
-    return m.request(m.buildPathname(API_V1_FSNODE_BY_ID, { id: fsNode.id }), {
+    return apiRequest(m.buildPathname(API_V1_FSNODE_BY_ID, { id: fsNode.id }), {
       method: "PATCH",
       body: { parent_id: parentId },
     }).then((data) => {

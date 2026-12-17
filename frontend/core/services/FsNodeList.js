@@ -1,5 +1,5 @@
 // File list data
-import m from "mithril";
+import { apiRequest } from "./apiRequest";
 import Sorters from "../utils/sorters";
 import FsNode from "../models/FsNode";
 
@@ -245,7 +245,7 @@ export class FsNodeList {
     this.params = { ...(params || {}) };
     this.resetPagination();
 
-    return m.request(url, {
+    return apiRequest(url, {
       method: "GET",
       params: this.buildParams(),
       config: (xhr) => {this.xhr = xhr},
@@ -293,7 +293,7 @@ export class FsNodeList {
     this.isLoadingMore = true;
     this.loadMoreError = null;
 
-    return m.request(this.url, {
+    return apiRequest(this.url, {
       method: "GET",
       params: this.buildParams({ cursor }),
       config: (xhr) => {this.moreXhr = xhr},

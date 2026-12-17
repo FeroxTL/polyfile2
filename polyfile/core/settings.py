@@ -68,6 +68,11 @@ if TESTING:
 LOGIN_URL = reverse_lazy('accounts-login')
 LOGIN_REDIRECT_URL = LOGIN_URL
 
+# Lax blocks cross-site POST/fetch (the classic CSRF vector) while keeping
+# top-level navigations from external sources working. Set explicitly instead
+# of relying on undocumented browser defaults.
+SESSION_COOKIE_SAMESITE = "Lax"
+
 # django-axes brute-force protection
 # https://django-axes.readthedocs.io/
 AXES_ENABLED = env.bool("AXES_ENABLED", True)
@@ -160,6 +165,8 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
+    # Must run before CsrfViewMiddleware: header-authenticated (API key) clients cannot carry a session CSRF token.
+    'polyfile.apps.accounts.auth.ApiKeyCsrfExemptionMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'polyfile.apps.accounts.auth.ApiKeyAuthenticationMiddleware',

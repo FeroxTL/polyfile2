@@ -6,10 +6,9 @@ import {
   API_V1_TRASH_ENTRY,
   API_V1_TRASH_RESTORE,
 } from "../constants/endpoints";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 import { FavoriteList } from "./FavoriteList";
 import { refreshQuotaIfLoaded } from "./Quota";
-
-const request = (url, options) => m.request(url, options);
 
 /**
  * State and actions for the trash view.
@@ -29,7 +28,7 @@ export class TrashListService {
     this.isLoading = true;
     this.error = null;
 
-    return request(API_V1_TRASH, { method: "GET" })
+    return apiRequest(API_V1_TRASH, { method: "GET" })
       .then((data) => {
         this.entries = Array.isArray(data?.entries) ? data.entries : [];
         this.selected.clear();
@@ -63,7 +62,7 @@ export class TrashListService {
 
   /** Restore one entry; returns the backend response (node/notices). */
   restore(entryId, onConflict = "fail") {
-    return request(m.buildPathname(API_V1_TRASH_RESTORE, { id: entryId }), {
+    return apiRequest(m.buildPathname(API_V1_TRASH_RESTORE, { id: entryId }), {
       method: "POST",
       body: { on_conflict: onConflict },
     }).then((data) => {
@@ -78,7 +77,7 @@ export class TrashListService {
 
   /** Permanently delete one entry from the trash. */
   deletePermanent(entryId) {
-    return request(m.buildPathname(API_V1_TRASH_ENTRY, { id: entryId }), {
+    return apiRequest(m.buildPathname(API_V1_TRASH_ENTRY, { id: entryId }), {
       method: "DELETE",
     }).then((data) => {
       this.entries = this.entries.filter((entry) => entry.id !== entryId);
@@ -93,7 +92,7 @@ export class TrashListService {
 
   /** Purge every entry in the trash. */
   empty() {
-    return request(API_V1_TRASH_EMPTY, { method: "POST" }).then((data) => {
+    return apiRequest(API_V1_TRASH_EMPTY, { method: "POST" }).then((data) => {
       this.entries = [];
       this.selected.clear();
       // Quota counters update asynchronously; see deletePermanent above.

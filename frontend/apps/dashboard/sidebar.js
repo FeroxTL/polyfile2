@@ -9,6 +9,7 @@ import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL, SETTINGS_APPEARANCE_DASHBOARD_URL 
 import { QuotaWidget } from "./components/QuotaWidget";
 import { FavoriteSection } from "./components/FavoriteSection";
 import Button from "@polyfile/core/ui-kit/button";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 
 const SidebarProfileAccordion = {
@@ -44,7 +45,7 @@ const SidebarProfileAccordion = {
                   selector: "button",
                   class: "nav-link text-danger",
                   onclick: () => {
-                    m.request(API_V1_LOGOUT, {
+                    apiRequest(API_V1_LOGOUT, {
                       method: "POST",
                     }).then(() => {
                       window.location.href = "/";

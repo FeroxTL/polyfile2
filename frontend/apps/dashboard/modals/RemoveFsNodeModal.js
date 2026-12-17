@@ -9,6 +9,7 @@ import {DashboardFsNodeList} from "../services/DashboardFsNodeList";
 import {FavoriteList} from "../services/FavoriteList";
 import { getApiErrorDetail } from "./Errors";
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 
 const sendRequest = (vnode) => {
@@ -23,7 +24,7 @@ const sendRequest = (vnode) => {
 
   // Delete by UUID: permanent items get 202 Accepted, trashed items 200.
   const requests = vnode.state.removeList.map((item) =>
-    m.request(m.buildPathname(API_V1_FSNODE_BY_ID, { id: item.id }), {
+    apiRequest(m.buildPathname(API_V1_FSNODE_BY_ID, { id: item.id }), {
       method: "DELETE",
       ...(permanent ? { params: { permanent: "true" } } : {}),
     }),

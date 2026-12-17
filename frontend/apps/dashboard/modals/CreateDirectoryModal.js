@@ -12,6 +12,7 @@ import { getFsNodeNameErrors } from "@polyfile/core/utils/validation";
 import { getApiErrorDetail } from "./Errors";
 import { Quota, isQuotaError } from "../services/Quota";
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 import stream from "mithril/stream";
 
 const RESPONSE_BAD_REQUEST = 400;
@@ -22,7 +23,7 @@ const sendRequest = (vnode) => {
   vnode.state.error = null;
   vnode.state.loading = true;
 
-  return m.request({
+  return apiRequest({
     method: "POST",
     url: API_V1_FSNODE_MKDIR,
     body: {

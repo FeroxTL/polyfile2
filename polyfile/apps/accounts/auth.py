@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from typing import Final
 
 from axes.handlers.proxy import AxesProxyHandler
 from django.conf import settings
@@ -14,8 +15,8 @@ from polyfile.core.exceptions import TooManyRequests, Unauthorized
 
 logger = logging.getLogger(__name__)
 
-API_KEY_HEADER = "X-API-Key"
-BEARER_PREFIX = "bearer "
+API_KEY_HEADER: Final[str] = "X-API-Key"
+BEARER_PREFIX: Final[str] = "bearer "
 # Axes tracks API-key brute-force attempts under a sentinel username so that
 # lockouts are bucketed by IP rather than by a real user account.
 API_KEY_AXES_USERNAME = None
@@ -67,7 +68,10 @@ class ApiKeyAuthenticationMiddleware:
     Session authentication is handled by Django's ``AuthenticationMiddleware``
     before this middleware. When an API key header is present, it takes
     precedence and an invalid key is rejected instead of falling back to a
-    session.
+    session. It must stay after ``AuthenticationMiddleware``, which would
+    otherwise overwrite the keyed user with the session one; the CSRF half
+    lives in ``ApiKeyCsrfExemptionMiddleware`` because
+    ``CsrfViewMiddleware`` sits between the two — they cannot be merged.
     """
 
     def __init__(
@@ -125,4 +129,29 @@ class ApiKeyAuthenticationMiddleware:
                 # request. The next request will retry the update.
                 logger.exception("Failed to update API key last_used_at")
 
+        return self.get_response(request)
+
+
+class ApiKeyCsrfExemptionMiddleware:
+    """Skip CSRF enforcement for requests carrying an API-key credential.
+
+    Header-authenticated clients (``X-API-Key`` / ``Authorization: Bearer``)
+    cannot carry a session CSRF token, and the presented key already proves
+    the requester's identity, so rejecting them with a CSRF error would break
+    every external client. Setting ``_dont_enforce_csrf_checks`` is the
+    request-level exemption mechanism Django itself uses for the same purpose
+    (its test client); it is honoured before any view runs.
+
+    Cross-site attackers cannot set custom headers on top-level navigation,
+    so session-cookie requests remain fully CSRF-checked.
+
+    Must be listed before ``django.middleware.csrf.CsrfViewMiddleware``.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if _extract_token(request) is not None:
+            request._dont_enforce_csrf_checks = True
         return self.get_response(request)

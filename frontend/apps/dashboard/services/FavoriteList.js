@@ -1,4 +1,4 @@
-import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 import { API_V1_FAVORITES, API_V1_FAVORITES_TOGGLE } from "../constants/endpoints";
 
@@ -28,7 +28,7 @@ export class FavoriteListService {
     this.isLoading = true;
     this.error = null;
 
-    return m.request(API_V1_FAVORITES, { method: "GET" })
+    return apiRequest(API_V1_FAVORITES, { method: "GET" })
       .then((data) => {
         this.items = Array.isArray(data?.favorites) ? data.favorites : [];
         this.isLoaded = true;
@@ -63,7 +63,7 @@ export class FavoriteListService {
    * @returns {Promise<Object|null>} Backend response, or null on failure.
    */
   toggle(node) {
-    return m.request(API_V1_FAVORITES_TOGGLE, {
+    return apiRequest(API_V1_FAVORITES_TOGGLE, {
       method: "POST",
       body: { node_id: node.id },
     }).then((data) => {

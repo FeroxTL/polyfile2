@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 import { API_V1_SHARE_LIST, API_V1_SHARE_REVOKE } from "../constants/endpoints";
 import { refreshQuotaIfLoaded } from "./Quota";
@@ -25,7 +26,7 @@ export const ShareService = {
       body.expires_at = expiresAt;
     }
 
-    return m.request(API_V1_SHARE_LIST, {
+    return apiRequest(API_V1_SHARE_LIST, {
       method: "POST",
       body,
     }).then((data) => {
@@ -47,7 +48,7 @@ export const ShareService = {
       return Promise.resolve();
     }
 
-    return m.request(m.buildPathname(API_V1_SHARE_REVOKE, {
+    return apiRequest(m.buildPathname(API_V1_SHARE_REVOKE, {
       share_token: shareToken,
     }), {
       method: "POST",

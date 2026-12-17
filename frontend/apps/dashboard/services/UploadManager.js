@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 import { API_V1_FSNODE_BY_ID, API_V1_FSNODE_TOUCH } from "../constants/endpoints";
 import { DashboardFsNode } from "../models/DashboardFsNode";
@@ -71,7 +72,7 @@ const deleteNode = async (node) => {
 
   try {
     // Placeholder nodes of cancelled uploads must not pollute the Trash.
-    await m.request(m.buildPathname(API_V1_FSNODE_BY_ID, { id: node.id }), {
+    await apiRequest(m.buildPathname(API_V1_FSNODE_BY_ID, { id: node.id }), {
       method: "DELETE",
       params: { permanent: "true" },
     });
@@ -252,7 +253,7 @@ export class UploadManagerService extends NodeQueueManager {
       body.replace = true;
     }
 
-    const data = await m.request(API_V1_FSNODE_TOUCH, {
+    const data = await apiRequest(API_V1_FSNODE_TOUCH, {
       method: "POST",
       body,
       config: (xhr) => {
@@ -283,7 +284,7 @@ export class UploadManagerService extends NodeQueueManager {
       job.node.upload_status = "uploading";
     }
 
-    const data = await m.request(job.uploadUrl, {
+    const data = await apiRequest(job.uploadUrl, {
       method: "POST",
       body: job.file,
       serialize: serializeBody,

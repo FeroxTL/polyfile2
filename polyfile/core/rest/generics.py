@@ -41,7 +41,8 @@ class AnonymousApiView(View):
             }, status=e.status_code)
 
 
-@method_decorator(csrf_exempt, name="dispatch")
+# CSRF is enforced by CsrfViewMiddleware for session-authenticated requests;
+# browser clients must present the token via the X-CSRFToken header.
 class BaseApiView(LoginRequiredMixin, AnonymousApiView):
     """Base view for all api views.
 
