@@ -12,14 +12,15 @@ requires-python = ">=3.11"
 # uv.lock (see `make lock-check`). Do not use `==` here unless the upstream
 # package is unmaintained and has no usable newer release.
 dependencies = [
-    "django>=5.2.19,<6",
-    "django-axes>=9.1,<10",
-    "django-cte>=3.0,<4",
+    "django==5.2.20",
+    # [ipware] extra — axes resolves the client IP via django-ipware, even with
+    # AXES_BEHIND_PROXY=False (see AXES_IPWARE_* in core/settings.py).
+    "django-axes[ipware]>=9.1,<10",
+    "django-cte>=4.0,<5",
     "django-environ>=0.14,<0.15",
     "django-hint>=0.3.2,<0.4",
-    "django-ipware>=8,<9",
     "django-webpack-loader>=3.2.4,<4",
-    "marshmallow>=4.3.1,<5",
+    "marshmallow==4.4.0,<5",
     "pillow>=13,<14",
     "python-magic>=0.4.27,<0.5; sys_platform != 'win32'",
     # Unmaintained (last release 2018); the exact pin is deliberate.
