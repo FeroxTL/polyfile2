@@ -166,6 +166,16 @@ class ArchiveWorker(BaseCommand):
                 self.style.WARNING(f"Requeued {requeued} stale archive job(s)")
             )
 
+    def _renew_lease(self, job: FsNodeArchiveJob) -> None:
+        """Renew the lease before long I/O so a slow build is never stolen.
+
+        An element taking longer than lock_timeout to copy can still be
+        reanimated; only interrupting the copy would fix it (same caveat as
+        in the deletion worker).
+        """
+        job.locked_until = now() + timedelta(seconds=self.lock_timeout)
+        job.save(update_fields=("locked_until",))
+
     def _job_label(self, job: FsNodeArchiveJob) -> str:
         """Return a compact, consistent description of a job for logs."""
         return (
@@ -178,6 +188,9 @@ class ArchiveWorker(BaseCommand):
         if job.attempts > self.max_attempts:
             self._fail_job(job, Exception("Max attempts exceeded"), retry=False)
             return
+
+        # Renew before any build work so even an empty directory never looks abandoned.
+        self._renew_lease(job)
 
         backend = get_archive_backend()
         key = self._archive_key(job)
@@ -244,6 +257,7 @@ class ArchiveWorker(BaseCommand):
                 # Use the manifest snapshot, not item.node.file: the node may
                 # have been re-uploaded or moved to another storage after the
                 # job was requested.
+                self._renew_lease(job)
                 try:
                     source = item.file.open("rb")
                 except FileNotFoundError:

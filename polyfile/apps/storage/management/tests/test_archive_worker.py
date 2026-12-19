@@ -443,3 +443,69 @@ class ArchiveWorkerTests(TestCase):
             ArchiveWorker._safe_error_message(Exception("Max attempts exceeded")),
             "Max attempts exceeded",
         )
+
+
+class ArchiveWorkerLeaseHeartbeatTests(TestCase):
+    """A build slower than lock_timeout must not be reanimated mid-processing."""
+
+    def setUp(self) -> None:
+        self.source_dir = tempfile.TemporaryDirectory()
+        self.archive_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.source_dir.cleanup)
+        self.addCleanup(self.archive_dir.cleanup)
+
+        self.settings_override = override_settings(
+            ARCHIVE_ROOT=Path(self.archive_dir.name),
+        )
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+
+        self.storage = self.enterContext(
+            use_storage(self.source_dir.name, backend=get_storage_path(FileSystemBackend))
+        )
+
+        self.user = UserFactory()
+        self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        for index in range(2):
+            content = b"a" * (index + 1)
+            Path(self.source_dir.name, f"file{index}.txt").write_bytes(content)
+            FsNodeFileFactory(
+                name=f"file{index}.txt",
+                object_key=f"file{index}.txt",
+                owner=self.user,
+                parent=self.root,
+                size=len(content),
+                md5=hashlib.md5(content).hexdigest(),
+            )
+
+    def test_lease_is_renewed_before_every_file_copy(self) -> None:
+        """Build start and each file copy restart the lease from a fresh value."""
+        stale = now() - timedelta(hours=2)
+        job = create_archive_job(self.user, self.root)
+        # _process_job expects a claimed (RUNNING) job; mark it as such with a
+        # lease that is about to expire.
+        FsNodeArchiveJob.objects.filter(pk=job.pk).update(
+            status=FsNodeArchiveJob.Status.RUNNING,
+            locked_by="dead-host:1",
+            locked_until=stale,
+        )
+
+        original_renew = ArchiveWorker._renew_lease
+        recorded = []
+
+        # Instance method: patched without staticmethod, Python binds (self, job).
+        def fake_renew(worker, worker_job):
+            original_renew(worker, worker_job)
+            recorded.append(worker_job.locked_until)
+
+        with patch.object(ArchiveWorker, "_renew_lease", fake_renew):
+            worker = ArchiveWorker(stdout=StringIO(), lock_timeout=60)
+            worker._process_job(job)
+
+        # One renewal before the build, one before every file in the manifest.
+        self.assertEqual(len(recorded), 3)
+        for value in recorded:
+            self.assertGreater(value, stale)
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, FsNodeArchiveJob.Status.READY)
