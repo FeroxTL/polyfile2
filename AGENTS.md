@@ -23,7 +23,8 @@ To ensure consistency across the codebase, use the following naming conventions:
   1. **Plan first** — produce a numbered implementation plan with file-level changes, dependencies, and test strategy.
   2. **Discuss with the user** — present the plan, wait for feedback or approval.
   3. **Implement step-by-step** — follow the approved plan; if a step proves wrong, update the plan and re-confirm before continuing.
-- **Scope judgement**: if you are unsure whether a task is "simple" or "complex", default to the complex path — a 2-minute plan saves hours of rework.
+- **Scope judgment**: if you are unsure whether a task is "simple" or "complex", default to the complex path — a 2-minute plan saves hours of rework.
+- **Commits require human review**: NEVER create a git commit on your own initiative — and do not run any other git commands (`git add`, staging, `reset`, `restore`) until an explicit approval from a human has been given ("commit", "ship it", "да, коммитим"). Present the diff of the working tree and wait. Approval of a *plan* is not approval of a *commit*; passing tests are not approval either. If unsure whether approval was given, ask again.
 
 ## 3. Project Constraints & Security
 To ensure cross-platform compatibility (Windows, macOS, Linux, and Cloud Storage), all operations must respect these limits:
