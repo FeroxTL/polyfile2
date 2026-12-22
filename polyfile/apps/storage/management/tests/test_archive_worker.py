@@ -19,10 +19,6 @@ from polyfile.apps.storage.factories import (
     FsNodeFileFactory,
     use_storage,
 )
-from polyfile.apps.storage.management.archive_job_strategies import (
-    RelationalArchiveClaimStrategy,
-    SQLiteArchiveClaimStrategy,
-)
 from polyfile.apps.storage.management.commands.run_archive_worker import (
     ArchiveWorker,
 )
@@ -69,11 +65,13 @@ class ArchiveBackendTests(TestCase):
         self.assertFalse(self.backend.exists("archives/aa/missing.zip"))
 
 
-class ArchiveClaimStrategyTests(TestCase):
-    def test_sqlite_claim_marks_the_job_running(self) -> None:
+class ArchiveClaimTests(TestCase):
+    """Job claiming for the archive queue, exercised through the worker itself."""
+
+    def test_claim_marks_the_job_running(self) -> None:
         job = FsNodeArchiveJobFactory(status=FsNodeArchiveJob.Status.PENDING)
 
-        claimed = SQLiteArchiveClaimStrategy().claim_job("host:1", 60)
+        claimed = ArchiveWorker()._claim_job("host:1")
 
         self.assertEqual(claimed.pk, job.pk)
         job.refresh_from_db()
@@ -83,24 +81,13 @@ class ArchiveClaimStrategyTests(TestCase):
         self.assertIsNotNone(job.started_at)
         self.assertIsNotNone(job.locked_until)
 
-    def test_relational_claim_marks_the_job_running(self) -> None:
-        job = FsNodeArchiveJobFactory(status=FsNodeArchiveJob.Status.PENDING)
-
-        claimed = RelationalArchiveClaimStrategy().claim_job("host:1", 60)
-
-        self.assertEqual(claimed.pk, job.pk)
-        job.refresh_from_db()
-        self.assertEqual(job.status, FsNodeArchiveJob.Status.RUNNING)
-        self.assertEqual(job.attempts, 1)
-
     def test_claim_ignores_a_job_scheduled_in_the_future(self) -> None:
         job = FsNodeArchiveJobFactory(status=FsNodeArchiveJob.Status.PENDING)
         FsNodeArchiveJob.objects.filter(pk=job.pk).update(
             scheduled_at=now() + timedelta(minutes=5),
         )
 
-        self.assertIsNone(SQLiteArchiveClaimStrategy().claim_job("host:1", 60))
-        self.assertIsNone(RelationalArchiveClaimStrategy().claim_job("host:1", 60))
+        self.assertIsNone(ArchiveWorker()._claim_job("host:1"))
 
 
 @override_settings(DIRECTORY_ARCHIVE_TTL=timedelta(hours=2))

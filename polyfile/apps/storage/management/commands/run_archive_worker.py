@@ -4,27 +4,24 @@ The worker never walks the live tree. It reads only ``FsNodeArchiveItem`` rows,
 so the archive is a true snapshot of the moment the job was requested. The ZIP
 is written to a temporary ``.part`` file and published atomically; a partial
 archive is never visible to readers.
+
+The polling skeleton (signal handling, job claiming, stale-job recovery) lives
+in `management/worker_base.py` and `management/strategies.py`; this module only
+contains the archive-building domain logic.
 """
 
 import hashlib
 import logging
-import os
 import shutil
-import signal
-import socket
-import time
 import zipfile
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
-from django.db import DatabaseError, models, transaction
+from django.db import DatabaseError, transaction
 from django.utils.timezone import now
 
 from polyfile.apps.storage.archive_backend import get_archive_backend
-from polyfile.apps.storage.management.archive_job_strategies import (
-    ArchiveStrategyFactory,
-)
+from polyfile.apps.storage.management.worker_base import WorkerBase
 from polyfile.apps.storage.models import FsNodeArchiveItem, FsNodeArchiveJob
 
 logger = logging.getLogger(__name__)
@@ -46,10 +43,14 @@ class ArchiveSourceMissing(Exception):
         super().__init__(f'Archive source file is missing: "{zip_path}"')
 
 
-class ArchiveWorker(BaseCommand):
+class ArchiveWorker(WorkerBase):
     """Management command that builds pending directory archives."""
 
     help = "Run background worker for directory archive jobs"
+
+    JOB_MODEL = FsNodeArchiveJob
+    STALE_FAILED_STATUS = FsNodeArchiveJob.Status.FAILED
+    WORKER_LABEL = "archive"
 
     RETRY_BASE_DELAY = timedelta(seconds=30)
     RETRY_MAX_DELAY = timedelta(seconds=300)
@@ -63,103 +64,56 @@ class ArchiveWorker(BaseCommand):
         cancel_check_interval: int = 100,
         **kwargs,
     ) -> None:
-        super().__init__(*args, **kwargs)
-        self.keep_running = True
-        self.strategy = ArchiveStrategyFactory.get_strategy()
-        self.lock_timeout = lock_timeout
-        self.max_attempts = max_attempts
+        super().__init__(*args, lock_timeout=lock_timeout, max_attempts=max_attempts, **kwargs)
         self.progress_interval = max(1, progress_interval)
         self.cancel_check_interval = max(1, cancel_check_interval)
 
     def add_arguments(self, parser) -> None:
-        parser.add_argument("--once", action="store_true", help="Run once and exit")
-        parser.add_argument("--sleep", type=float, default=2.0, help="Sleep seconds when the queue is empty")
-        parser.add_argument("--lock-timeout", type=int, default=self.lock_timeout, help="Lock timeout in seconds")
-        parser.add_argument("--max-attempts", type=int, default=self.max_attempts, help="Max attempts before marking FAILED")
+        """Add command-line arguments to the parser."""
+        super().add_arguments(parser)
         parser.add_argument("--progress-interval", type=int, default=self.progress_interval, help="Entries between progress updates")
         parser.add_argument("--cancel-check-interval", type=int, default=self.cancel_check_interval, help="Entries between cancellation checks")
 
-    def _handle_signal(self, signum: int, frame) -> None:
-        if not self.keep_running:
-            self.stdout.write("\nForce exiting immediately...\n")
-            return os._exit(1)
-        self.stdout.write(f"\nReceived signal {signum}. Setting exit flag...\n")
-        self.keep_running = False
-
-    def handle(self, *args, **options):
-        once = options["once"]
-        sleep_seconds = options["sleep"]
-        self.lock_timeout = options["lock_timeout"]
-        self.max_attempts = options["max_attempts"]
+    def _parse_options(self, options) -> None:
+        """Read worker-specific command-line options."""
+        super()._parse_options(options)
         self.progress_interval = max(1, options["progress_interval"])
         self.cancel_check_interval = max(1, options["cancel_check_interval"])
-        worker_id = f"{socket.gethostname()}:{os.getpid()}"
 
-        signal.signal(signal.SIGINT, self._handle_signal)
-        signal.signal(signal.SIGTERM, self._handle_signal)
+    def _on_claimed(self, job: FsNodeArchiveJob) -> dict | None:
+        """Stamp the build start time on claim (informational; shown in admin)."""
+        return {"started_at": job.started_at or now()}
 
-        self.stdout.write(self.style.SUCCESS("Starting archive worker..."))
+    def _handle_job_failure(self, job: FsNodeArchiveJob, exc: Exception) -> None:
+        logger.exception("Unexpected archive worker error for job %s", job.pk)
+        self._fail_job(job, exc, retry=False)
 
-        while self.keep_running:
-            self._reanimate_stale_jobs()
-            job = self._claim_job(worker_id)
-            if job is None:
-                if once:
-                    break
-                time.sleep(sleep_seconds)
-                continue
-
-            try:
-                self._process_job(job)
-            except Exception as exc:
-                logger.exception("Unexpected archive worker error for job %s", job.pk)
-                self._fail_job(job, exc, retry=False)
-
-            if once:
-                break
-
-    def _claim_job(self, worker_id: str) -> FsNodeArchiveJob | None:
-        return self.strategy.claim_job(worker_id, self.lock_timeout)
-
-    def _reanimate_stale_jobs(self) -> None:
-        """Return timed-out jobs to the queue or fail them after max attempts."""
-        current_time = now()
-        stale = FsNodeArchiveJob.objects.filter(
-            status=FsNodeArchiveJob.Status.RUNNING,
-        ).filter(
-            models.Q(locked_until__lte=current_time) | models.Q(locked_until__isnull=True)
-        )
-
-        failed_ids = list(
-            stale.filter(attempts__gte=self.max_attempts).values_list("pk", flat=True)
-        )
-        if failed_ids:
-            with transaction.atomic():
-                FsNodeArchiveJob.objects.filter(pk__in=failed_ids).update(
-                    status=FsNodeArchiveJob.Status.FAILED,
-                    finished_at=current_time,
-                    locked_until=None,
-                    locked_by="",
-                    last_error="Archive worker timed out.",
-                )
-                FsNodeArchiveItem.objects.filter(job_id__in=failed_ids).delete()
-            logger.warning(
-                "Marked %s stale archive job(s) as failed after max attempts: %s",
-                len(failed_ids),
-                ", ".join(str(pk) for pk in failed_ids),
+    def _fail_stale_jobs(self, failed_pks: list, current_time) -> None:
+        """Fail stale jobs that exhausted max attempts and drop their manifest rows."""
+        with transaction.atomic():
+            FsNodeArchiveJob.objects.filter(pk__in=failed_pks).update(
+                status=FsNodeArchiveJob.Status.FAILED,
+                finished_at=current_time,
+                locked_until=None,
+                locked_by="",
+                last_error="Archive worker timed out.",
             )
-            self.stdout.write(
-                self.style.ERROR(
-                    f"Marked {len(failed_ids)} stale archive job(s) as failed: "
-                    f"{', '.join(str(pk) for pk in failed_ids)}"
-                )
-            )
-
-        requeued = stale.filter(attempts__lt=self.max_attempts).update(
-            status=FsNodeArchiveJob.Status.PENDING,
-            locked_until=None,
-            locked_by="",
+            FsNodeArchiveItem.objects.filter(job_id__in=failed_pks).delete()
+        logger.warning(
+            "Marked %s stale archive job(s) as failed after max attempts: %s",
+            len(failed_pks),
+            ", ".join(str(pk) for pk in failed_pks),
         )
+        self.stdout.write(
+            self.style.ERROR(
+                f"Marked {len(failed_pks)} stale archive job(s) as failed: "
+                f"{', '.join(str(pk) for pk in failed_pks)}"
+            )
+        )
+
+    def _requeue_stale_jobs(self, stale_qs):
+        """Return stale jobs to the pending queue with logging."""
+        requeued = super()._requeue_stale_jobs(stale_qs)
         if requeued:
             logger.info("Requeued %s stale archive job(s)", requeued)
             self.stdout.write(

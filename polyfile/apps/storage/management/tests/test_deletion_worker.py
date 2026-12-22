@@ -25,7 +25,7 @@ from polyfile.apps.storage.factories import (
     use_storage,
 )
 from polyfile.apps.storage.management.commands.run_deletion_worker import DeletionWorker
-from polyfile.apps.storage.management.job_strategies import (
+from polyfile.apps.storage.management.strategies import (
     JobStrategyFactory,
     RelationalClaimStrategy,
     SQLiteClaimStrategy,
@@ -88,7 +88,7 @@ class JobStrategyTests(TestCase):
             with self.subTest(engine=engine), patch.dict(
                 settings.DATABASES["default"], {"ENGINE": engine},
             ):
-                self.assertIsInstance(JobStrategyFactory.get_strategy(), expected_class)
+                self.assertIsInstance(JobStrategyFactory.get_strategy(FsNodeDeletionJob), expected_class)
 
     def test_relational_claim_uses_skip_locked_and_increments_attempts(self) -> None:
         """Verify that RelationalClaimStrategy uses skip_locked=True and increments the attempts count."""
@@ -105,7 +105,7 @@ class JobStrategyTests(TestCase):
             return manager.get_queryset()
 
         with patch.object(Manager, "select_for_update", new=fake_select_for_update):
-            claimed = RelationalClaimStrategy().claim_job("test-host:1", lock_timeout=60)
+            claimed = RelationalClaimStrategy(FsNodeDeletionJob).claim_job("test-host:1", lock_timeout=60)
 
         self.assertIsNotNone(claimed)
         self.assertEqual(claimed.pk, job.pk)
@@ -125,19 +125,19 @@ class JobStrategyTests(TestCase):
             return manager.get_queryset()
 
         with patch.object(Manager, "select_for_update", new=fake_select_for_update):
-            claimed = RelationalClaimStrategy().claim_job("test-host:1", lock_timeout=60)
+            claimed = RelationalClaimStrategy(FsNodeDeletionJob).claim_job("test-host:1", lock_timeout=60)
 
         self.assertIsNone(claimed)
 
     def test_sqlite_claim_returns_none_when_update_fails(self) -> None:
         """Verify that SQLiteClaimStrategy returns None if another worker claimed the job first (race condition)."""
-        strategy = SQLiteClaimStrategy()
+        strategy = SQLiteClaimStrategy(FsNodeDeletionJob)
 
         # Mock the filter method of FsNodeDeletionJob.objects.filter
         # We want the first call (to get job_id) to return a mock that has a 'first' method returning a dict.
         # The second call (to update) should return a mock where 'update' returns 0.
 
-        with patch("polyfile.apps.storage.management.job_strategies.FsNodeDeletionJob.objects.filter") as mock_filter:
+        with patch("polyfile.apps.storage.models.FsNodeDeletionJob.objects.filter") as mock_filter:
             # Mock for the first filter call (job_id = ...first())
             mock_job_id_queryset = MagicMock()
             mock_job_id_queryset.order_by.return_value.values.return_value.first.return_value = {"id": 1}

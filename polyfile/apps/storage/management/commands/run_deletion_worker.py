@@ -11,8 +11,9 @@ record for every physical object. The outbox is drained after commit, so a
 crash between the DB and storage cannot leave an object without a retry key.
 
 Key features:
-- Stale job reanimation: Automatically recovers jobs that timed out or crashed.
-- Concurrency safe: Uses `select_for_update(skip_locked=True)` for job claiming.
+- Stale job reanimation: handled by the shared ``WorkerBase`` polling loop.
+- Concurrency safe: jobs are claimed via `select_for_update(skip_locked=True)`
+  on relational databases (see `management/strategies.py`).
 - Lease heartbeat: The job lease is renewed on every batch, so a batch slower
   than ``lock_timeout`` cannot be reanimated and stolen mid-processing.
 - Batch processing: Deletes nodes in chunks to optimize performance and resource usage.
@@ -21,23 +22,22 @@ Key features:
 - Outbox retry cap: Physical-object deletions are retried up to
   ``--outbox-max-attempts``; beyond that an outbox entry is parked (left out of
   the drain queue) so a permanently broken object cannot loop forever.
+
+The polling skeleton (signal handling, job claiming, stale-job recovery) lives
+in `management/worker_base.py` and `management/strategies.py`; this module only
+contains the deletion domain logic.
 """
 
-import os
-import signal
-import socket
 import time
-from abc import ABC, abstractmethod
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand
 from django.db import DatabaseError, models, transaction
 from django.db.models.deletion import ProtectedError
 from django.utils.timezone import now
 
 from polyfile.apps.quota import services as quota_services
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.management.job_strategies import JobStrategyFactory
+from polyfile.apps.storage.management.worker_base import WorkerBase
 from polyfile.apps.storage.models import (
     FsNode,
     FsNodeDeletionJob,
@@ -49,13 +49,7 @@ from polyfile.apps.storage.trash_service import (
 )
 
 
-class JobClaimStrategy(ABC):
-    @abstractmethod
-    def claim_job(self, hostname: str, lock_timeout: int) -> FsNodeDeletionJob | None:
-        pass
-
-
-class DeletionWorker(BaseCommand):
+class DeletionWorker(WorkerBase):
     """
     Management command to run the deletion worker.
 
@@ -69,6 +63,10 @@ class DeletionWorker(BaseCommand):
     """
     help = "Run background worker for recursive deletion of FsNode subtrees"
 
+    JOB_MODEL = FsNodeDeletionJob
+    STALE_FAILED_STATUS = FsNodeDeletionJob.Status.TIMEOUT
+    WORKER_LABEL = "deletion"
+
     PROTECTED_RETRY_DELAY = timedelta(seconds=60)
 
     def __init__(
@@ -79,11 +77,7 @@ class DeletionWorker(BaseCommand):
         outbox_max_attempts: int = 50,
         **kwargs,
     ) -> None:
-        super().__init__(*args, **kwargs)
-        self.keep_running = True
-        self.strategy = JobStrategyFactory.get_strategy()
-        self.lock_timeout: int = lock_timeout
-        self.max_attempts: int = max_attempts
+        super().__init__(*args, lock_timeout=lock_timeout, max_attempts=max_attempts, **kwargs)
         # Generous enough to ride out transient storage outages given the
         # worker's polling cadence; dead objects stop looping once parked and
         # wait for manual triage (the admin changelist allows editing attempts).
@@ -94,11 +88,8 @@ class DeletionWorker(BaseCommand):
 
     def add_arguments(self, parser) -> None:
         """Add command-line arguments to the parser."""
-        parser.add_argument("--once", action="store_true", help="Run once and exit")
-        parser.add_argument("--sleep", type=float, default=2.0, help="Sleep seconds when queue is empty")
+        super().add_arguments(parser)
         parser.add_argument("--batch-size", type=int, default=100, help="Number of nodes to process per batch")
-        parser.add_argument("--lock-timeout", type=int, default=self.lock_timeout, help="Lock timeout in seconds")
-        parser.add_argument("--max-attempts", type=int, default=self.max_attempts, help="Max attempts before marking FAILED")
         parser.add_argument(
             "--outbox-max-attempts",
             type=int,
@@ -112,59 +103,34 @@ class DeletionWorker(BaseCommand):
             help="Seconds between expired-trash sweeps (0 disables the sweep)",
         )
 
-    def _handle_signal(self, signum: int, frame) -> None:
-        """Handle OS signals for graceful exit."""
-        if not self.keep_running:
-            self.stdout.write("\nForce exiting immediately...\n")
-            return os._exit(1)
-
-        self.stdout.write(f"\nReceived signal {signum}. Setting exit flag...\n")
-        self.keep_running = False
-
-    def handle(self, *args, **options):
-        """Main entry point for the command. Orchestrates the job processing loop."""
-        once = options["once"]
-        sleep_seconds = options["sleep"]
-        batch_size = options["batch_size"]
-        self.lock_timeout = options["lock_timeout"]
-        self.max_attempts = options["max_attempts"]
+    def _parse_options(self, options) -> None:
+        """Read worker-specific command-line options."""
+        super()._parse_options(options)
+        self.batch_size = options["batch_size"]
         self.outbox_max_attempts = options["outbox_max_attempts"]
         self.trash_sweep_interval = options["trash_sweep_interval"]
-        worker_id = f"{socket.gethostname()}:{os.getpid()}"
 
-        signal.signal(signal.SIGINT, self._handle_signal)
-        signal.signal(signal.SIGTERM, self._handle_signal)
+    def _loop_maintenance(self) -> None:
+        """Drain the outbox and sweep expired trash between claims."""
+        # Also runs after a claimed job, so --once does not exit with undrained
+        # outbox rows.
+        self._process_outbox(self.batch_size)
+        self._sweep_expired_trash()
 
-        self.stdout.write(self.style.SUCCESS("Starting deletion worker..."))
-
-        while self.keep_running:
-            self._reanimate_stale_jobs()
-            self._process_outbox(batch_size)
-            self._sweep_expired_trash()
-            job = self._claim_job(worker_id)
-            if job is None:
-                if once:
-                    break
-                time.sleep(sleep_seconds)
-                continue
-            try:
-                self._process_job(job, batch_size)
-            except ProtectedError as exc:
-                # An archive manifest still references this node. Roll back the
-                # whole batch and retry later; this is not a terminal failure.
-                self._reschedule_protected_job(job, exc)
-            except (OSError, DatabaseError, TimeoutError) as exc:
-                # Handle expected operational errors (disk, DB, timeouts)
-                # Mark the job as failed and continue to the next one
-                self._fail_job(job, exc)
-            except Exception as exc:  # noqa: BLE001
-                # Handle unexpected logic errors (bugs)
-                self.stdout.write(self.style.ERROR(f"Unexpected error occurred: {exc}"))
-                self._fail_job(job, exc)
-            # A job may have produced outbox rows. Drain them before --once exits.
-            self._process_outbox(batch_size)
-            if once:
-                break
+    def _handle_job_failure(self, job: FsNodeDeletionJob, exc: Exception) -> None:
+        """Route a job-processing exception to the right recovery policy."""
+        if isinstance(exc, ProtectedError):
+            # An archive manifest still references this node. Roll back the
+            # whole batch and retry later; this is not a terminal failure.
+            self._reschedule_protected_job(job, exc)
+        elif isinstance(exc, (OSError, DatabaseError, TimeoutError)):
+            # Handle expected operational errors (disk, DB, timeouts)
+            # Mark the job as failed and continue to the next one
+            self._fail_job(job, exc)
+        else:
+            # Handle unexpected logic errors (bugs)
+            self.stdout.write(self.style.ERROR(f"Unexpected error occurred: {exc}"))
+            self._fail_job(job, exc)
 
     def _sweep_expired_trash(self) -> int:
         """Enqueue purge jobs for expired trash entries (throttled).
@@ -191,38 +157,11 @@ class DeletionWorker(BaseCommand):
             )
         return created
 
-    def _reanimate_stale_jobs(self) -> None:
-        """Identify and reset jobs that have been timed out or reached max attempts."""
-        current_time = now()
-        stale_jobs = FsNodeDeletionJob.objects.filter(
-            models.Q(locked_until__lte=current_time) | models.Q(locked_until__isnull=True),
-            status=FsNodeDeletionJob.Status.RUNNING,
-        )
-
-        # 1. Update jobs that have exceeded the maximum number of attempts.
-        # These jobs are considered failed and should be marked as TIMEOUT.
-        stale_jobs.filter(attempts__gte=self.max_attempts).update(
-            status=FsNodeDeletionJob.Status.TIMEOUT,
-            finished_at=current_time,
-            locked_until=None,
-            locked_by="",
-        )
-
-        # 2. Update jobs that are just "stale" but haven't reached max attempts
-        # These jobs should be returned to the pending queue.
-        # This performs a second SQL query for all matching records.
-        stale_jobs.filter(attempts__lt=self.max_attempts).update(
-            status=FsNodeDeletionJob.Status.PENDING,
-            locked_until=None,
-            locked_by="",
-        )
-
-    def _claim_job(self, worker_id: str) -> FsNodeDeletionJob | None:
-        """Claim the next pending deletion job from the database using the selected strategy."""
-        return self.strategy.claim_job(worker_id, self.lock_timeout)
-
-    def _process_job(self, job: FsNodeDeletionJob, batch_size: int) -> None:
+    def _process_job(self, job: FsNodeDeletionJob, batch_size: int | None = None) -> None:
         """Execute the deletion logic for a specific job in batches."""
+        if batch_size is None:
+            batch_size = self.batch_size
+
         if job.attempts > self.max_attempts:
             self._fail_job(job, Exception("Max attempts exceeded"))
             return

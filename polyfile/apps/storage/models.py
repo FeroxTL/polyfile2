@@ -12,7 +12,41 @@ from polyfile.apps.storage import model_fields
 from polyfile.apps.storage.storage_objects import StorageObjectRef
 
 
-class FsNodeDeletionJob(models.Model, StandardModelType['FsNodeDeletionJob']):
+class BackgroundJob(models.Model):
+    """Abstract base for background job queues (node deletion and directory archive).
+
+    Both queues share the same polling mechanics: status, attempt counters,
+    lock fields and the schedule timestamp. Terminal statuses differ per queue
+    (``DONE``/``TIMEOUT`` vs ``READY``/``EXPIRED``), so each concrete model
+    declares its own ``Status`` enum and overrides the ``status`` field with it.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    status = models.CharField(max_length=16, choices=Status, default=Status.PENDING, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    scheduled_at = models.DateTimeField(default=now, db_index=True)
+    locked_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    locked_by = models.CharField(max_length=255, blank=True)
+    last_error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    # Snapshot of the subtree root this job operates on. Deletion jobs remove
+    # the root row itself, so the job keeps its identity for status reporting.
+    root_node_uuid = models.UUIDField(db_index=True)
+    root_node_name = models.CharField(max_length=255)
+
+    class Meta:
+        abstract = True
+
+
+class FsNodeDeletionJob(BackgroundJob, StandardModelType['FsNodeDeletionJob']):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         RUNNING = "running", "Running"
@@ -21,22 +55,10 @@ class FsNodeDeletionJob(models.Model, StandardModelType['FsNodeDeletionJob']):
         TIMEOUT = "timeout", "Timeout"
         CANCELLED = "cancelled", "Cancelled"
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    # Snapshot of the deleted subtree root. The root row itself is removed by
-    # the worker, so the job keeps its identity for status reporting.
-    root_node_uuid = models.UUIDField(db_index=True)
-    root_node_name = models.CharField(max_length=255)
     status = models.CharField(max_length=16, choices=Status, default=Status.PENDING, db_index=True)
     total_nodes = models.PositiveIntegerField(default=0)
     processed_nodes = models.PositiveIntegerField(default=0)
-    attempts = models.PositiveSmallIntegerField(default=0)
-    scheduled_at = models.DateTimeField(default=now, db_index=True)
-    locked_until = models.DateTimeField(null=True, blank=True, db_index=True)
-    locked_by = models.CharField(max_length=255, blank=True)
-    last_error = models.TextField(blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    finished_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Node deletion job"
@@ -360,7 +382,7 @@ class UserFsNodeFavorite(models.Model, StandardModelType["UserFsNodeFavorite"]):
         return f"{self.user} → {self.fs_node}"
 
 
-class FsNodeArchiveJob(models.Model, StandardModelType["FsNodeArchiveJob"]):
+class FsNodeArchiveJob(BackgroundJob, StandardModelType["FsNodeArchiveJob"]):
     """Background job that builds a ZIP archive for a directory snapshot."""
 
     class Status(models.TextChoices):
@@ -373,7 +395,6 @@ class FsNodeArchiveJob(models.Model, StandardModelType["FsNodeArchiveJob"]):
 
     ACTIVE_STATUSES = (Status.PENDING, Status.RUNNING, Status.READY)
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -381,8 +402,6 @@ class FsNodeArchiveJob(models.Model, StandardModelType["FsNodeArchiveJob"]):
         on_delete=models.SET_NULL,
         related_name="archive_jobs",
     )
-    root_node_uuid = models.UUIDField(db_index=True)
-    root_node_name = models.CharField(max_length=255)
     fingerprint = models.CharField(max_length=64, db_index=True)
     status = models.CharField(
         max_length=16,
@@ -398,14 +417,7 @@ class FsNodeArchiveJob(models.Model, StandardModelType["FsNodeArchiveJob"]):
     archive_size = models.PositiveBigIntegerField(default=0)
     archive_md5 = models.CharField(max_length=32, blank=True)
     cancel_requested = models.BooleanField(default=False)
-    attempts = models.PositiveSmallIntegerField(default=0)
-    last_error = models.TextField(blank=True)
-    locked_until = models.DateTimeField(null=True, blank=True, db_index=True)
-    locked_by = models.CharField(max_length=255, blank=True)
-    scheduled_at = models.DateTimeField(default=now, db_index=True)
-    created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
-    finished_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     last_accessed_at = models.DateTimeField(null=True, blank=True, db_index=True)
     reserved_bytes = models.PositiveBigIntegerField(default=0)
