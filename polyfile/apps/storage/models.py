@@ -64,6 +64,8 @@ class FsNodeDeletionJob(BackgroundJob, StandardModelType['FsNodeDeletionJob']):
         verbose_name = "Node deletion job"
         verbose_name_plural = "Node deletion jobs"
 
+    owner_id: int | None
+
     def __str__(self) -> str:
         return f"DeletionJob {self.pk} ({self.status})"
 

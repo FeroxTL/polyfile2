@@ -77,6 +77,15 @@ class PurgeStaleUploadTests(TestCase):
         self.assertFalse(FsNode.active.filter(pk=placeholder.pk).exists())
         self.assertEqual(QuotaUsage.objects.get(user=self.user).used_nodes, 0)
 
+    @QUOTA_ON
+    def test_purge_without_placeholders_leaves_quota_untouched(self) -> None:
+        """No stale placeholders means no slot is released."""
+        QuotaUsageFactory(user=self.user, used_nodes=3)
+
+        self._purge()
+
+        self.assertEqual(QuotaUsage.objects.get(user=self.user).used_nodes, 3)
+
     def test_shared_placeholder_is_not_purged(self) -> None:
         node = self._placeholder_file()
         _age(node)

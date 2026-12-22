@@ -67,11 +67,13 @@ class Command(BaseCommand):
         )
         placeholder_count = placeholders.count()
         if not dry_run:
-            for user_id, count in self._group_by_owner(placeholders):
-                # Queryset delete avoids FsNode.delete(), which would also try to
-                # remove a (nonexistent) storage object.
-                FsNode.objects.filter(pk__in=self._placeholder_ids(user_id, cutoff)).delete()
-                services.release_nodes(user_id, count)
+            # Delete per owner and release exactly the slots that were deleted;
+            # releasing a count computed from a separate aggregate could
+            # double-count rows another concurrent run already removed.
+            for user_id in placeholders.values_list("owner_id", flat=True).distinct():
+                # QuerySet.delete() returns (total, {model: count}) - release the total.
+                deleted, _ = placeholders.filter(owner_id=user_id).delete()
+                services.release_nodes(user_id, deleted)
 
         prefix = "Would clean up" if dry_run else "Cleaned up"
         self.stdout.write(self.style.SUCCESS(
@@ -86,24 +88,3 @@ class Command(BaseCommand):
         from polyfile.core.utils import parse_duration
 
         return parse_duration(value)
-
-    @staticmethod
-    def _group_by_owner(queryset):
-        """Yield ``(owner_id, count)`` pairs for the given node queryset."""
-        from django.db.models import Count
-
-        return list(
-            queryset.values("owner_id").annotate(count=Count("pk")).values_list("owner_id", "count")
-        )
-
-    @staticmethod
-    def _placeholder_ids(user_id: int, cutoff) -> list:
-        return list(
-            FsNode.active.filter(
-                owner_id=user_id,
-                type=FsNode.TypeChoices.FILE,
-                object_key="",
-                size=0,
-                created_at__lt=cutoff,
-            ).values_list("pk", flat=True)
-        )

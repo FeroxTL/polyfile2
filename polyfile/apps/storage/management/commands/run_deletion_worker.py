@@ -29,6 +29,7 @@ contains the deletion domain logic.
 """
 
 import time
+from collections import defaultdict
 from datetime import timedelta
 
 from django.db import DatabaseError, models, transaction
@@ -208,9 +209,11 @@ class DeletionWorker(WorkerBase):
                 )
                 if dir_pks:
                     deleted_count, _ = FsNode.objects.filter(pk__in=dir_pks).delete()
-                    # Directories carry no bytes; release one node slot per row.
-                    # The job owner is the subtree owner for every node in it.
-                    quota_services.release_nodes(job.owner_id, len(dir_pks))
+                    # Directories carry no bytes; release one slot per row that
+                    # was actually deleted (a stolen batch must not release the
+                    # rows another worker already freed). The job owner is the
+                    # subtree owner for every node in it.
+                    quota_services.release_nodes(job.owner_id, deleted_count)
                     job.processed_nodes += deleted_count
                     job.save(update_fields=("processed_nodes",))
                     processed = True
@@ -239,7 +242,18 @@ class DeletionWorker(WorkerBase):
         whole `FsNode` batch is deleted, so `PROTECT` from an archive manifest
         rolls back both the rows and the outbox.
         """
+        node_ids = [node.pk for node in file_nodes]
+        # Quota is released from the rows this transaction actually sees under
+        # lock, never from the pre-fetched batch: if a stolen job deleted the
+        # same rows elsewhere, releasing by the stale list would double-count.
+        # select_for_update() is a no-op on SQLite (where writers serialize),
+        # so that backend keeps the old, smaller race window.
+        sizes_by_owner: defaultdict[int, list[int]] = defaultdict(list)
         with transaction.atomic():
+            qs = FsNode.objects.filter(pk__in=node_ids).select_for_update().values_list("pk", "owner_id", "size")
+            for pk, owner_id, size in qs:
+                sizes_by_owner[owner_id].append(size or 0)
+
             outbox = []
             for node in file_nodes:
                 ref = node.storage_object
@@ -257,14 +271,9 @@ class DeletionWorker(WorkerBase):
 
             # Use queryset delete to avoid FsNode.delete(), which would try to
             # remove the storage object a second time.
-            FsNode.objects.filter(pk__in=[node.pk for node in file_nodes]).delete()
+            FsNode.objects.filter(pk__in=node_ids).delete()
 
-        # Quota: decrement after the rows are actually gone (not at job
-        # creation), so a crashed job never under-reports usage.
-        by_owner: dict[int, list[int]] = {}
-        for node in file_nodes:
-            by_owner.setdefault(node.owner_id, []).append(node.size or 0)
-        for owner_id, sizes in by_owner.items():
+        for owner_id, sizes in sizes_by_owner.items():
             quota_services.release_usage(
                 owner_id,
                 bytes_delta=sum(sizes),

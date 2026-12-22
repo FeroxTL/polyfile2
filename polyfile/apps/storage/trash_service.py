@@ -563,11 +563,15 @@ def reap_trash_scaffolding(batch_size: int = 500) -> int:
         deleted_in_pass = 0
         reaped_by_owner: dict[int, int] = {}
         try:
-            FsNode.objects.filter(pk__in=retained_ids).delete()
-            deleted_in_pass = len(retained_ids)
-            for pk in retained_ids:
-                owner_id = owner_of[pk]
-                reaped_by_owner[owner_id] = reaped_by_owner.get(owner_id, 0) + 1
+            deleted_in_pass, _ = FsNode.objects.filter(pk__in=retained_ids).delete()
+            if deleted_in_pass == len(retained_ids):
+                # The bulk delete is all-or-nothing, so a full count means every
+                # candidate was released with it. A short count means the rows
+                # were already removed elsewhere; releasing for them anyway
+                # would double-count node slots against the quota.
+                for pk in retained_ids:
+                    owner_id = owner_of[pk]
+                    reaped_by_owner[owner_id] = reaped_by_owner.get(owner_id, 0) + 1
             total += deleted_in_pass
         except ProtectedError:
             # An archive manifest still references one of the rows; delete

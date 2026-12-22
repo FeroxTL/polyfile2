@@ -13,6 +13,8 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
+from polyfile.apps.quota.factories import QuotaUsageFactory
+from polyfile.apps.quota.models import QuotaUsage
 from polyfile.apps.share.factories import SharedNodeFactory
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage import trash_service
@@ -408,6 +410,21 @@ class ReaperTests(TrashTestCase):
 
         self.assertEqual(removed, 0)
         self.assertTrue(FsNode.objects.filter(pk=self.sub.pk).exists())
+
+    @override_settings(POLYFILE_QUOTA_ENABLED=True)
+    def test_reaper_does_not_release_for_a_partially_removed_batch(self) -> None:
+        """Rows lost to a concurrent sweep must not release slots a second time."""
+        scaffold = FsNodeDirectoryFactory(name="scaffold", owner=self.user)
+        FsNode.objects.filter(pk=scaffold.pk).update(trash_retained_at=now())
+        QuotaUsageFactory(user=self.user, used_nodes=1)
+
+        # Simulate another sweep's bulk DELETE having already removed the row.
+        with mock.patch("django.db.models.QuerySet.delete", return_value=(0, {})):
+            removed = reap_trash_scaffolding()
+
+        self.assertEqual(removed, 0)
+        usage = QuotaUsage.objects.get(user=self.user)
+        self.assertEqual(usage.used_nodes, 1)
 
 
 class TrashApiTests(TrashTestCase):

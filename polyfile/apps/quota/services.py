@@ -107,7 +107,8 @@ def invalidate_policy_cache(user: User) -> None:
 
 def get_effective_policy(user: User) -> QuotaPolicy | None:
     """Return the single policy that applies to ``user`` or ``None`` (unlimited)."""
-    return resolve_quota(user)[0]
+    policy, _ = resolve_quota(user)
+    return policy
 
 
 # == Usage counters ==

@@ -349,7 +349,9 @@ Rollout checklist:
    polyfile recalculate_quota_usage             # fix it
    ```
 
-4. Set `POLYFILE_QUOTA_ENABLED=True` and restart.
+4. Set `POLYFILE_QUOTA_ENABLED=True` and restart. Background deletion commands
+   release quota only for the rows they actually deleted, so overlapping workers
+   cannot double-release slots; reconciliation stays a safety net, not the fix.
 5. Schedule reconciliation to repair any drift left by crashed workers or manual DB
    edits (daily is enough for most installations):
 

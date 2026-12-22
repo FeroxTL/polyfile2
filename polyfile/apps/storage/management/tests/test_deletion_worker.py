@@ -16,6 +16,8 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
+from polyfile.apps.quota.factories import QuotaUsageFactory
+from polyfile.apps.quota.models import QuotaUsage
 from polyfile.apps.storage.factories import (
     TEST_STORAGE_KEY,
     FsNodeArchiveItemFactory,
@@ -685,6 +687,45 @@ class DeletionWorkerProcessingTests(TestCase):
         self.assertEqual(data["status"], FsNodeDeletionJob.Status.DONE)
         self.assertEqual(data["processed_nodes"], 5)
         self.assertIsNotNone(data["finished_at"])
+
+
+class DeletionWorkerQuotaReleaseTests(TestCase):
+    """Quota must be released only for the rows a batch actually deleted."""
+
+    def setUp(self) -> None:
+        self.storage = TEST_STORAGE_KEY
+        self.user = UserFactory()
+
+    @override_settings(POLYFILE_QUOTA_ENABLED=True)
+    def test_stolen_batch_releases_nothing(self) -> None:
+        """Rows another worker already deleted must not release quota a second time."""
+        file_node = FsNodeFileFactory(name="f.txt", owner=self.user, size=30)
+        QuotaUsageFactory(user=self.user, used_bytes=50, used_nodes=2)
+
+        # Simulate a stolen batch: the row is gone before _delete_file_nodes runs.
+        FsNode.objects.filter(pk=file_node.pk).delete()
+
+        DeletionWorker._delete_file_nodes([file_node])
+
+        usage = QuotaUsage.objects.get(user=self.user)
+        self.assertEqual(usage.used_bytes, 50)
+        self.assertEqual(usage.used_nodes, 2)
+
+    @override_settings(POLYFILE_QUOTA_ENABLED=True)
+    def test_full_subtree_releases_exactly_what_was_deleted(self) -> None:
+        """End-to-end: bytes and node slots drop by the subtree's real totals."""
+        root = FsNodeDirectoryFactory(name="root", owner=self.user)
+        FsNodeFileFactory(name="f1.txt", owner=self.user, parent=root, size=30)
+        FsNodeFileFactory(name="f2.txt", owner=self.user, parent=root, size=20)
+
+        remove_fs_node(self.user, root.pk)
+        QuotaUsageFactory(user=self.user, used_bytes=80, used_nodes=4)
+
+        run_worker()
+
+        usage = QuotaUsage.objects.get(user=self.user)
+        self.assertEqual(usage.used_bytes, 30)
+        self.assertEqual(usage.used_nodes, 1)
 
 
 class DeletionWorkerProgressTests(TestCase):
