@@ -113,6 +113,14 @@ class ArchiveSnapshotConflict(HttpException):
     description = _('The directory changed during snapshot creation.')
 
 
+class UploadInProgressConflict(HttpException):
+    """A second upload for the same token raced an in-flight one."""
+
+    status_code = 409
+    error_code = "UploadInProgressConflict"
+    description = _("An upload with this token is already in progress.")
+
+
 class ArchiveUnavailable(HttpException):
     """The archive is gone, expired or belongs to a deleted directory."""
 

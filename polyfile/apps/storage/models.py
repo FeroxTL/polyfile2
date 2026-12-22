@@ -608,7 +608,8 @@ class TempUpload(models.Model, StandardModelType['TempUpload']):
         COMPLETE = 2, _("Complete")
         FAILED = 3, _("Failed")
         CANCELED = 4, _("Canceled")
-    
+        PROCESSING = 5, _("Processing")
+
     token = models.UUIDField(max_length=32, unique=True, editable=False, default=uuid.uuid4)
 
     fs_node = models.OneToOneField(

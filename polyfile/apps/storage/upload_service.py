@@ -35,9 +35,11 @@ def _build_object_key(fs_node: FsNode, suffix: str | None = None) -> str:
       deletion worker deletes by object key);
     - renaming the node keeps the key valid, because the UUID never changes.
 
-    ``suffix`` is used for replacements: writing to a fresh key keeps the old
-    object intact if the upload fails, and the old key is queued for deletion
-    only after the new content is safely stored.
+    A suffix is always present (see ``save_upload``): every write gets its own
+    key, so a racing or replayed upload never overwrites an object that is
+    still in flight. On replacements this also keeps the old object intact if
+    the upload fails — the old key is then queued for deletion only after the
+    new content is safely stored.
     """
     backend = fs_storages[fs_node.storage_key]
     upload_to = getattr(backend, "upload_to", "")
@@ -82,7 +84,9 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
     old_size = fs_node.size or 0
     backend = fs_storages[fs_node.storage_key]
     old_object_key = fs_node.object_key
-    suffix = uuid.uuid4().hex[:12] if old_object_key else None
+    # Every write gets a unique key (not only replacements): a racing or
+    # replayed upload must not overwrite an object that is still in flight.
+    suffix = uuid.uuid4().hex[:12]
     object_key = _build_object_key(fs_node, suffix=suffix)
 
     # Stream into a spooled temporary file so we can compute metadata before

@@ -1,7 +1,9 @@
 """Clean up abandoned upload sessions and their placeholder nodes.
 
-- ``UPLOADING`` sessions older than ``POLYFILE_QUOTA_UPLOAD_SESSION_TTL`` are
-  marked ``CANCELED`` so they stop counting towards ``max_concurrent_uploads``.
+- ``UPLOADING``/``PROCESSING`` sessions older than
+  ``POLYFILE_QUOTA_UPLOAD_SESSION_TTL`` are marked ``CANCELED`` so they stop
+  counting towards ``max_concurrent_uploads`` (a stuck PROCESSING means its
+  worker died mid-stream and nothing else will release it otherwise).
 - ``COMPLETE`` sessions older than the TTL are deleted (pure hygiene; the upload
   token is single-use anyway).
 - Active file nodes created by ``touch`` whose upload never started
@@ -34,13 +36,16 @@ class Command(BaseCommand):
         ttl = self._parse_ttl(options["ttl"])
         cutoff = now() - ttl
 
-        stale_uploading = TempUpload.objects.filter(
-            status=TempUpload.Status.UPLOADING,
+        stale_sessions = TempUpload.objects.filter(
+            status__in=(
+                TempUpload.Status.UPLOADING,
+                TempUpload.Status.PROCESSING,
+            ),
             created_at__lt=cutoff,
         )
         if not dry_run:
-            stale_uploading.update(status=TempUpload.Status.CANCELED)
-        canceled = stale_uploading.count()
+            stale_sessions.update(status=TempUpload.Status.CANCELED)
+        canceled = stale_sessions.count()
 
         completed = TempUpload.objects.filter(
             status=TempUpload.Status.COMPLETE,

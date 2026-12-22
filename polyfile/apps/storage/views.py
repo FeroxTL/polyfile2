@@ -199,7 +199,6 @@ def upload_file_view(request: RequestType, token: str):
     try:
         temp_upload: TempUpload = TempUpload.objects.select_related('fs_node').get(
             token=token,
-            status=TempUpload.Status.UPLOADING,
             fs_node__deleted_at__isnull=True,
             # The node may have been moved to the trash or retained as
             # scaffolding while the upload was pending.
@@ -207,6 +206,24 @@ def upload_file_view(request: RequestType, token: str):
             fs_node__trash_retained_at__isnull=True,
         )
     except TempUpload.DoesNotExist:
+        raise NotFound('Upload not found')  # TODO: specify/translate error text
+
+    # Claim the session before streaming a single byte. A parallel request
+    # carrying the same token (retry, second tab) must not start a second
+    # pass over the node: double quota charge and shared object writes. The
+    # gate is an atomic conditional UPDATE — row locks are unavailable on
+    # SQLite, and this pattern works on every backend.
+    claimed = TempUpload.objects.filter(
+        pk=temp_upload.pk,
+        status=TempUpload.Status.UPLOADING,
+    ).update(status=TempUpload.Status.PROCESSING)
+    if not claimed:
+        # Only a PROCESSING row means "already in progress"; a consumed or
+        # failed session looks like an unknown token to the client.
+        if temp_upload.status == TempUpload.Status.PROCESSING:
+            raise exceptions.UploadInProgressConflict(
+                detail="An upload with this token is already in progress.",
+            )
         raise NotFound('Upload not found')  # TODO: specify/translate error text
 
     # Early rejection: when the declared body length alone exceeds the
@@ -230,6 +247,12 @@ def upload_file_view(request: RequestType, token: str):
         # towards the concurrent-upload limit instead of lingering as UPLOADING.
         temp_upload.status = TempUpload.Status.FAILED
         temp_upload.save(update_fields=("status",))
+        raise
+    except Exception:  # release the claim for a client retry; re-raise unchanged
+        TempUpload.objects.filter(
+            pk=temp_upload.pk,
+            status=TempUpload.Status.PROCESSING,
+        ).update(status=TempUpload.Status.UPLOADING)
         raise
 
     # Mark TempUpload as complete

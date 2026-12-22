@@ -317,7 +317,7 @@ def count_active_uploads(user: User | int, *, exclude_node_id=None) -> int:
     cutoff = now() - upload_session_ttl()
     queryset = TempUpload.objects.filter(
         fs_node__owner_id=_user_pk(user),
-        status=TempUpload.Status.UPLOADING,
+        status__in=(TempUpload.Status.UPLOADING, TempUpload.Status.PROCESSING),
         created_at__gte=cutoff,
     )
     if exclude_node_id is not None:

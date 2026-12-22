@@ -112,7 +112,9 @@ def server_status_view(request):
     object_total = pending_objects.count()
     capped_objects = pending_objects.filter(attempts__gte=STUCK_OBJECT_ATTEMPTS).count()
 
-    active_uploads = TempUpload.objects.filter(status=TempUpload.Status.UPLOADING)
+    active_uploads = TempUpload.objects.filter(
+        status__in=(TempUpload.Status.UPLOADING, TempUpload.Status.PROCESSING),
+    )
     stuck_uploads = active_uploads.filter(created_at__lte=now - UPLOADS_STUCK_AFTER).count()
 
     trashed_qs = FsNode.objects.filter(trashed_at__isnull=False)

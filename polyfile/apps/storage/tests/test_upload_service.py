@@ -50,11 +50,11 @@ class BuildObjectKeyTests(TestCase):
     def test_key_contains_date_prefix_uuid_and_name(self) -> None:
         node = self._create_file("report.txt")
 
-        key = _build_object_key(node)
+        key = _build_object_key(node, suffix="abcdef012345")
 
         self.assertEqual(
             key,
-            f"{datetime.now().strftime('%Y/%m/%d')}/{node.pk}-report.txt",
+            f"{datetime.now().strftime('%Y/%m/%d')}/{node.pk}-abcdef012345-report.txt",
         )
 
     def test_same_name_in_different_directories_gets_distinct_keys(self) -> None:
@@ -95,7 +95,9 @@ class BuildObjectKeyTests(TestCase):
         self.enterContext(use_storage(self.temp_dir, ""))
         node = self._create_file("flat.txt")
 
-        self.assertEqual(_build_object_key(node), f"{node.pk}-flat.txt")
+        key = _build_object_key(node, suffix="facefeed00")
+
+        self.assertEqual(key, f"{node.pk}-facefeed00-flat.txt")
 
 
 class SaveUploadReplacementTests(TestCase):

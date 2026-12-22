@@ -13,6 +13,6 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='tempupload',
             name='status',
-            field=models.PositiveSmallIntegerField(choices=[(1, 'Uploading'), (2, 'Complete'), (3, 'Failed'), (4, 'Canceled')], default=1),
+            field=models.PositiveSmallIntegerField(choices=[(1, 'Uploading'), (2, 'Complete'), (3, 'Failed'), (4, 'Canceled'), (5, 'Processing')], default=1),
         ),
     ]
