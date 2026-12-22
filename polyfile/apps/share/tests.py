@@ -19,6 +19,7 @@ from polyfile.apps.share.utils import (
     share_download_url,
     share_preview_url,
 )
+from polyfile.apps.storage import preview_service
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
@@ -688,6 +689,26 @@ class SharePreviewTests(ShareBaseTest):
         response = self.client.get(self._preview_url())
         response.close()
         self.assertTrue((self.preview_dir / "thumb" / f"{'p' * 32}.webp").is_file())
+
+    def test_share_preview_while_generating_returns_locked(self) -> None:
+        self.client.logout()
+        lock_path = self.preview_dir / "thumb" / f"{'p' * 32}.webp.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path.write_text("busy")
+
+        response = self.client.get(self._preview_url())
+
+        self.assertEqual(response.status_code, 423)
+        self.assertEqual(
+            response["Retry-After"],
+            str(preview_service.PREVIEW_RETRY_AFTER_SECONDS),
+        )
+        self.assertEqual(response["Cache-Control"], "no-store")
+
+        lock_path.unlink()
+        retry = self.client.get(self._preview_url())
+        self.assertEqual(retry.status_code, 200)
+        retry.close()
 
     def test_invalid_signature_is_rejected(self) -> None:
         self.client.logout()

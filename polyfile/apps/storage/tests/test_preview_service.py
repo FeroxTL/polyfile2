@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 import uuid
 from datetime import timedelta
 from io import BytesIO, StringIO
@@ -194,6 +195,98 @@ class PreviewServiceTests(TestCase):
             ("thumb", "small", "medium", "large"),
         )
 
+    def test_busy_key_lock_raises_not_ready_without_waiting(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
+        path = preview_service.preview_path(node, "thumb")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_name(path.name + ".lock")
+        lock_path.write_text("busy")
+
+        with (
+            mock.patch.object(preview_service, "_generate") as generate,
+            mock.patch.object(preview_service.time, "sleep") as sleep,
+            self.assertRaises(preview_service.PreviewNotReady),
+        ):
+            preview_service.get_preview(node, "thumb")
+
+        generate.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_stale_key_lock_is_replaced(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
+        path = preview_service.preview_path(node, "thumb")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = path.with_name(path.name + ".lock")
+        lock_path.write_text("stale")
+        old = time.time() - preview_service.LOCK_STALE_SECONDS - 10
+        os.utime(lock_path, (old, old))
+
+        result = preview_service.get_preview(node, "thumb")
+
+        self.assertIsNotNone(result)
+        self.assertFalse(lock_path.exists())
+
+    def test_generation_slots_bound_concurrency(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
+        slots_dir = self.preview_dir / preview_service.SLOTS_DIR_NAME
+        slots_dir.mkdir(parents=True)
+        slot = slots_dir / "slot-0.lock"
+        slot.write_text("busy")
+
+        with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=1):
+            with self.assertRaises(preview_service.PreviewNotReady):
+                preview_service.get_preview(node, "thumb")
+            key_lock = preview_service.preview_path(node, "thumb")
+            self.assertFalse(key_lock.with_name(key_lock.name + ".lock").exists())
+            slot.unlink()
+            result = preview_service.get_preview(node, "thumb")
+
+        self.assertIsNotNone(result)
+
+    def test_slot_is_held_during_generation_and_released(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
+        slots_dir = self.preview_dir / preview_service.SLOTS_DIR_NAME
+        seen: list[list[str]] = []
+        original = preview_service._generate
+
+        def generate(fs_node, variant, dest):
+            seen.append(sorted(entry.name for entry in slots_dir.iterdir()))
+            return original(fs_node, variant, dest)
+
+        with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=1), \
+                mock.patch.object(preview_service, "_generate", side_effect=generate):
+            result = preview_service.get_preview(node, "thumb")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(seen, [["slot-0.lock"]])
+        self.assertFalse((slots_dir / "slot-0.lock").exists())
+
+    def test_zero_concurrency_limit_disables_slots(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
+        slots_dir = self.preview_dir / preview_service.SLOTS_DIR_NAME
+        slots_dir.mkdir(parents=True)
+        (slots_dir / "slot-0.lock").write_text("busy")
+
+        with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=0):
+            result = preview_service.get_preview(node, "thumb")
+
+        self.assertIsNotNone(result)
+
+    def test_stale_slot_is_replaced(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
+        slots_dir = self.preview_dir / preview_service.SLOTS_DIR_NAME
+        slots_dir.mkdir(parents=True)
+        slot = slots_dir / "slot-0.lock"
+        slot.write_text("stale")
+        old = time.time() - preview_service.LOCK_STALE_SECONDS - 10
+        os.utime(slot, (old, old))
+
+        with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=1):
+            result = preview_service.get_preview(node, "thumb")
+
+        self.assertIsNotNone(result)
+        self.assertFalse(slot.exists())
+
 
 class VideoPreviewTests(TestCase):
     """Video pipeline wiring with a stubbed ffmpeg."""
@@ -377,3 +470,16 @@ class PurgePreviewsTests(TestCase):
         call_command("purge_expired_previews", "--dry-run", stdout=out)
         self.assertIn("[dry-run]", out.getvalue())
         self.assertTrue(path.exists())
+
+    def test_slots_directory_is_ignored(self) -> None:
+        slots_dir = self.preview_dir / preview_service.SLOTS_DIR_NAME
+        slots_dir.mkdir()
+        slot = slots_dir / "slot-0.lock"
+        slot.write_bytes(b"x")
+        mtime = (timezone.now() - timedelta(days=30)).timestamp()
+        os.utime(slot, (mtime, mtime))
+
+        stats = preview_service.purge_expired_previews()
+
+        self.assertEqual(stats.stray_removed, 0)
+        self.assertTrue(slot.exists())

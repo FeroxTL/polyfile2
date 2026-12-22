@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
 import { FsNodeItemView } from "../FsNodeItemView";
+import { PREVIEW_RETRY_DELAYS_MS } from "../../utils/previewRetry";
 
 const makeFsNode = (id = "1", overrides = {}) => ({
   id,
@@ -46,6 +47,8 @@ const renderIcon = (fsNode) => {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
 
@@ -152,13 +155,48 @@ describe("FsNodeItemView icon", () => {
     expect(img.getAttribute("loading")).toBe("lazy");
   });
 
-  it("falls back to the type icon when the thumbnail fails to load", () => {
+  it("retries a locked thumbnail with a growing delay", () => {
+    vi.useFakeTimers();
+    vi.spyOn(m, "redraw").mockImplementation(() => null);
     const { icon, rerender } = renderIcon(makeFsNode("1", {
       name: "photo.jpg",
       mime_type: "image/jpeg",
       preview_urls: { thumb: "/preview/thumb/" },
     }));
 
+    icon.querySelector("img").dispatchEvent(new Event("error"));
+    vi.advanceTimersByTime(PREVIEW_RETRY_DELAYS_MS[0] - 1);
+    rerender();
+    expect(icon.querySelector("img").getAttribute("src")).toBe("/preview/thumb/");
+
+    vi.advanceTimersByTime(1);
+    rerender();
+    expect(icon.querySelector("img").getAttribute("src")).toBe("/preview/thumb/?preview_retry=1");
+
+    icon.querySelector("img").dispatchEvent(new Event("error"));
+    vi.advanceTimersByTime(PREVIEW_RETRY_DELAYS_MS[1] - 1);
+    rerender();
+    expect(icon.querySelector("img").getAttribute("src")).toBe("/preview/thumb/?preview_retry=1");
+
+    vi.advanceTimersByTime(1);
+    rerender();
+    expect(icon.querySelector("img").getAttribute("src")).toBe("/preview/thumb/?preview_retry=2");
+  });
+
+  it("falls back to the type icon when thumbnail retries are exhausted", () => {
+    vi.useFakeTimers();
+    vi.spyOn(m, "redraw").mockImplementation(() => null);
+    const { icon, rerender } = renderIcon(makeFsNode("1", {
+      name: "photo.jpg",
+      mime_type: "image/jpeg",
+      preview_urls: { thumb: "/preview/thumb/" },
+    }));
+
+    for (const delay of PREVIEW_RETRY_DELAYS_MS) {
+      icon.querySelector("img").dispatchEvent(new Event("error"));
+      vi.advanceTimersByTime(delay);
+      rerender();
+    }
     icon.querySelector("img").dispatchEvent(new Event("error"));
     rerender();
 

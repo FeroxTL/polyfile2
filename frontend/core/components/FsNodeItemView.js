@@ -3,6 +3,7 @@ import { showModal } from "../ui-kit/modal";
 import { ImageViewerModal } from "./ImageViewerModal";
 import {validateAttributes} from "@polyfile/core/utils/validation";
 import {getFsNodeIconClass} from "@polyfile/core/utils/fileIcons";
+import {PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt} from "../utils/previewRetry";
 
 /**
  * Focus the row when the service asked for it (arrow key navigation).
@@ -29,19 +30,40 @@ const FsNodeThumbnail = {
   view(vnode) {
     const { fsNode } = vnode.attrs;
     const thumbUrl = fsNode.preview_urls && fsNode.preview_urls.thumb;
-    if (vnode.state.failed || !thumbUrl) {
+    const { state } = vnode;
+    if (state.failed || !thumbUrl) {
       return m("i.h4 mb-0 fa", {class: getFsNodeIconClass(fsNode)});
     }
+    const attempt = state.attempt || 0;
     return m("img.fsnode-thumb", {
-      src: thumbUrl,
+      src: withPreviewAttempt(thumbUrl, attempt),
       loading: "lazy",
       alt: "",
       onerror: () => {
-        // The preview may be missing or expired: fall back to the type icon.
-        vnode.state.failed = true;
+        // A preview may still be generating (423); retry with growing delays.
+        if (attempt >= PREVIEW_RETRY_DELAYS_MS.length) {
+          state.failed = true;
+          m.redraw();
+          return;
+        }
+        if (state.timer) {
+          clearTimeout(state.timer);
+        }
+        state.timer = setTimeout(() => {
+          state.timer = null;
+          state.attempt = attempt + 1;
+          m.redraw();
+        }, PREVIEW_RETRY_DELAYS_MS[attempt]);
       },
     });
-  }
+  },
+
+  onremove(vnode) {
+    if (vnode.state.timer) {
+      clearTimeout(vnode.state.timer);
+      vnode.state.timer = null;
+    }
+  },
 };
 
 const FsNodeItemView = {

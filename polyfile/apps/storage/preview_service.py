@@ -42,16 +42,25 @@ Image.MAX_IMAGE_PIXELS = 100_000_000
 
 WEBP_QUALITY = 85
 
-# Single-flight generation: per-preview lock file (``O_EXCL``) with polling.
-LOCK_TIMEOUT_SECONDS = 10.0
-LOCK_POLL_SECONDS = 0.05
+# Single-flight generation: per-preview lock file (``O_EXCL``); a second
+# request returns ``PreviewNotReady`` immediately instead of polling.
 LOCK_STALE_SECONDS = 600.0
+
+# Host-local concurrency cap uses numbered slot lock files in this directory.
+SLOTS_DIR_NAME = ".slots"
+
+# Retry-After (seconds) sent when generation is busy.
+PREVIEW_RETRY_AFTER_SECONDS = 2
 
 # Leftover ``*.part``/``*.lock`` files from crashed generations are deleted
 # once older than this.
 PART_FILE_GRACE = timedelta(hours=1)
 
 FFMPEG_TIMEOUT_SECONDS = 60
+
+
+class PreviewNotReady(Exception):
+    """Preview generation is busy; the client should retry later."""
 
 
 def preview_root() -> Path:
@@ -97,7 +106,8 @@ def get_preview(fs_node: FsNode, variant: str) -> Path | None:
     """Return the cached preview file, generating it lazily on first request.
 
     Returns ``None`` when previews are disabled, the variant is unknown, the
-    node is not previewable, or generation failed.
+    node is not previewable, or generation failed. Raises ``PreviewNotReady``
+    when another request holds the key lock or all generation slots are busy.
     """
     if variant not in PREVIEW_VARIANTS:
         return None
@@ -141,27 +151,44 @@ def _lock_is_stale(lock_path: Path) -> bool:
     return age > LOCK_STALE_SECONDS
 
 
+def _acquire_slot() -> Path | None:
+    """Acquire a host-local generation slot; ``None`` means no limit."""
+    limit = settings.POLYFILE_PREVIEW_MAX_CONCURRENT
+    if limit <= 0:
+        return None
+    slots_dir = preview_root() / SLOTS_DIR_NAME
+    slots_dir.mkdir(parents=True, exist_ok=True)
+    for index in range(limit):
+        slot = slots_dir / f"slot-{index}.lock"
+        if _try_acquire(slot):
+            return slot
+        if _lock_is_stale(slot):
+            slot.unlink(missing_ok=True)
+            if _try_acquire(slot):
+                return slot
+    raise PreviewNotReady("All preview generation slots are busy.")
+
+
 def _generate_with_lock(fs_node: FsNode, variant: str, path: Path) -> Path | None:
     """Generate ``path`` once, even under concurrent requests."""
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(path.name + ".lock")
-    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
-    while True:
-        if _try_acquire(lock_path):
-            break
+    if not _try_acquire(lock_path):
         if _lock_is_stale(lock_path):
             lock_path.unlink(missing_ok=True)
-            continue
-        if path.is_file():
-            # Another process just generated it.
-            _touch(path)
-            return path
-        if time.monotonic() >= deadline:
-            logger.warning("Preview lock %s was not released in time", lock_path)
-            return path if path.is_file() else None
-        time.sleep(LOCK_POLL_SECONDS)
+            acquired = _try_acquire(lock_path)
+        else:
+            acquired = False
+        if not acquired:
+            if path.is_file():
+                # Another process just finished generating it.
+                _touch(path)
+                return path
+            raise PreviewNotReady("Preview is being generated.")
 
+    slot = None
     try:
+        slot = _acquire_slot()
         if path.is_file():
             _touch(path)
             return path
@@ -175,6 +202,8 @@ def _generate_with_lock(fs_node: FsNode, variant: str, path: Path) -> Path | Non
             partial.unlink(missing_ok=True)
             raise
     finally:
+        if slot is not None:
+            slot.unlink(missing_ok=True)
         lock_path.unlink(missing_ok=True)
     return path
 
@@ -363,7 +392,7 @@ def purge_expired_previews(
 
     entries: list[tuple[float, int, Path]] = []
     for variant_dir in root.iterdir():
-        if not variant_dir.is_dir():
+        if not variant_dir.is_dir() or variant_dir.name not in PREVIEW_VARIANTS:
             continue
         for entry in variant_dir.iterdir():
             try:

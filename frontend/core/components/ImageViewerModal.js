@@ -2,6 +2,7 @@ import m from "mithril";
 import { Modal } from "../ui-kit/modal";
 
 import { checkAnimationsDisabled, reflow } from "../utils/animations";
+import { PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt } from "../utils/previewRetry";
 import Card from "@polyfile/core/ui-kit/card";
 
 const WHEEL_ZOOM = 0.5
@@ -25,23 +26,34 @@ function Point(x, y) {
 function ImageViewerImage(fs_node) {
   this.fs_node = fs_node;
   this.is_valid = fs_node.mime_type.startsWith("image/");
+  this.preview_attempt = 0;
+  this.retry_timer = null;
 }
 
 // Preview variant -> intrinsic width descriptor for the `srcset` attribute.
 const PREVIEW_WIDTHS = {small: 960, medium: 1920, large: 3840};
 
-const buildSrcSet = (fsNode) => {
+const buildSrcSet = (fsNode, attempt = 0) => {
   const previewUrls = fsNode.preview_urls || {};
   return Object.entries(PREVIEW_WIDTHS)
     .filter(([variant]) => previewUrls[variant])
-    .map(([variant, width]) => `${previewUrls[variant]} ${width}w`)
+    .map(([variant, width]) => `${withPreviewAttempt(previewUrls[variant], attempt)} ${width}w`)
     .join(", ");
 };
 
 export const ImageViewerItem = {
+  onremove(vnode) {
+    const { image } = vnode.attrs;
+    if (image.retry_timer) {
+      clearTimeout(image.retry_timer);
+      image.retry_timer = null;
+    }
+  },
+
   view(vnode) {
     const {image, currentMove, currentScale, isActive} = vnode.attrs;
-    const srcset = image.is_valid && buildSrcSet(image.fs_node);
+    const attempt = image.preview_attempt || 0;
+    const srcset = image.is_valid && buildSrcSet(image.fs_node, attempt);
 
     return (
       m(".d-flex h-100", image.is_valid
@@ -55,6 +67,17 @@ export const ImageViewerItem = {
             transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,
           } || null,
           onerror: () => {
+            if (attempt < PREVIEW_RETRY_DELAYS_MS.length && buildSrcSet(image.fs_node)) {
+              if (image.retry_timer) {
+                clearTimeout(image.retry_timer);
+              }
+              image.retry_timer = setTimeout(() => {
+                image.retry_timer = null;
+                image.preview_attempt = attempt + 1;
+                m.redraw();
+              }, PREVIEW_RETRY_DELAYS_MS[attempt]);
+              return;
+            }
             image.is_valid = false;
           }
         })

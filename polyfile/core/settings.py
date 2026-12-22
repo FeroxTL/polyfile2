@@ -366,6 +366,8 @@ POLYFILE_PREVIEW_DIR = Path(env.str('POLYFILE_PREVIEW_DIR', str(DATA_DIR / 'prev
 POLYFILE_PREVIEW_TTL = parse_duration(env.str('POLYFILE_PREVIEW_TTL', '10d'))
 # Total cache cap in bytes (binary units, e.g. "1GB"); 0 disables the cap.
 POLYFILE_PREVIEW_CACHE_MAX_BYTES = parse_size(env.str('POLYFILE_PREVIEW_CACHE_MAX_BYTES', '0'))
+# Maximum simultaneous preview generations per host; 0 disables the limit.
+POLYFILE_PREVIEW_MAX_CONCURRENT = env.int('POLYFILE_PREVIEW_MAX_CONCURRENT', 10)
 # Video previews require an ffmpeg binary; disabled by default.
 POLYFILE_PREVIEW_VIDEO_ENABLED = env.bool('POLYFILE_PREVIEW_VIDEO_ENABLED', False)
 POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH = env.str('POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH', 'ffmpeg')

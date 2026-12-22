@@ -225,7 +225,17 @@ class FsNodePreviewApiView(BaseApiView):
             raise exceptions.NotFound('Preview not found.')
 
         fs_node = access.node
-        path = preview_service.get_preview(fs_node, variant)
+        try:
+            path = preview_service.get_preview(fs_node, variant)
+        except preview_service.PreviewNotReady:
+            response = http.JsonResponse({
+                "error_id": "PreviewNotReady",
+                "description": "Preview is being generated.",
+                "detail": "Preview is being generated.",
+            }, status=423)
+            response["Retry-After"] = str(preview_service.PREVIEW_RETRY_AFTER_SECONDS)
+            response["Cache-Control"] = "no-store"
+            return response
         if path is None:
             raise exceptions.NotFound('Preview not found.')
 

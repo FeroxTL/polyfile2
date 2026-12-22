@@ -275,7 +275,17 @@ def public_share_preview(
     except (FsNode.DoesNotExist, SharedNode.DoesNotExist, ValidationError):
         return _error("This share is not active anymore.")
 
-    path = preview_service.get_preview(node, variant)
+    try:
+        path = preview_service.get_preview(node, variant)
+    except preview_service.PreviewNotReady:
+        response = http.HttpResponse(
+            "Preview is being generated.",
+            status=423,
+            content_type="text/plain",
+        )
+        response["Retry-After"] = str(preview_service.PREVIEW_RETRY_AFTER_SECONDS)
+        response["Cache-Control"] = "no-store"
+        return response
     if path is None:
         return _error("Preview is not available.")
 

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import m from "mithril";
 
 import { ImageViewerItem, ImageViewerModal } from "@polyfile/core/components/ImageViewerModal";
+import { PREVIEW_RETRY_DELAYS_MS } from "@polyfile/core/utils/previewRetry";
 
 const createFsNode = (name = "image.png") => ({
   name,
@@ -43,6 +45,12 @@ const triggerPointerUpWithDrag = (vnode, moveX) => {
 describe("ImageViewerModal", () => {
   beforeEach(() => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   describe("slide", () => {
@@ -131,6 +139,63 @@ describe("ImageViewerModal", () => {
       expect(img.attrs.src).toBe("/download/img.png");
       expect(img.attrs.srcset).toBeNull();
       expect(img.attrs.sizes).toBeNull();
+    });
+
+    it("retries a locked preview with growing delays before falling back", () => {
+      vi.useFakeTimers();
+      vi.spyOn(m, "redraw").mockImplementation(() => null);
+      const image = {
+        is_valid: true,
+        fs_node: {
+          name: "img.png",
+          mime_type: "image/png",
+          download_url: "/download/img.png",
+          preview_urls: {
+            small: "/p/small",
+            medium: "/p/medium",
+            large: "/p/large",
+          },
+        },
+        preview_attempt: 0,
+        retry_timer: null,
+      };
+      const viewImage = () => ImageViewerItem.view({
+        attrs: {
+          image,
+          currentMove: { x: 0, y: 0 },
+          currentScale: 1,
+          isActive: true,
+        },
+      }).children[0];
+
+      let img = viewImage();
+      img.attrs.onerror();
+      expect(image.is_valid).toBe(true);
+
+      vi.advanceTimersByTime(PREVIEW_RETRY_DELAYS_MS[0]);
+      img = viewImage();
+      expect(img.attrs.srcset).toBe(
+        "/p/small?preview_retry=1 960w, /p/medium?preview_retry=1 1920w, /p/large?preview_retry=1 3840w",
+      );
+
+      for (let index = 1; index < PREVIEW_RETRY_DELAYS_MS.length; index += 1) {
+        img.attrs.onerror();
+        vi.advanceTimersByTime(PREVIEW_RETRY_DELAYS_MS[index]);
+        img = viewImage();
+      }
+      img.attrs.onerror();
+
+      expect(image.is_valid).toBe(false);
+      const root = document.createElement("div");
+      m.render(root, ImageViewerItem.view({
+        attrs: {
+          image,
+          currentMove: { x: 0, y: 0 },
+          currentScale: 1,
+          isActive: true,
+        },
+      }));
+      expect(root.textContent).toContain("Preview is not available");
     });
   });
 });

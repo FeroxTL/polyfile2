@@ -68,6 +68,21 @@ the user-storage backends so they keep a separate lifecycle and access policy.
 | `DIRECTORY_ARCHIVE_MAX_SIZE`    | `str`  | `10GB`                         | Maximum total source size in one directory archive (`512MB`, `10GB`). Units are binary (`1KB` = 1024B). |
 | `DIRECTORY_ARCHIVE_RETRY_AFTER` | `int`  | `2`                            | `Retry-After`/polling interval in seconds while an archive is being built.                              |
 
+## Previews
+
+Preview thumbnails are lazily generated into a local cache and served from
+preview endpoints; busy generations answer `423 Locked` with `Retry-After`.
+
+| Variable                             | Type   | Default                        | Description                                                                                                                                        |
+|--------------------------------------|--------|--------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `POLYFILE_PREVIEW_ENABLED`           | `bool` | `True`                         | Master switch for preview generation and endpoints.                                                                                                |
+| `POLYFILE_PREVIEW_DIR`               | `path` | `<POLYFILE_DATA_DIR>/previews` | Local cache directory for generated WebP previews (node-local, never a user storage backend).                                                      |
+| `POLYFILE_PREVIEW_TTL`               | `str`  | `10d`                          | Previews unused for longer than this are removed by `purge_expired_previews`.                                                                      |
+| `POLYFILE_PREVIEW_CACHE_MAX_BYTES`   | `str`  | `0`                            | Total cache cap in binary units (`1GB`); `0` disables eviction.                                                                                    |
+| `POLYFILE_PREVIEW_MAX_CONCURRENT`    | `int`  | `10`                           | Maximum simultaneous preview generations per host; extra requests get `423` instead of starting another ffmpeg/Pillow job. `0` disables the limit. |
+| `POLYFILE_PREVIEW_VIDEO_ENABLED`     | `bool` | `False`                        | Enable video thumbnails (requires `ffmpeg` in `PATH`).                                                                                             |
+| `POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH` | `str`  | `ffmpeg`                       | Name or path of the ffmpeg binary used for video thumbnails.                                                                                       |
+
 ## Trash
 
 | Variable                  | Type  | Default | Description                                                                                          |

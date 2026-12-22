@@ -11,6 +11,7 @@ from django.utils.timezone import now
 from PIL import Image
 
 from polyfile.apps.accounts.factories import UserFactory
+from polyfile.apps.storage import preview_service
 from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
@@ -140,6 +141,26 @@ class FsNodePreviewApiTests(TestCase):
         self.image_node.trashed_at = now()
         self.image_node.save(update_fields=["trashed_at"])
         self.assertEqual(self.client.get(self._url(self.image_node.pk)).status_code, 404)
+
+    def test_busy_preview_returns_locked_with_retry_after(self) -> None:
+        lock_path = self.preview_dir / "thumb" / f"{'a' * 32}.webp.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path.write_text("busy")
+
+        response = self.client.get(self._url(self.image_node.pk))
+
+        self.assertEqual(response.status_code, 423)
+        self.assertEqual(
+            response["Retry-After"],
+            str(preview_service.PREVIEW_RETRY_AFTER_SECONDS),
+        )
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response.json()["error_id"], "PreviewNotReady")
+
+        lock_path.unlink()
+        retry = self.client.get(self._url(self.image_node.pk))
+        self.assertEqual(retry.status_code, 200)
+        retry.close()
 
     def test_listing_includes_preview_urls_for_images_only(self) -> None:
         response = self.client.get(
