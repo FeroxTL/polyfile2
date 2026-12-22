@@ -284,6 +284,35 @@ class ArchiveWorkerTests(TestCase):
         self.assertFalse(self._expected_key(job).exists())
         self.assertFalse(list(Path(self.archive_dir.name).rglob("*.part")))
 
+    def test_mark_cancelled_leaves_a_finished_job_untouched(self) -> None:
+        """Only a RUNNING job may be cancelled; a READY job keeps its state."""
+        job = FsNodeArchiveJobFactory(status=FsNodeArchiveJob.Status.READY)
+        worker = ArchiveWorker(stdout=StringIO())
+
+        self.assertFalse(worker._mark_cancelled(job))
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, FsNodeArchiveJob.Status.READY)
+        self.assertFalse(job.cancel_requested)
+
+    def test_late_processing_does_not_destroy_a_ready_archive(self) -> None:
+        """The stolen-task race: a processing pass that arrives after another
+        worker already published the archive must not delete it."""
+        job = create_archive_job(self.user, self.root)
+        run_worker()
+        job.refresh_from_db()
+        self.assertEqual(job.status, FsNodeArchiveJob.Status.READY)
+
+        # A second pass re-encounters the finished job (late cancel or a
+        # duplicate claim); _check_cancelled raises ArchiveCancelled inside it.
+        worker = ArchiveWorker(stdout=StringIO(), lock_timeout=60)
+        worker._process_job(job)
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, FsNodeArchiveJob.Status.READY)
+        self.assertFalse(job.cancel_requested)
+        self.assertTrue(self._archive_path(job).exists())
+
     def test_missing_object_fails_the_job_and_releases_the_manifest(self) -> None:
         job = create_archive_job(self.user, self.root)
         Path(self.source_dir.name, "a.txt").unlink()

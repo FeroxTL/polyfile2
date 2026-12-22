@@ -169,8 +169,11 @@ class ArchiveWorker(WorkerBase):
             archive_md5 = self._md5(backend, key)
             self._mark_ready(job, key, archive_size, archive_md5)
         except ArchiveCancelled:
-            self._delete_archive_safely(backend, key)
-            self._mark_cancelled(job)
+            # The object key is shared per job: only the worker that owns the
+            # RUNNING->CANCELLED transition may remove the archive file. A
+            # late pass must not destroy an artifact another worker published.
+            if self._mark_cancelled(job):
+                self._delete_archive_safely(backend, key)
         except ArchiveSourceMissing as exc:
             # A snapshotted object disappeared. Retrying cannot fix the
             # snapshot; the client can request a new one.
@@ -332,20 +335,34 @@ class ArchiveWorker(WorkerBase):
             )
         )
 
-    def _mark_cancelled(self, job: FsNodeArchiveJob) -> None:
+    def _mark_cancelled(self, job: FsNodeArchiveJob) -> bool:
+        """Cancel a job that is still RUNNING; return True when this call owns
+        the transition. Jobs already finished or cancelled are left untouched
+        so a late worker cannot rewrite their outcome."""
         with transaction.atomic():
-            FsNodeArchiveJob.objects.filter(pk=job.pk).update(
-                status=FsNodeArchiveJob.Status.CANCELLED,
-                cancel_requested=True,
-                finished_at=now(),
-                locked_until=None,
-                locked_by="",
-                last_error="Archive cancelled.",
+            updated = (
+                FsNodeArchiveJob.objects.filter(
+                    pk=job.pk,
+                    status=FsNodeArchiveJob.Status.RUNNING,
+                )
+                .update(
+                    status=FsNodeArchiveJob.Status.CANCELLED,
+                    cancel_requested=True,
+                    finished_at=now(),
+                    locked_until=None,
+                    locked_by="",
+                    last_error="Archive cancelled.",
+                )
             )
-            FsNodeArchiveItem.objects.filter(job_id=job.pk).delete()
+            if updated:
+                FsNodeArchiveItem.objects.filter(job_id=job.pk).delete()
+
+        if not updated:
+            return False
 
         logger.info("Archive job %s cancelled", job.pk)
         self.stdout.write(self.style.WARNING(f"Archive job {job.pk} cancelled"))
+        return True
 
     @staticmethod
     def _safe_error_message(exc: Exception) -> str:
