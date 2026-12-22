@@ -85,13 +85,15 @@ class FsNodeDirectoryFactory(factory.django.DjangoModelFactory):
     type = FsNode.TypeChoices.DIRECTORY
     size = 0
     mime_type = ""
-    name = factory.Faker("file_name")
+    # Names must be unique among same-owner siblings (root constraint) and across
+    # types at the root; Faker's small word pool made collisions flaky.
+    name = factory.Sequence(lambda n: f"folder-{n}")
     owner = factory.SubFactory(UserFactory)
 
 
 class FsNodeFileFactory(FsNodeDirectoryFactory):
     type = FsNode.TypeChoices.FILE
-    name = factory.Faker("file_name", extension='')
+    name = factory.Sequence(lambda n: f"file-{n}.txt")
     size = factory.Faker("random_int")
     mime_type = factory.Faker("mime_type")
 
