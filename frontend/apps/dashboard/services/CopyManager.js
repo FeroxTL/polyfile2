@@ -1,4 +1,5 @@
 import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
 
 import { API_V1_FSNODE_COPY } from "../constants/endpoints";
 import { DashboardFsNode } from "../models/DashboardFsNode";
@@ -30,7 +31,7 @@ export class CopyManagerService extends NodeQueueManager {
     this.markRunning(job);
 
     try {
-      const data = await m.request(
+      const data = await apiRequest(
         m.buildPathname(API_V1_FSNODE_COPY, { id: job.nodeId }),
         { method: "POST", body: { parent_id: job.parentId } },
       );
