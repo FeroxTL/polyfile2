@@ -7,6 +7,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.core.management import call_command
+from django.db import IntegrityError
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.timezone import now
@@ -183,6 +184,37 @@ class RestoreTests(TrashTestCase):
         ).node
         self.assertEqual(restored.name, "f1 (1).txt")
         self.assertTrue(FsNode.active.filter(pk=self.file1.pk).exists())
+
+    def test_restore_concurrent_name_collision_returns_409(self) -> None:
+        """A concurrent restore activates the entry's name between our lookup
+        and the activation UPDATE; the partial unique constraint settles it, so
+        the loser gets 409 with the winner instead of a raw IntegrityError."""
+        trash_fs_node(self.user, self.file1.pk)
+        winner = FsNodeFileFactory(name="f1.txt", owner=self.user, parent=self.root)
+
+        # Simulate the race: the racer commits between our lookup (fast path
+        # sees no conflict) and the activation UPDATE.
+        real_lookup = trash_service._active_sibling_conflict_error
+        calls = {"n": 0}
+
+        def _stale_then_real(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return None  # racer not yet visible at lookup time
+            return real_lookup(*args, **kwargs)
+
+        with (
+            mock.patch(
+                "polyfile.apps.storage.trash_service._active_sibling_conflict_error",
+                side_effect=_stale_then_real,
+            ),
+            self.assertRaises(FsNodeExistsError) as ctx,
+        ):
+            restore_fs_node(self.user, self.file1.pk)
+
+        self.assertEqual(ctx.exception.extra["existing_node_id"], str(winner.pk))
+        # The 409 must come from the raced write (constraint), not the pre-check.
+        self.assertIsInstance(ctx.exception.__cause__, IntegrityError)
 
     def test_restore_rejects_unknown_entry(self) -> None:
         with self.assertRaises(FsNodeNotFoundError):

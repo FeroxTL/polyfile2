@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import F, Q
 from django.db.models.deletion import ProtectedError
 from django.utils.timezone import now
@@ -251,7 +251,8 @@ def restore_fs_node(
     :param on_conflict: ``fail`` (409 on a name conflict) or ``rename``
         (restore as ``name (N)``).
     :raises HttpException: Unknown entry, unknown conflict mode or a name
-        conflict in ``fail`` mode.
+        conflict (a racing restore may settle one through the partial unique
+        constraint even when the lookup saw none).
     :return: :class:`RestoreResult` with the restored node, the implicitly
         restored entries and the notices (merges/renames) collected on the way.
     """
@@ -306,26 +307,58 @@ def _restore_entry(
     # A merge on the way may have re-parented the entry into another directory.
     entry.refresh_from_db()
 
-    if FsNode.active.filter(parent_id=entry.parent_id, name=entry.name, owner=owner).exists():
-        if on_conflict == RESTORE_CONFLICT_RENAME:
-            entry.name = next_free_name(owner, entry.parent_id, entry.name)
-            entry.save(update_fields=("name",))
-            notices.append({"type": "renamed", "name": entry.name})
-        else:
-            existing = FsNode.active.get(parent_id=entry.parent_id, name=entry.name, owner=owner)
-            raise exceptions.FsNodeExistsError(
-                detail=f'{existing.get_type_display()} named "{existing.name}" already exists',
-                extra={
-                    "existing_node_id": str(existing.pk),
-                    "existing_type": existing.type,
-                },
-            )
+    conflict = _active_sibling_conflict_error(owner, entry.parent_id, entry.name)
+    if conflict is not None and on_conflict != RESTORE_CONFLICT_RENAME:
+        raise conflict
 
-    FsNode.objects.filter(owner=owner, trash_batch_id=entry.trash_batch_id).update(
-        trashed_at=None,
-        trashed_by=None,
-        trash_batch_id=None,
-        trash_purge_after=None,
+    # Rename and activation share one savepoint: a lookup can miss a racer
+    # that activated the name between the check and the write, so the partial
+    # unique constraint settles it. The except sits outside ``atomic()`` like
+    # ``rename_fs_node``: the savepoint rolls back first, keeping the outer
+    # transaction (wrapped by Django tests) usable for the lookup query.
+    try:
+        with transaction.atomic():
+            if on_conflict == RESTORE_CONFLICT_RENAME and FsNode.active.filter(
+                    parent_id=entry.parent_id, name=entry.name, owner=owner).exists():
+                entry.name = next_free_name(owner, entry.parent_id, entry.name)
+                entry.save(update_fields=("name",))
+                notices.append({"type": "renamed", "name": entry.name})
+
+            FsNode.objects.filter(owner=owner, trash_batch_id=entry.trash_batch_id).update(
+                trashed_at=None,
+                trashed_by=None,
+                trash_batch_id=None,
+                trash_purge_after=None,
+            )
+    except IntegrityError as exc:
+        # A concurrent restore/rename activated the name after our lookup.
+        racer = _active_sibling_conflict_error(owner, entry.parent_id, entry.name)
+        if racer is not None:
+            raise racer from exc
+        raise
+
+
+def _active_sibling_conflict_error(
+        owner: User,
+        parent_id: uuid.UUID | None,
+        name: str,
+) -> exceptions.FsNodeExistsError | None:
+    """FsNodeExistsError describing the active sibling with ``name`` under
+    ``parent_id``, or None when there is none.
+
+    The partial unique constraint on active (name, parent, storage_key) is the
+    final arbiter of name races that a plain lookup can miss, so every write
+    path must map IntegrityError through here instead of leaking it as 500.
+    """
+    existing = FsNode.active.filter(parent_id=parent_id, name=name, owner=owner).first()
+    if existing is None:
+        return None
+    return exceptions.FsNodeExistsError(
+        detail=f'{existing.get_type_display()} named "{existing.name}" already exists',
+        extra={
+            "existing_node_id": str(existing.pk),
+            "existing_type": existing.type,
+        },
     )
 
 
