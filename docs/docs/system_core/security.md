@@ -45,7 +45,7 @@ These constraints are enforced to keep the system portable and safe:
 - **Exception handling**: Never use bare `except Exception:`. Use specific exceptions like `PolyfileError`, `StorageBackendError`, or Django exceptions (`PermissionDenied`, `NotFoundError`) with clear, actionable messages.
 - **Secrets**: Keep `SECRET_KEY` unique and secure in production. Never commit secrets.
 - **Debug mode**: Set `DEBUG=False` in production, configure `ALLOWED_HOSTS` properly.
-- **HTTPS**: Use HTTPS in production with secure cookies/HSTS where appropriate.
+- **HTTPS**: Use HTTPS in production. Secure session/CSRF cookies are enabled by default when `DEBUG=False` (override via `SESSION_COOKIE_SECURE`/`CSRF_COOKIE_SECURE`); set HSTS at the web server or proxy.
 - **Validation everywhere**: Validate on API boundaries, in models (`clean()`), and before backend operations.
 - **Least privilege**: Backends only access files they are responsible for; jobs run with appropriate permissions.
 

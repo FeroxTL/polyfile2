@@ -147,7 +147,8 @@ class EnvFileEncodingTests(SimpleTestCase):
 class SecretKeyGuardTests(SimpleTestCase):
     """Secret key fallback is allowed for dev/test runs only."""
 
-    def _load_settings(self, tmp_dir: Path, env_overrides=None):
+    @staticmethod
+    def _load_settings(tmp_dir: Path, env_overrides=None):
         # A plain module import, no manage.py: DEBUG defaults to False and the
         # test-mode marker (a 'test' argv entry) is absent.
         env = os.environ.copy()
@@ -210,7 +211,8 @@ class SecretKeyGuardTests(SimpleTestCase):
 class AxesProxyTrustGuardTests(SimpleTestCase):
     """Behind a proxy an empty trust list would silently trust spoofed XFF."""
 
-    def _load_settings(self, tmp_dir: Path, env_overrides=None):
+    @staticmethod
+    def _load_settings(tmp_dir: Path, env_overrides=None):
         # The secret key guard runs before the AXES guards, so every subprocess
         # must carry a key to reach them.
         env = os.environ.copy()
@@ -268,3 +270,65 @@ class AxesProxyTrustGuardTests(SimpleTestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "[]")
+
+
+class CookieSecurityFlagsTests(SimpleTestCase):
+    """Secure cookies follow DEBUG by default and can be overridden."""
+
+    @staticmethod
+    def _load_cookie_flags(tmp_dir: Path, env_overrides=None):
+        # Hermetic loader (same as the guard tests above): a developer shell's
+        # SECRET_KEY/DEBUG or exported cookie flags must not leak in.
+        env = os.environ.copy()
+        for key in ("SECRET_KEY", "DEBUG", "POLYFILE_ENV_FILE",
+                    "SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE"):
+            env.pop(key, None)
+        env.update(
+            {
+                # The secret-key guard runs first, so every subprocess needs a key.
+                "DJANGO_SETTINGS_MODULE": "polyfile.core.settings",
+                "PYTHONPATH": os.pathsep.join(
+                    filter(None, [str(PROJECT_ROOT), env.get("PYTHONPATH", "")])
+                ),
+                "SECRET_KEY": "subprocess-test-secret",
+            }
+        )
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                ("from django.conf import settings; print(settings.SESSION_COOKIE_SECURE); "
+                 "print(settings.CSRF_COOKIE_SECURE)"),
+            ],
+            check=False,
+            cwd=tmp_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_enabled_by_default_when_not_debug(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_cookie_flags(Path(tmp_dir))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines(), ["True", "True"])
+
+    def test_disabled_by_default_in_debug(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_cookie_flags(Path(tmp_dir), {"DEBUG": "true"})
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines(), ["False", "False"])
+
+    def test_env_overrides_for_plain_http_topologies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_cookie_flags(
+                Path(tmp_dir),
+                {"SESSION_COOKIE_SECURE": "false", "CSRF_COOKIE_SECURE": "false"},
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines(), ["False", "False"])

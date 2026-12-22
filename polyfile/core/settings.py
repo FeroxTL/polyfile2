@@ -73,6 +73,12 @@ LOGIN_REDIRECT_URL = LOGIN_URL
 # of relying on undocumented browser defaults.
 SESSION_COOKIE_SAMESITE = "Lax"
 
+# Secure cookies are only sent over HTTPS; browsers reject them on plain HTTP.
+# The default follows DEBUG (production gets them, dev/test runs do not).
+# Override for unusual topologies such as a plain-HTTP intranet behind a proxy.
+SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", not DEBUG)
+CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", not DEBUG)
+
 # django-axes brute-force protection
 # https://django-axes.readthedocs.io/
 AXES_ENABLED = env.bool("AXES_ENABLED", True)
