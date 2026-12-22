@@ -151,6 +151,27 @@ describe("RestoreMonitorModal.stop()", () => {
 
     expect(service.restore).not.toHaveBeenCalled();
   });
+
+  it("aborts the remaining entries when stop() is pressed mid-flight", async () => {
+    const service = createService();
+    let resolveFirst = null;
+    service.restore.mockReturnValueOnce(
+      new Promise((resolve) => { resolveFirst = resolve; }),
+    );
+    const vnode = init(createVnode(service, [ENTRY_A, ENTRY_B]));
+
+    // The run() call hits the first service.restore synchronously.
+    const running = RestoreMonitorModal.run(vnode);
+    expect(service.restore).toHaveBeenCalledTimes(1);
+
+    RestoreMonitorModal.stop(vnode);
+    resolveFirst({ node: NODE_A, notices: [], restored_entries: [] });
+    await running;
+
+    expect(service.restore).toHaveBeenCalledTimes(1);
+    expect(statusOf(vnode, 0)).toBe("done");
+    expect(statusOf(vnode, 1)).toBe("pending");
+  });
 });
 
 describe("RestoreMonitorModal clickable entries", () => {

@@ -66,9 +66,8 @@ describe("sendCreateDirectoryRequest()", () => {
 
     await sendCreateDirectoryRequest(createVnode());
 
-    expect(request).toHaveBeenCalledWith({
+    expect(request).toHaveBeenCalledWith("/api/v1/fs-node/mkdir", {
       method: "POST",
-      url: "/api/v1/fs-node/mkdir",
       body: { parent_id: PARENT_ID, name: "New directory" },
     });
     expect(closeModal).toHaveBeenCalled();
@@ -87,9 +86,8 @@ describe("sendCreateDirectoryRequest()", () => {
 
     await sendCreateDirectoryRequest(createVnode());
 
-    expect(request).toHaveBeenCalledWith({
+    expect(request).toHaveBeenCalledWith("/api/v1/fs-node/mkdir", {
       method: "POST",
-      url: "/api/v1/fs-node/mkdir",
       body: { parent_id: null, name: "New directory" },
     });
   });

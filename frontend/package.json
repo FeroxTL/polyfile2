@@ -24,7 +24,6 @@
   "version": "0.1.0",
   "private": true,
   "description": "File manager frontend",
-  "main": "index.js",
   "workspaces": [
     "core/"
   ],

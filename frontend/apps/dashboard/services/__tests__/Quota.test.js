@@ -120,7 +120,7 @@ describe("QuotaService", () => {
 
     const data = await service.load();
 
-    expect(request).toHaveBeenCalledWith({ method: "GET", url: "/api/v1/quota/" });
+    expect(request).toHaveBeenCalledWith("/api/v1/quota/", { method: "GET" });
     expect(data).toEqual(PAYLOAD);
     expect(service.isLoaded).toBe(true);
     expect(service.enabled).toBe(true);
@@ -236,7 +236,7 @@ describe("QuotaService auto-refresh", () => {
     const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
     await service.load();
 
-    let intervalCallback;
+    let intervalCallback = vi.fn();
     vi.spyOn(globalThis, "setInterval").mockImplementation((fn) => {
       intervalCallback = fn;
       return 123;
@@ -262,7 +262,7 @@ describe("QuotaService auto-refresh", () => {
     const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
     await service.load();
 
-    let intervalCallback;
+    let intervalCallback = vi.fn();
     vi.spyOn(globalThis, "setInterval").mockImplementation((fn) => {
       intervalCallback = fn;
       return 123;
@@ -313,7 +313,7 @@ describe("QuotaService auto-refresh", () => {
     const service = new QuotaService();
     const request = vi.spyOn(m, "request").mockResolvedValue(PAYLOAD);
 
-    let intervalCallback;
+    let intervalCallback = vi.fn();
     vi.spyOn(globalThis, "setInterval").mockImplementation((fn) => {
       intervalCallback = fn;
       return 123;

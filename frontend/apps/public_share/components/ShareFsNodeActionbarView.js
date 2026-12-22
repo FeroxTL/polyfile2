@@ -7,8 +7,8 @@ export const ShareFsNodeActionbarView = {
     const canDownload = Boolean(selectedItem && selectedItem.download_url);
     const isDirectory = selectedItem?.type === "directory";
 
-    return m(".row app-ignore-selection", [
-      m(".col py-2 text-nowrap overflow-hidden", m("span",
+    return m(".row.app-ignore-selection.align-items-center.flex-grow-1", [
+      m(".col.text-nowrap.overflow-hidden", m("span",
         selectedItem
           && m("span", [
             m("i.h5 mb-0 fa d-none d-lg-inline", {

@@ -1,4 +1,5 @@
-import m from "mithril";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
+
 import { API_V1_FSNODE_SEARCH } from "../constants/endpoints";
 import {
   BAD_REQUEST_STATUS,
@@ -37,6 +38,7 @@ export class SearchFsNodeListService {
     this.isLoading = false;
     this.isLoadingMore = false;
     this.error = null;
+    this.loadMoreError = null;
     this.xhr = null;
     this.moreXhr = null;
     this.generation = 0;
@@ -131,6 +133,8 @@ export class SearchFsNodeListService {
     this.isLoading = true;
     this.isLoadingMore = false;
     this.error = null;
+    // A fresh search must not inherit the previous page's load failure.
+    this.loadMoreError = null;
     this.results = [];
     this.nextCursor = null;
 
@@ -141,7 +145,7 @@ export class SearchFsNodeListService {
       return Promise.resolve();
     }
 
-    return m.request(API_V1_FSNODE_SEARCH, {
+    return apiRequest(API_V1_FSNODE_SEARCH, {
       method: "GET",
       params: this.buildParams(),
       config: (xhr) => { this.xhr = xhr; },
@@ -178,7 +182,7 @@ export class SearchFsNodeListService {
     this.isLoadingMore = true;
     this.loadMoreError = null;
 
-    return m.request(API_V1_FSNODE_SEARCH, {
+    return apiRequest(API_V1_FSNODE_SEARCH, {
       method: "GET",
       params: this.buildParams({ cursor }),
       config: (xhr) => { this.moreXhr = xhr; },

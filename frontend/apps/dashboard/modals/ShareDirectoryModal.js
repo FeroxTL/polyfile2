@@ -561,7 +561,6 @@ const ShareDirectoryModal = {
 
   submitUser(vnode) {
     const {state} = vnode;
-    const {grants} = state;
     if (state.sharingUser || !state.userId) {
       state.sharingUserError = "Enter a username.";
       return;
@@ -575,8 +574,9 @@ const ShareDirectoryModal = {
     })
       .then((grant) => {
         // The API returns the existing grant when the same user is shared
-        // again: replace that row instead of adding a duplicate.
-        state.grants = [...grants.filter((item) => item.id !== grant.id), grant];
+        // again: replace that row instead of adding a duplicate. Read the
+        // live list — reloadGrants() may have replaced it mid-request.
+        state.grants = [...state.grants.filter((item) => item.id !== grant.id), grant];
         state.userId = "";
       })
       .catch((error) => {

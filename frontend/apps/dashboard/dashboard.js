@@ -13,7 +13,7 @@ import { DashboardFsNodeListView } from "./components/DashboardFsNodeListView";
 import { DashboardFsNodeActionbarView } from "./components/DashboardFsNodeActionbarView";
 import { DashboardShell } from "./components/DashboardShell";
 import { ArchiveDownloadModal } from "@polyfile/core/components/ArchiveDownloadModal";
-import { BreadcrumbsView } from "@polyfile/core/components/BreadcrumbsView";
+import { FsNodeHeaderView } from "@polyfile/core/components/FsNodeHeaderView";
 import { FolderDownloadButton } from "@polyfile/core/components/FolderDownloadButton";
 import FsNodeItemView from "@polyfile/core/components/FsNodeItemView";
 import { joinPath, normalizePath } from "@polyfile/core/utils/urls";
@@ -121,34 +121,35 @@ const DashboardView = {
     const selectedList = DashboardFsNodeList.getSelected();
 
     return m(DashboardShell, [
-      selectedList.length > 0
-        ? m(".card.text-bg-dark.sticky-top", m(".card-body.p-2.ps-3", m(DashboardFsNodeActionbarView, {
-          selectedList,
-          // UX hints from the server-computed access of the current folder;
-          // the backend stays the real gate.
-          canWrite: DashboardFsNodeList.canWrite,
-          shareAllowed: !["viewer", "editor"].includes(
-            DashboardFsNodeList.current?.access?.role,
-          ),
-          onClose: () => DashboardFsNodeList.clearSelection(),
-          onShare: openShareModal,
-          onRename: openRenameModal,
-          onMove: openMoveModal,
-          onCopy: openCopyModal,
-          onRemove: () => openRemoveModal(false),
-          onDownload: openArchiveDownloadModal,
-        })))
-        : m(BreadcrumbsView, {
-          FsNodeList: DashboardFsNodeList,
-          getPublicUrl: (path) => m.buildPathname(FILES_DASHBOARD_URL, {
-            path: joinPath("/", path),
-          }),
-          onNavigate: dashboardBreadcrumbHandler,
-          actions: m(FolderDownloadButton, {
-            fsNode: DashboardFsNodeList.current,
-            onDownload: openArchiveDownloadModal,
-          }),
+      m(FsNodeHeaderView, {
+        FsNodeList: DashboardFsNodeList,
+        getPublicUrl: (path) => m.buildPathname(FILES_DASHBOARD_URL, {
+          path: joinPath("/", path),
         }),
+        onNavigate: dashboardBreadcrumbHandler,
+        actions: m(FolderDownloadButton, {
+          fsNode: DashboardFsNodeList.current,
+          onDownload: openArchiveDownloadModal,
+        }),
+        actionbar: selectedList.length > 0
+          ? m(DashboardFsNodeActionbarView, {
+            selectedList,
+            // UX hints from the server-computed access of the current folder;
+            // the backend stays the real gate.
+            canWrite: DashboardFsNodeList.canWrite,
+            shareAllowed: !["viewer", "editor"].includes(
+              DashboardFsNodeList.current?.access?.role,
+            ),
+            onClose: () => DashboardFsNodeList.clearSelection(),
+            onShare: openShareModal,
+            onRename: openRenameModal,
+            onMove: openMoveModal,
+            onCopy: openCopyModal,
+            onRemove: () => openRemoveModal(false),
+            onDownload: openArchiveDownloadModal,
+          })
+          : null,
+      }),
 
       m(DashboardFsNodeListView, {
         fsnodeList: DashboardFsNodeList,

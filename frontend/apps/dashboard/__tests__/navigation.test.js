@@ -43,7 +43,7 @@ describe("dashboardNavigationHandler()", () => {
     dashboardBreadcrumbHandler({ id: NODE_ID, name: "root" }, "root/sub");
 
     expect(DashboardFsNodeList.loadByNodeId).toHaveBeenCalledWith(NODE_ID, "/root/sub");
-    // m.route.Link performs the navigation after the preload is started.
+    // Mithril route links perform the navigation after the preload is started.
     expect(m.route.set).not.toHaveBeenCalled();
   });
 });

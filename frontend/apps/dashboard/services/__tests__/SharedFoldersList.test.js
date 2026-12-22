@@ -77,7 +77,7 @@ describe("SharedFoldersListService.act()", () => {
   });
 
   it("stores an action error and clears it when the view reloads", async () => {
-    const request = vi.spyOn(m, "request")
+    vi.spyOn(m, "request")
       .mockRejectedValueOnce({ response: { detail: "Daily limit reached" } })
       .mockResolvedValue({ items: [] });
     const service = new SharedFoldersListService();

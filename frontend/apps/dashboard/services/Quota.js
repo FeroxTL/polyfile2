@@ -224,7 +224,7 @@ export class QuotaService {
 
     this.loading = true;
     try {
-      const data = await apiRequest({ method: "GET", url: API_V1_QUOTA });
+      const data = await apiRequest(API_V1_QUOTA, { method: "GET" });
       this.data = data || { enabled: false, limits: [] };
       this.error = null;
       this.loadedAt = Date.now();

@@ -62,25 +62,23 @@ export class BreadcrumbsView {
       : null;
 
     return (
-      m("div.card",
-        m("nav.card-body[aria-label=breadcrumb].d-flex.align-items-center.gap-2",
-          [
-            m("ol.breadcrumb mb-0 flex-grow-1", pathArray.map((name, index, array) => (
-              m(FsNodeBcLink, {
-                name: index === 0 ? "Files" : name,
-                index,
-                array,
-                getPublicUrl: this.getPublicUrl,
-                onNavigate: vnode.attrs.onNavigate,
-                node: nodes[index - 1],
-              })
-            ))),
-            ownerChip,
-            sharedChip,
-            readOnlyChip,
-            vnode.attrs.actions,
-          ]
-        )
+      m("nav.d-flex.align-items-center.gap-2.flex-grow-1[aria-label=breadcrumb]",
+        [
+          m("ol.breadcrumb mb-0 flex-grow-1", pathArray.map((name, index, array) => (
+            m(FsNodeBcLink, {
+              name: index === 0 ? "Files" : name,
+              index,
+              array,
+              getPublicUrl: this.getPublicUrl,
+              onNavigate: vnode.attrs.onNavigate,
+              node: nodes[index - 1],
+            })
+          ))),
+          ownerChip,
+          sharedChip,
+          readOnlyChip,
+          vnode.attrs.actions,
+        ]
       )
     )
   }

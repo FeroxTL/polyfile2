@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import m from "mithril";
 
 import { NavLink } from "../navlink";

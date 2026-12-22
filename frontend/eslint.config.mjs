@@ -22,11 +22,11 @@ export default defineConfig([
       "sort-keys": "off",
       "max-statements": "off",
       "no-console": "warn",
-      "max-lines": "warn",
+      "max-lines": ["warn", { "max": 1000 }],
       "max-lines-per-function": [
         "warn",
         {
-          "max": 80,
+          "max": 150,
           "skipBlankLines": true,
           "skipComments": true,
           "IIFEs": false
@@ -52,6 +52,16 @@ export default defineConfig([
       "no-unused-vars": "warn",
       "max-params": "off",
     }
+  },
+  {
+    // Tests use raw sizes/limits as fixtures and long harness functions;
+    // these limits matter for src, not for test files.
+    files: ["**/__tests__/**"],
+    rules: {
+      "no-magic-numbers": "off",
+      "max-lines-per-function": "off",
+      "max-lines": "off",
+    },
   },
   {
     files: ["config/**/*.cjs"],

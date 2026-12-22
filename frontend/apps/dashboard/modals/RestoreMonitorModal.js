@@ -49,6 +49,12 @@ const RestoreMonitorModal = {
   },
 
   async processNext(vnode) {
+    // Stop only sets a flag; without this check the in-flight loop would
+    // keep restoring every remaining entry after an explicit cancel.
+    if (vnode.state.stopped) {
+      return false;
+    }
+
     const job = this.findConflict(vnode) || vnode.state.jobs.find((item) => item.status === "pending");
     if (!job) {
       vnode.state.running = false;

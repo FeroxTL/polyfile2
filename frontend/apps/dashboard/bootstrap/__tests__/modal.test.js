@@ -167,7 +167,7 @@ describe("modal keybindings", () => {
     showModal(TestModal, { onSubmit });
     renderModals();
 
-    // focusModalContent focused the dialog shell during oncreate.
+    // The oncreate hook focuses the dialog shell.
     expect(root.querySelector(".modal-dialog").contains(document.activeElement)).toBe(true);
 
     pressKey(window, { key: "Enter", code: "Enter" });

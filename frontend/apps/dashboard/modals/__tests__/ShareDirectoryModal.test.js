@@ -7,7 +7,6 @@ vi.mock("../../bootstrap/modal", () => ({
 }));
 
 import { closeModal } from "../../bootstrap/modal";
-import Button from "@polyfile/core/ui-kit/button";
 import { Spinner } from "../../bootstrap/spinner";
 import { NodeAccessService } from "../../services/NodeAccessService";
 import {
@@ -475,12 +474,38 @@ describe("ShareDirectoryModal users tab", () => {
   it("replaces the row instead of duplicating it when a user is shared again", async () => {
     const updated = { ...ACCEPTED_GRANT, role: "editor" };
     vi.mocked(NodeAccessService.create).mockResolvedValue(updated);
+    // Keep the oninit load in sync so its late callback cannot clobber the list.
+    NodeAccessService.load.mockResolvedValue([ACCEPTED_GRANT, EDITOR_GRANT]);
     const vnode = usersVnode([ACCEPTED_GRANT, EDITOR_GRANT]);
     vnode.state.userId = "Bob";
 
     ShareDirectoryModal.submitUser(vnode);
     await vi.waitFor(() => {
       expect(vnode.state.grants).toEqual([EDITOR_GRANT, updated]);
+    });
+  });
+
+  it("does not resurrect grants replaced by a reload while the create is in flight", async () => {
+    let resolveCreate = null;
+    vi.mocked(NodeAccessService.create).mockReturnValue(
+      new Promise((resolve) => { resolveCreate = resolve; }),
+    );
+    // Keep the oninit load in sync so its late callback cannot clobber the list.
+    NodeAccessService.load.mockResolvedValue([ACCEPTED_GRANT]);
+    const vnode = usersVnode([ACCEPTED_GRANT]);
+    vnode.state.userId = "Bob";
+
+    ShareDirectoryModal.submitUser(vnode);
+
+    // A revoke elsewhere replaced the list while the POST was in flight.
+    NodeAccessService.load.mockResolvedValue([EDITOR_GRANT]);
+    await ShareDirectoryModal.reloadGrants(vnode);
+
+    const newGrant = { id: "g-carol", recipient_user: "Eve", role: "viewer", state: "accepted" };
+    resolveCreate(newGrant);
+
+    await vi.waitFor(() => {
+      expect(vnode.state.grants).toEqual([EDITOR_GRANT, newGrant]);
     });
   });
 

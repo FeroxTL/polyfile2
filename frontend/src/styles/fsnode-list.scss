@@ -15,3 +15,15 @@
   object-fit: cover;
   border-radius: 0.25rem;
 }
+
+/* Shared breadcrumb / selection action bar header: one min-height keeps the
+   list from jumping when the header content switches. */
+.fsnode-header {
+  min-height: 4rem;
+}
+
+.fsnode-header__body {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}

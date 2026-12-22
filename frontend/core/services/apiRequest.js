@@ -1,4 +1,5 @@
 import m from "mithril";
+import { parseRequestError } from "./requestErrors";
 
 const UNSAFE_METHODS = ["POST", "PATCH", "PUT", "DELETE"];
 
@@ -17,19 +18,17 @@ const csrfToken = () => {
 };
 
 /**
- * `m.request` wrapper that attaches the CSRF token to unsafe requests.
- * Accepts both Mithril call forms: `apiRequest(url, options)` and
- * `apiRequest({ url, ... })`. Safe methods pass through unchanged, so an
- * anonymous page (no `csrftoken` cookie) is never blocked either.
+ * `m.request` wrapper that attaches the CSRF token to unsafe requests and
+ * normalizes rejections into the flat queue-error shape (see `requestErrors`).
+ * Safe methods pass through unchanged, so an anonymous page (no `csrftoken`
+ * cookie) is never blocked either.
  */
-export const apiRequest = (urlOrConfig, options) => {
-  const objectForm = typeof urlOrConfig === "object" && urlOrConfig !== null;
-  const config = objectForm ? { ...urlOrConfig } : { ...(options || {}) };
+export const apiRequest = (url, options) => {
+  const config = { ...(options || {}) };
 
   // Only our own same-origin API gets the token back; never leak it to
   // external hosts (e.g. future presigned storage URLs).
-  const targetUrl = objectForm ? urlOrConfig.url : urlOrConfig;
-  const isSameOriginApi = typeof targetUrl === "string" && targetUrl.startsWith("/");
+  const isSameOriginApi = typeof url === "string" && url.startsWith("/");
 
   if (isSameOriginApi && UNSAFE_METHODS.includes(config.method) && !config.headers?.["X-CSRFToken"]) {
     const token = csrfToken();
@@ -38,5 +37,14 @@ export const apiRequest = (urlOrConfig, options) => {
     }
   }
 
-  return objectForm ? m.request(config) : m.request(urlOrConfig, config);
+  // Queue-shaped fields are attached onto the original rejection so existing
+  // `.catch` handlers that read raw fields keep working. `Object.assign` is
+  // used instead of a spread because Error.message is non-enumerable and a
+  // copy would silently drop it.
+  return m.request(url, config).catch((error) => {
+    if (error && typeof error === "object") {
+      Object.assign(error, parseRequestError(error));
+    }
+    return Promise.reject(error);
+  });
 };

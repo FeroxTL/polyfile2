@@ -53,6 +53,10 @@ describe("public share routing", () => {
 
     await flushPromises();
     expect(requestCount).toBe(2);
-    expect(document.body.textContent).toContain("child");
+    // The view renders before the load settles, so the DOM update arrives via
+    // a scheduled redraw; wait for it instead of asserting on a fixed frame.
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("child");
+    });
   });
 });

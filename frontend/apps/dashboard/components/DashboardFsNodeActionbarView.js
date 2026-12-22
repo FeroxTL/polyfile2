@@ -61,7 +61,7 @@ const renderDownloadAction = (selectedItem, onDownload) => {
 };
 
 const renderSelection = (selectedList, selectedItem) => m(
-  ".col.py-2.text-nowrap.overflow-hidden",
+  ".col.text-nowrap.overflow-hidden",
   m(
     "span",
     (selectedList.length === 1
@@ -112,7 +112,7 @@ export const DashboardFsNodeActionbarView = {
     const canRename = Boolean(selectedItem) && canWrite;
     const canMove = selectedList.length > 0 && canWrite;
 
-    return m(".row.app-ignore-selection", [
+    return m(".row.app-ignore-selection.align-items-center.flex-grow-1", [
       renderSelection(selectedList, selectedItem),
       m(".col.d-flex.justify-content-end.col-auto", [
         renderDownloadAction(selectedItem, onDownload),

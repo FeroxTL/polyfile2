@@ -12,10 +12,11 @@ const normalizeDetail = (detail) => {
 };
 
 /**
- * Convert an m.request rejection into the flat shape used by the queue UI.
+ * Convert an m.request rejection into the flat shape used by the queue UIs.
  *
- * Shared by the upload, copy and move queues: every manager feeds this error
- * object to the shared monitor and its Retry/Skip gating.
+ * Applied once inside apiRequest so callers receive normalized rejections
+ * without parsing them again; the fields the shared monitor reads are all
+ * derived here from the server's snake_case error envelope.
  *
  * @param {Error|null} error - Rejection value from m.request.
  * @returns {Object} Normalized queue error.

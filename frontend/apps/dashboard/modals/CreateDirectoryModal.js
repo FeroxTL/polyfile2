@@ -1,5 +1,5 @@
-import {DashboardFsNode} from "../models/DashboardFsNode";
-import {DashboardFsNodeList} from "../services/DashboardFsNodeList";
+import { DashboardFsNode } from "../models/DashboardFsNode";
+import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import {
   Modal,
   closeModal,
@@ -23,9 +23,8 @@ const sendRequest = (vnode) => {
   vnode.state.error = null;
   vnode.state.loading = true;
 
-  return apiRequest({
+  return apiRequest(API_V1_FSNODE_MKDIR, {
     method: "POST",
-    url: API_V1_FSNODE_MKDIR,
     body: {
       parent_id: DashboardFsNodeList.current?.id || null,
       name: vnode.state.valueStream(),

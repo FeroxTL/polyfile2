@@ -175,9 +175,9 @@ describe("SearchFsNodeListService.search()", () => {
 
   it("aborts a previous request before starting a new one", async () => {
     const abort = vi.fn();
-    vi.spyOn(m, "request").mockImplementation(() => ({
-      then: () => ({ catch: () => ({ finally: vi.fn() }) }),
-    }));
+    // Mithril request always answers with a promise; apiRequest wraps rejections,
+    // so the mock must stay a real thenable.
+    vi.spyOn(m, "request").mockResolvedValue({ results: [] });
     const service = createService();
     service.query = "report";
     service.xhr = { abort };

@@ -95,16 +95,26 @@ describe("apiRequest", () => {
     });
   });
 
-  it("supports the object call form", async () => {
-    setCsrfCookie("TOKEN-123");
-    const request = vi.spyOn(m, "request").mockResolvedValue({ ok: true });
+  it("attaches queue-shaped fields onto a rejected error without losing the message", async () => {
+    const error = new Error("Upload failed");
+    error.response = { detail: ["Disk quota exceeded"], limit: "not-a-number" };
 
-    await apiRequest({ url: "/api/v1/me/", method: "PUT" });
+    const request = vi.spyOn(m, "request").mockRejectedValue(error);
 
-    expect(request).toHaveBeenCalledWith({
-      url: "/api/v1/me/",
-      method: "PUT",
-      headers: { "X-CSRFToken": "TOKEN-123" },
-    });
+    await expect(apiRequest("/api/v1/upload/", { method: "POST", body: {} })).rejects.toThrow("Upload failed");
+
+    // The monitor reads these directly off the rejection object; `Object.assign`
+    // must keep the original message intact instead of replacing the whole error.
+    expect(error.message).toBe("Upload failed");
+    expect(error.code).toBe(0);
+    expect(error.detail).toBe("Disk quota exceeded");
+    expect(error.limit).toBe(null);
+    expect(request).toHaveBeenCalledWith("/api/v1/upload/", { method: "POST", body: {} });
+  });
+
+  it("passes non-object rejections through untouched", async () => {
+    vi.spyOn(m, "request").mockRejectedValue("network down");
+
+    await expect(apiRequest("/api/v1/quota/", { method: "GET" })).rejects.toBe("network down");
   });
 });

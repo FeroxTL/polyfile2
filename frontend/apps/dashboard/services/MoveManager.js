@@ -1,7 +1,6 @@
 import { DashboardFsNodeList } from "./DashboardFsNodeList";
 import { NodeQueueManager } from "./NodeQueueManager";
 import { Quota, isQuotaError, refreshQuotaIfLoaded } from "./Quota";
-import { parseRequestError } from "./requestErrors";
 
 /**
  * Center of the "Move to" pipeline.
@@ -29,20 +28,10 @@ export class MoveManagerService extends NodeQueueManager {
       refreshQuotaIfLoaded();
       this.finishJob(job);
     } catch (error) {
-      const parsed = parseRequestError(error);
-      if (isQuotaError(parsed)) {
+      if (isQuotaError(error)) {
         Quota.refresh();
       }
-      // Handle conflict specifically
-      if (error.status === 409) {
-        // This will be handled by the shared monitor UI
-        this.finishJob(job, {
-          ...parsed,
-          isConflict: true
-        });
-      } else {
-        this.finishJob(job, parsed);
-      }
+      this.finishJob(job, error);
     }
   }
 

@@ -231,6 +231,18 @@ export class NodeQueueManager {
   }
 
   /**
+   * Assign the next sequential job id (`copy-7`) for subclass intake methods
+   * that build jobs outside {@link NodeQueueManager#enqueue}. Both queues share
+   * this counter, so ids never diverge between mechanisms.
+   *
+   * @returns {string} Fresh job id with this queue's prefix.
+   */
+  nextJobId() {
+    jobSequence += 1;
+    return `${this.jobPrefix}-${jobSequence}`;
+  }
+
+  /**
    * Start the next queued item unless the queue is paused or stopped.
    *
    * @returns {void}
@@ -270,11 +282,11 @@ export class NodeQueueManager {
    * @returns {void}
    */
   finishJob(job, error = null) {
-    if (error === null) {
-      job.status = "done";
-    } else {
+    if (error) {
       job.error = error;
       job.status = STATUS_ERROR;
+    } else {
+      job.status = "done";
     }
     this.active = null;
     scheduleRedraw();

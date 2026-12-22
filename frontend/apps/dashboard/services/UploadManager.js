@@ -7,14 +7,12 @@ import { formatBytes } from "@polyfile/core/utils/format";
 import { DashboardFsNodeList } from "./DashboardFsNodeList";
 import { NodeQueueManager, PERCENT_MAX, STATUS_ERROR, TERMINAL_STATUSES } from "./NodeQueueManager";
 import { Quota, isQuotaError, refreshQuotaIfLoaded } from "./Quota";
-import { parseRequestError } from "./requestErrors";
 import { scheduleRedraw } from "./scheduleRedraw";
 
 const STATUS_CONFLICT = "conflict";
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 
-let jobSequence = 0;
-
+// The m.request JSON-encodes string bodies; the identity serializer keeps FormData intact.
 const serializeBody = (value) => value;
 
 /**
@@ -195,12 +193,11 @@ export class UploadManagerService extends NodeQueueManager {
     this.beginBatch();
 
     selected.forEach((file) => {
-      jobSequence += 1;
       // Oversized files fail before the first request; the queue pauses on
       // them so the user sees a single actionable message.
       const precheck = precheckFileSize(file);
       this.jobs.push({
-        id: `upload-${jobSequence}`,
+        id: this.nextJobId(),
         file,
         name: file.name || "file",
         size: Number(file.size) || 0,
@@ -327,8 +324,9 @@ export class UploadManagerService extends NodeQueueManager {
       return;
     }
 
-    job.error = parseRequestError(error);
-    job.status = job.error.isConflict ? STATUS_CONFLICT : STATUS_ERROR;
+    // Errors from the request path arrive normalized by apiRequest.
+    job.error = error;
+    job.status = job.error?.isConflict ? STATUS_CONFLICT : STATUS_ERROR;
     if (job.node) {
       job.node.upload_status = "error";
     }

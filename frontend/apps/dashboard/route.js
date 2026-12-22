@@ -23,7 +23,7 @@ export const loadDashboardRoute = (path, initialFsNode = null) => {
     return;
   }
 
-  // shortcut: any navigation request collapses finished queues, including a
+  // Shortcut: any navigation request collapses finished queues, including a
   // re-click on the current folder; compare paths here if that gets noisy
   collapseFinishedQueues();
 

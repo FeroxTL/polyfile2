@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-import { SettingsShell } from "../../components/SettingsShell";
 import { SettingsIndexView } from "../SettingsIndexView";
 
 const mount = () => {
@@ -33,7 +32,7 @@ describe("SettingsIndexView", () => {
 
   it("links each section to its own app route", () => {
     const root = mount();
-    // internal={true} makes these m.route.Link elements, so a click stays in the SPA.
+    // These are internal route links, so clicks stay in the SPA.
     const links = [...root.querySelectorAll("a.nav-link")];
     expect(links.length).toBeGreaterThanOrEqual(2);
   });

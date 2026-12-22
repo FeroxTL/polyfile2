@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
-import {loadData, ShareDetailView} from "../ShareDetailView";
+import {loadData} from "../ShareDetailView";
 import { ShareFsNodeList } from "../services/shareFsNodeList";
 
 const rootResponse = {

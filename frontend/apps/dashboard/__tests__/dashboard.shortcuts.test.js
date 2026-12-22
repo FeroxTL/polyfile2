@@ -421,7 +421,7 @@ describe("DashboardView shortcut lifecycle", () => {
 
     pressKey({ key: "Delete", code: "Delete" });
 
-    // showModal mutates the options object after the call, so match loosely.
+    // The mocked showModal mutates the options object after the call, so match loosely.
     expect(showModal).toHaveBeenCalledWith(
       RemoveFsNodeModalComponent,
       expect.objectContaining({ permanent: false }),
