@@ -112,7 +112,7 @@ Printable-letter shortcuts bind both `event.code` and `event.key` forms (e.g. `$
 `$mod+a`), so they keep working on non-Latin layouts (Russian "ф") and relocated layouts
 (AZERTY).
 
-All modals (`frontend/apps/dashboard/bootstrap/modal.js`) additionally bind:
+All modals (`frontend/core/ui-kit/modal.js`) additionally bind:
 
 - **Escape** — close the top-most modal, even while typing in an input.
 - **Enter** — submit the modal's form via `requestSubmit()` when focus is on the dialog shell,

@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   Modal: {},
   closeModal: vi.fn(),
   showModal: vi.fn(),
 }));
 
-import { closeModal } from "../../bootstrap/modal";
-import { Spinner } from "../../bootstrap/spinner";
+import { closeModal } from "@polyfile/core/ui-kit/modal";
+import { Spinner } from "@polyfile/core/ui-kit/spinner";
 import { NodeAccessService } from "../../services/NodeAccessService";
 import {
   PRESET_CUSTOM,

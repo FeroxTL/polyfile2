@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   Modal: { modalHeader: {} },
   closeModal: vi.fn(),
   showModal: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock("../../utils/navigateToFsNode", () => ({
   navigateToFsNode: vi.fn(),
 }));
 
-import { closeModal } from "../../bootstrap/modal";
+import { closeModal } from "@polyfile/core/ui-kit/modal";
 import { navigateToFsNode } from "../../utils/navigateToFsNode";
 import { RestoreMonitorModal } from "../RestoreMonitorModal";
 

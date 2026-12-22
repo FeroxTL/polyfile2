@@ -2,7 +2,7 @@ import m from "mithril";
 import { DashboardShell } from "../components/DashboardShell";
 import { ShareList } from "../services/ShareList";
 import { showPermanentDeleteShareModal } from "../modals/PermanentDeleteShareModal";
-import { showModal } from "../bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { ShareDirectoryModal } from "../modals/ShareDirectoryModal";
 import { navigateToFsNode } from "../utils/navigateToFsNode";
 import { renderTabs } from "./SharingDashboardView";

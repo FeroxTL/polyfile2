@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Wrap the real showModal so calls are observable while the modal registry
 // (isModalOpen, closeTopModal, ...) keeps working.
-vi.mock("../bootstrap/modal", async (importOriginal) => {
+vi.mock("@polyfile/core/ui-kit/modal", async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -13,8 +13,8 @@ vi.mock("../bootstrap/modal", async (importOriginal) => {
 
 import m from "mithril";
 import { FsNodeList } from "@polyfile/core/services/FsNodeList";
-import { ImageViewerModal } from "../image_viewer";
-import { closeTopModal, isModalOpen, showModal } from "../bootstrap/modal";
+import { ImageViewerModal } from "@polyfile/core/components/ImageViewerModal";
+import { closeTopModal, isModalOpen, showModal } from "@polyfile/core/ui-kit/modal";
 import { RemoveFsNodeModalComponent } from "../modals/RemoveFsNodeModal";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { createDashboardKeymap, installDashboardShortcuts } from "../services/DashboardShortcuts";

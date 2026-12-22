@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import stream from "mithril/stream";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   // The view tests walk the vnode tree, so only the components referenced
   // while building it need to exist; rendering is not exercised here.
   Modal: { view: (vnode) => vnode.children, modalHeader: { view: () => null } },
@@ -11,7 +11,7 @@ vi.mock("../../bootstrap/modal", () => ({
 
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { RenameFsNodeModal } from "../RenameFsNodeModal";
-import { Spinner } from "../../bootstrap/spinner";
+import { Spinner } from "@polyfile/core/ui-kit/spinner";
 
 const makeNode = (name) => new DashboardFsNode({
   id: "11111111-1111-1111-1111-111111111111",

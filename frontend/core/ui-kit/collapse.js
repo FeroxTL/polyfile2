@@ -1,5 +1,5 @@
 import m from "mithril";
-import {checkAnimationsDisabled, reflow} from "../../../src/util";
+import { checkAnimationsDisabled, reflow } from "../utils/animations";
 
 /* Collapse elements
 1. Add class "collapsing". Add class "show" if not collapsing attr

@@ -1,6 +1,6 @@
 import m from "mithril";
 import { DashboardSideBar } from "../sidebar";
-import { ModalsAndBackdrop } from "../bootstrap/modal";
+import { ModalsAndBackdrop } from "@polyfile/core/ui-kit/modal";
 import { UploadMonitorDocked } from "../modals/UploadMonitor";
 import { DashboardMobileNavBarView } from "./DashboardMobileNavBarView";
 import { Quota } from "../services/Quota";

@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   showModal: vi.fn(),
   closeModal: vi.fn(),
   Modal: { modalHeader: {}, view: () => null },
   ModalsAndBackdrop: { view: () => null },
 }));
 
-import { showModal } from "../bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { openMoveModal } from "../dashboard";
 import { MoveFsNodeModal } from "../modals/MoveFsNodeModal";

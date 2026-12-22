@@ -8,7 +8,7 @@ import {
   closeTopModal,
   isModalOpen,
   showModal,
-} from "../../bootstrap/modal";
+} from "@polyfile/core/ui-kit/modal";
 import { CopyFsNodeModal } from "../CopyFsNodeModal";
 import { UploadMonitorDocked } from "../UploadMonitor";
 import { CopyManager } from "../../services/CopyManager";

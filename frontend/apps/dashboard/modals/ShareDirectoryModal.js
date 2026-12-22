@@ -1,7 +1,7 @@
 import m from "mithril";
-import { Modal, closeModal } from "../bootstrap/modal";
+import { Modal, closeModal } from "@polyfile/core/ui-kit/modal";
 import Button from "@polyfile/core/ui-kit/button";
-import { Spinner } from "../bootstrap/spinner";
+import { Spinner } from "@polyfile/core/ui-kit/spinner";
 import { Input } from "@polyfile/core/ui-kit/input";
 import { ShareService } from "../services/ShareService";
 import { NodeAccessService } from "../services/NodeAccessService";

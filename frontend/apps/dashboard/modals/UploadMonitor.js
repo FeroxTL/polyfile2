@@ -1,6 +1,6 @@
 import m from "mithril";
 
-import { Modal, closeModal, showModal } from "../bootstrap/modal";
+import { Modal, closeModal, showModal } from "@polyfile/core/ui-kit/modal";
 import { RenameFsNodeModal } from "./RenameFsNodeModal";
 import { UploadManager } from "../services/UploadManager";
 import { formatBytes } from "@polyfile/core/utils/format";

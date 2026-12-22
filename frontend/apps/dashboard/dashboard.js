@@ -1,7 +1,7 @@
 // Bootstrap is already imported in "vendor" css
 import m from "mithril";
 import { FILES_DASHBOARD_URL } from "./constants/endpoints";
-import { showModal } from "./bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { CopyFsNodeModal } from "./modals/CopyFsNodeModal";
 import { MoveFsNodeModal } from "./modals/MoveFsNodeModal";
 import { RemoveFsNodeModalComponent } from "./modals/RemoveFsNodeModal";

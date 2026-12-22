@@ -1,8 +1,8 @@
 import m from "mithril";
 
-import { Modal, closeModal, showModal } from "../bootstrap/modal";
+import { Modal, closeModal, showModal } from "@polyfile/core/ui-kit/modal";
 import Button from "@polyfile/core/ui-kit/button";
-import { Spinner } from "../bootstrap/spinner";
+import { Spinner } from "@polyfile/core/ui-kit/spinner";
 
 const getErrorDetail = (error) => {
   const detail = error?.response?.detail;

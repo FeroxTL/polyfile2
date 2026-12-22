@@ -1,5 +1,5 @@
 import m from "mithril";
-import {ModalsAndBackdrop, showModal} from "../dashboard/bootstrap/modal";
+import {ModalsAndBackdrop, showModal} from "@polyfile/core/ui-kit/modal";
 import {ArchiveDownloadModal} from "@polyfile/core/components/ArchiveDownloadModal";
 import {FsNodeListView} from "@polyfile/core/components/FsNodeListView";
 import {FolderDownloadButton} from "@polyfile/core/components/FolderDownloadButton";

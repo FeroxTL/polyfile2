@@ -6,7 +6,7 @@ vi.mock("../../components/DashboardShell", () => ({
 vi.mock("../../modals/PermanentDeleteShareModal", () => ({
   showPermanentDeleteShareModal: vi.fn(),
 }));
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   showModal: vi.fn(),
   closeModal: vi.fn(),
 }));
@@ -15,7 +15,7 @@ vi.mock("../../utils/navigateToFsNode", () => ({
 }));
 
 import { showPermanentDeleteShareModal } from "../../modals/PermanentDeleteShareModal";
-import { showModal } from "../../bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { ShareList } from "../../services/ShareList";
 import { navigateToFsNode } from "../../utils/navigateToFsNode";
 import { ShareDirectoryModal } from "../../modals/ShareDirectoryModal";

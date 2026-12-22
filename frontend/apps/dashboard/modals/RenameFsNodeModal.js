@@ -2,9 +2,9 @@ import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import {
   Modal,
   closeModal,
-} from "../bootstrap/modal";
+} from "@polyfile/core/ui-kit/modal";
 import Button from "@polyfile/core/ui-kit/button";
-import { Spinner } from "../bootstrap/spinner";
+import { Spinner } from "@polyfile/core/ui-kit/spinner";
 import { Input } from "@polyfile/core/ui-kit/input";
 import { getFsNodeNameErrors } from "@polyfile/core/utils/validation";
 import { getApiErrorDetail } from "./Errors";

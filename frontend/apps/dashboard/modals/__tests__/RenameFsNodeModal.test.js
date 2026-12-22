@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 import stream from "mithril/stream";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   Modal: Object.assign(
     (attrs, children) => m(".modal-dialog", children),
     { modalHeader: (props) => m("header", props.title) },
@@ -11,7 +11,7 @@ vi.mock("../../bootstrap/modal", () => ({
   showModal: vi.fn(),
 }));
 
-import { closeModal } from "../../bootstrap/modal";
+import { closeModal } from "@polyfile/core/ui-kit/modal";
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
 import { Quota } from "../../services/Quota";

@@ -1,5 +1,5 @@
 import m from "mithril";
-import { NavLink } from "../bootstrap/navlink";
+import { NavLink } from "@polyfile/core/ui-kit/navlink";
 import { SETTINGS_SECTIONS } from "../components/SettingsSidebar";
 import { SettingsShell } from "../components/SettingsShell";
 

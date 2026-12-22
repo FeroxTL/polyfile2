@@ -1,10 +1,10 @@
 import {
   Modal,
   closeModal,
-} from "../bootstrap/modal";
+} from "@polyfile/core/ui-kit/modal";
 import { API_V1_FSNODE_BY_ID } from "../constants/endpoints";
 import Button from "@polyfile/core/ui-kit/button";
-import {Spinner} from "../bootstrap/spinner";
+import {Spinner} from "@polyfile/core/ui-kit/spinner";
 import {DashboardFsNodeList} from "../services/DashboardFsNodeList";
 import {FavoriteList} from "../services/FavoriteList";
 import { getApiErrorDetail } from "./Errors";

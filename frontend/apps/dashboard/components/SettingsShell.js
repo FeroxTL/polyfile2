@@ -1,6 +1,6 @@
 import m from "mithril";
 import { FILES_DASHBOARD_URL } from "../constants/endpoints";
-import { ModalsAndBackdrop } from "../bootstrap/modal";
+import { ModalsAndBackdrop } from "@polyfile/core/ui-kit/modal";
 import { SETTINGS_SECTIONS, SettingsSidebar } from "./SettingsSidebar";
 
 /**

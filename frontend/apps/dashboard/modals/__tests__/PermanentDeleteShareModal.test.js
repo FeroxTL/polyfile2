@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   // The view tests walk the vnode tree, so only the components referenced
   // while building it need to exist; rendering is not exercised here.
   Modal: { view: () => null, modalHeader: { view: () => null } },
@@ -8,8 +8,8 @@ vi.mock("../../bootstrap/modal", () => ({
   showModal: vi.fn(),
 }));
 
-import { closeModal, showModal } from "../../bootstrap/modal";
-import { Spinner } from "../../bootstrap/spinner";
+import { closeModal, showModal } from "@polyfile/core/ui-kit/modal";
+import { Spinner } from "@polyfile/core/ui-kit/spinner";
 import {
   PermanentDeleteShareModal,
   showPermanentDeleteShareModal,

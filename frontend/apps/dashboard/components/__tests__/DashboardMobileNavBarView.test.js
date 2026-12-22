@@ -10,8 +10,8 @@ import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { DashboardMobileNavBarView } from "../DashboardMobileNavBarView";
 
-vi.mock("../../bootstrap/modal", async () => {
-  const actual = await vi.importActual("../../bootstrap/modal");
+vi.mock("@polyfile/core/ui-kit/modal", async () => {
+  const actual = await vi.importActual("@polyfile/core/ui-kit/modal");
   return {
     ...actual,
     showModal: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("../../modals/Uploader", () => ({
   uploadFile: vi.fn(),
 }));
 
-import { showModal } from "../../bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { uploadFile } from "../../modals/Uploader";
 
 const NAV_ITEMS = [

@@ -1,7 +1,7 @@
 import m from "mithril";
 
 import { formatBytes } from "@polyfile/core/utils/format";
-import { Modal, showModal } from "../bootstrap/modal";
+import { Modal, showModal } from "@polyfile/core/ui-kit/modal";
 import {
   Quota,
   DANGER_PERCENT,

@@ -1,8 +1,8 @@
 import m from "mithril";
 import { CreateDirectoryModal } from "./modals/CreateDirectoryModal";
-import { NavLink } from "./bootstrap/navlink";
-import { Collapse } from "./bootstrap/collapse";
-import {showModal} from "./bootstrap/modal";
+import { NavLink } from "@polyfile/core/ui-kit/navlink";
+import { Collapse } from "@polyfile/core/ui-kit/collapse";
+import {showModal} from "@polyfile/core/ui-kit/modal";
 import { uploadFile } from "./modals/Uploader";
 import { DashboardFsNodeList } from "./services/DashboardFsNodeList";
 import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL, SETTINGS_APPEARANCE_DASHBOARD_URL } from "./constants/endpoints";

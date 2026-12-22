@@ -11,15 +11,15 @@ vi.mock("../../modals/UploadMonitor", () => ({
   isDockedMonitorVisible: vi.fn(() => true),
 }));
 
-vi.mock("../../bootstrap/modal", async () => {
-  const actual = await vi.importActual("../../bootstrap/modal");
+vi.mock("@polyfile/core/ui-kit/modal", async () => {
+  const actual = await vi.importActual("@polyfile/core/ui-kit/modal");
   return { ...actual, showModal: vi.fn() };
 });
 
 import { UploadManager } from "../../services/UploadManager";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
 import { isDockedMonitorVisible, UploadMonitorModal } from "../../modals/UploadMonitor";
-import { showModal } from "../../bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { uploadFile } from "../Uploader";
 
 const PARENT_ID = "11111111-1111-1111-1111-111111111111";

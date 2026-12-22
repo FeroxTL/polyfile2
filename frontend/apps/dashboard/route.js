@@ -1,8 +1,13 @@
 import m from "mithril";
 import {normalizePath} from "@polyfile/core/utils/urls";
+import {setOnModalOpen} from "@polyfile/core/ui-kit/modal";
 import {API_V1_FSNODE, API_V1_FSNODE_BY_ID} from "./constants/endpoints";
 import {DashboardFsNodeList} from "./services/DashboardFsNodeList";
 import {collapseFinishedQueues} from "./services/queueStack";
+
+// The dashboard owns the upload/copy/move queues; collapse them whenever a
+// modal opens. Registered here because core must not know app services.
+setOnModalOpen(collapseFinishedQueues);
 
 /**
  * Load the list data for a `/files` route.

@@ -1,7 +1,7 @@
 import m from "mithril";
-import {Modal} from "./bootstrap/modal";
+import { Modal } from "../ui-kit/modal";
 
-import {checkAnimationsDisabled, reflow} from "../../src/util";
+import { checkAnimationsDisabled, reflow } from "../utils/animations";
 import Card from "@polyfile/core/ui-kit/card";
 
 const WHEEL_ZOOM = 0.5

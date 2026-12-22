@@ -1,6 +1,6 @@
 import m from "mithril";
 
-import { Modal, closeModal } from "../../apps/dashboard/bootstrap/modal";
+import { Modal, closeModal } from "../ui-kit/modal";
 import { PERCENT_MAX } from "../models/ArchiveJob";
 import {
   ArchiveDownloadService,

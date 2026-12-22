@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 import stream from "mithril/stream";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   // The view tests walk the vnode tree, so only the components referenced
   // while building it need to exist; rendering is not exercised here.
   Modal: { view: () => null, modalHeader: { view: () => null } },
@@ -10,11 +10,11 @@ vi.mock("../../bootstrap/modal", () => ({
   showModal: vi.fn(),
 }));
 
-import { closeModal } from "../../bootstrap/modal";
+import { closeModal } from "@polyfile/core/ui-kit/modal";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
 import { Quota } from "../../services/Quota";
 import { CreateDirectoryModal, sendCreateDirectoryRequest } from "../CreateDirectoryModal";
-import { Spinner } from "../../bootstrap/spinner";
+import { Spinner } from "@polyfile/core/ui-kit/spinner";
 
 const PARENT_ID = "11111111-1111-1111-1111-111111111111";
 

@@ -6,7 +6,7 @@ import { UploadManager } from "../../services/UploadManager";
 import { CopyManager } from "../../services/CopyManager";
 import { DashboardFsNodeList } from "../../services/DashboardFsNodeList";
 import { RenameFsNodeModal } from "../RenameFsNodeModal";
-import { getTopModal, closeTopModal } from "../../bootstrap/modal";
+import { getTopModal, closeTopModal } from "@polyfile/core/ui-kit/modal";
 import {
   UploadMonitorDocked,
   UploadMonitorModal,
@@ -40,7 +40,7 @@ const render = (component, attrs = {}) => {
 
 describe("upload monitor", () => {
   beforeEach(() => {
-    // Dismissing a modal goes through checkAnimationsDisabled() in bootstrap/modal.
+    // Dismissing a modal goes through checkAnimationsDisabled() in core/ui-kit/modal.
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     UploadManager.reset();
     DashboardFsNodeList.elements = [];

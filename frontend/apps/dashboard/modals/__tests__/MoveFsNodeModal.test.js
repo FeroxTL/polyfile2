@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   Modal: {
     view: (vnode) => vnode.children,
     modalHeader: { view: () => null },
@@ -21,7 +21,7 @@ vi.mock("../UploadMonitor", () => ({
 }));
 
 import { FsNodeList } from "@polyfile/core/services/FsNodeList";
-import { closeModal, showModal } from "../../bootstrap/modal";
+import { closeModal, showModal } from "@polyfile/core/ui-kit/modal";
 import { DashboardFsNode } from "../../models/DashboardFsNode";
 import { MoveManager } from "../../services/MoveManager";
 import { isDockedMonitorVisible } from "../UploadMonitor";

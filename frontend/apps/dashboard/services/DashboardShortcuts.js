@@ -1,7 +1,7 @@
 import m from "mithril";
 import { tinykeys } from "tinykeys";
 
-import { isModalOpen } from "../bootstrap/modal";
+import { isModalOpen } from "@polyfile/core/ui-kit/modal";
 
 /**
  * True when the event originates from a typing target.

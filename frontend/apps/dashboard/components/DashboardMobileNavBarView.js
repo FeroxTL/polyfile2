@@ -1,9 +1,9 @@
 import m from "mithril";
-import { NavLink } from "../bootstrap/navlink";
-import { Collapse } from "../bootstrap/collapse";
+import { NavLink } from "@polyfile/core/ui-kit/navlink";
+import { Collapse } from "@polyfile/core/ui-kit/collapse";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { uploadFile } from "../modals/Uploader";
-import { showModal } from "../bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { CreateDirectoryModal } from "../modals/CreateDirectoryModal";
 import { UploadMonitorModal } from "../modals/UploadMonitor";
 import { UploadManager } from "../services/UploadManager";

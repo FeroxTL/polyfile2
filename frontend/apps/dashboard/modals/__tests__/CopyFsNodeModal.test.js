@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../bootstrap/modal", () => ({
+vi.mock("@polyfile/core/ui-kit/modal", () => ({
   // The full view is rendered in these tests: Modal and its header are
   // pass-through components.
   Modal: {
@@ -22,7 +22,7 @@ vi.mock("../UploadMonitor", () => ({
 }));
 
 import { FsNodeList } from "@polyfile/core/services/FsNodeList";
-import { closeModal, showModal } from "../../bootstrap/modal";
+import { closeModal, showModal } from "@polyfile/core/ui-kit/modal";
 import { CopyManager } from "../../services/CopyManager";
 import { UploadMonitorModal, isDockedMonitorVisible } from "../UploadMonitor";
 import { CopyFsNodeModal, canCopyHere, enqueueCopy } from "../CopyFsNodeModal";

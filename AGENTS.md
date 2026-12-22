@@ -126,7 +126,7 @@ Before asserting that a feature exists or does not exist, verify it against the 
         - In share listings the URL embeds `<time_offset>/<signature>` (HMAC-SHA256 over `share_token|fs_node_id|time_offset`, 1-hour expiry), which a client cannot compute.
         - The key set encodes server-side previewability (`preview_service.preview_variants_for`): mime type, `POLYFILE_PREVIEW_ENABLED`, and for video the presence of ffmpeg in `PATH`. Re-implementing this in JS would create a second, drifting copy of the policy.
         - The URL shape is a contract: a future content-keyed/CDN layout only needs to change `reverse()` in the schema.
-        - Consumers: `frontend/core/components/FsNodeItemView.js` (thumbnail), `frontend/apps/dashboard/image_viewer.js` (`srcset`).
+        - Consumers: `frontend/core/components/FsNodeItemView.js` (thumbnail), `frontend/core/components/ImageViewerModal.js` (`srcset`).
 - **Generation**: lazy on first request with per-key `O_EXCL` lock files and atomic `*.part` → `os.replace` publish. Videos only when `POLYFILE_PREVIEW_VIDEO_ENABLED=true` and ffmpeg is in PATH (frame extracted via stdin streaming, so remote backends work).
 - **Cleanup**: `manage.py purge_expired_previews` (cron/systemd, supports `--dry-run`) — TTL sweep (`POLYFILE_PREVIEW_TTL`, default `10d`), then LRU eviction until under `POLYFILE_PREVIEW_CACHE_MAX_BYTES` (binary units, `0` = unlimited), plus stray `*.part`/`*.lock` removal.
 - **Settings**: `POLYFILE_PREVIEW_ENABLED` (default on), `POLYFILE_PREVIEW_TTL`, `POLYFILE_PREVIEW_CACHE_MAX_BYTES`, `POLYFILE_PREVIEW_VIDEO_ENABLED`, `POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH`; durations/sizes use the existing `polyfile/core/utils.py` parsers (`10d`, `1GB`).
@@ -204,7 +204,7 @@ When comparing Polyfile against competitors (Nextcloud, file.io, etc.), follow t
 - **Mount root**: `m.route()` must mount into a dedicated container element (`apps/dashboard/index.js`, `apps/public_share/index.js`), never into `document.body`. The server templates leave whitespace text nodes around the script tags in `<body>`; such an untracked node breaks Mithril's sibling-walk removal on route changes and the last DOM node of the old page (e.g. a modal backdrop) stays in the DOM forever.
 - **Linting**: For all frontend changes, ensure code complies with ESLint rules. Run `npx eslint .` within the `frontend/` directory to check for errors before finalizing work.
 - **File type icons**: List icons are resolved by `getFsNodeIconClass()` (`frontend/core/utils/fileIcons.js`) — mime type first, file extension as fallback, `fa-file` as the default. Extend the maps there instead of adding icon logic to components.
-- **Spinners inside buttons**: A button that shows loading state renders the spinner as its first child, before the label (e.g. `RemoveFsNodeModal`). Use `<Spinner class="spinner-border-sm me-1">` from `apps/dashboard/bootstrap/spinner`; do not append the spinner after the text.
+- **Spinners inside buttons**: A button that shows loading state renders the spinner as its first child, before the label (e.g. `RemoveFsNodeModal`). Use `<Spinner class="spinner-border-sm me-1">` from `core/ui-kit/spinner`; do not append the spinner after the text.
 
 ## Architecture & Context
 The `LLMs.md` file was consolidated into this document to serve as the primary source of truth for project architecture, core specifications, and key implementation details.

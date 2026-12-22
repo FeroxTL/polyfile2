@@ -1,6 +1,6 @@
 import m from "mithril";
 import { FILES_DASHBOARD_URL, SETTINGS_APPEARANCE_DASHBOARD_URL, SETTINGS_SECURITY_DASHBOARD_URL } from "../constants/endpoints";
-import { NavLink } from "../bootstrap/navlink";
+import { NavLink } from "@polyfile/core/ui-kit/navlink";
 
 /**
  * Settings sections shown in the settings sidebar.

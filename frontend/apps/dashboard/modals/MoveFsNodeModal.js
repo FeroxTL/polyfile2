@@ -2,7 +2,7 @@ import m from "mithril";
 
 import { FsNodeList } from "@polyfile/core/services/FsNodeList";
 import Button from "@polyfile/core/ui-kit/button";
-import { Modal, closeModal, showModal } from "../bootstrap/modal";
+import { Modal, closeModal, showModal } from "@polyfile/core/ui-kit/modal";
 import { DashboardFsNode } from "../models/DashboardFsNode";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { MoveManager } from "../services/MoveManager";

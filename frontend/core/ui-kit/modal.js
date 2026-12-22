@@ -1,7 +1,16 @@
 import m from "mithril";
 import { tinykeys } from "tinykeys";
-import { checkAnimationsDisabled, reflow } from "../../../src/util";
-import { collapseFinishedQueues } from "../services/queueStack";
+import { checkAnimationsDisabled, reflow } from "../utils/animations";
+
+/**
+ * Optional callback invoked when a modal opens. The dashboard registers queue
+ * collapsing here; the core layer must not know about app services.
+ */
+let onModalOpen = null;
+
+export const setOnModalOpen = (callback) => {
+  onModalOpen = callback ?? null;
+};
 
 // List of all modals
 const modals = new Set();
@@ -23,7 +32,9 @@ export const getTopModal = () => {
 
 // Show component as modal
 function showModal(component, options = {}) {
-  collapseFinishedQueues();
+  if (onModalOpen !== null) {
+    onModalOpen();
+  }
   const modalArgs = [component, options];
   options.modalId = modalArgs;
   options.modalShow = true;

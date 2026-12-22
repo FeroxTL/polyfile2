@@ -1,5 +1,5 @@
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
-import { showModal } from "../bootstrap/modal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { UploadMonitorModal, isDockedMonitorVisible } from "./UploadMonitor";
 import { UploadManager } from "../services/UploadManager";
 

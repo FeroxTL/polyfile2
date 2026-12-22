@@ -1,6 +1,6 @@
 import m from "mithril";
 
-import { Modal, closeModal, showModal } from "../bootstrap/modal";
+import { Modal, closeModal, showModal } from "@polyfile/core/ui-kit/modal";
 import { navigateToFsNode } from "../utils/navigateToFsNode";
 import Button from "@polyfile/core/ui-kit/button";
 

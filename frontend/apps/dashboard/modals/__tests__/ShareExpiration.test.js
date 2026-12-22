@@ -59,7 +59,7 @@ describe("ShareExpiration", () => {
     });
 
     it("round-trips an ISO timestamp back through the local value", () => {
-      // datetime-local carries no seconds, so only whole-minute instants survive.
+      // Datetime-local values carry no seconds, so only whole-minute instants survive.
       const instant = "2030-01-02T03:04:00.000Z";
       expect(toExpiresAt(toDateTimeLocalValue(instant))).toBe(instant);
     });
