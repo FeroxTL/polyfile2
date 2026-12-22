@@ -26,6 +26,10 @@ Polyfile must ensure users can only access and manipulate their own files, canno
 - **Risk**: Leaked share links or tampered tokens.
 - **Mitigations**: [Signed tokens](sharing_signed_tokens.md) use HMAC-SHA256 with `settings.SECRET_KEY`, constant-time comparison (`hmac.compare_digest`), expiration, and support revocation. Truncated signatures for compact URLs but still verified properly.
 
+### Public share abuse
+- **Risk**: An unauthenticated attacker can enumerate share tokens via `/api/shares/detail/`, repeatedly rebuild expired archives on the owner's resources, or inflate `ShareDownload` rows.
+- **Mitigations**: `ShareRateLimitMiddleware` throttles anonymous GET/HEAD requests to the public-share surface (`/s/*`, `/api/shares/detail/`) per client IP using a fixed window (default 60/min; disable with `POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE=0`). Image previews and archive status polling bypass it: both are cheap, cacheable surfaces reachable only through valid signed URLs. Throttled browsers get a rendered HTML error page with a "Try again" link that re-requests the throttled URL; API clients keep receiving the JSON error body. Archive rebuilds are deduplicated while a job is active, and the rate limit caps retry loops after `FAILED`/`EXPIRED`. Download URLs carry HMAC-SHA256 signatures truncated to 16 hex chars (64 bits): online brute-forcing is impractical, and throttling covers that angle.
+
 ### Brute-force attacks
 - **Risk**: Automated guessing of passwords against the login form or API keys against API endpoints.
 - **Mitigations**: [django-axes](https://django-axes.readthedocs.io/) is integrated with the login form and API-key middleware. It locks out a source after a configurable number of failed attempts (default: 5 failures, 10-minute cooloff) based on IP + username for logins and IP for API keys. Behind a reverse proxy, set `AXES_IPWARE_PROXY_TRUSTED_IPS` to the trusted proxy addresses — startup fails with an explicit error when it is empty, so spoofed `X-Forwarded-For` values cannot slip past per-IP lockouts. See [Environment variables](../operations/environment_variables.md) for `AXES_*` settings.

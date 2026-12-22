@@ -442,6 +442,9 @@ class ArchiveApiTests(ArchiveApiTestBase):
         )
 
 
+# Repeated requests from the single test IP must not trip the rate limit;
+# throttling itself is exercised by ShareRateLimitTests in apps/share/tests.
+@override_settings(POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE=0)
 class ShareArchiveApiTests(ArchiveApiTestBase):
     def setUp(self) -> None:
         super().setUp()

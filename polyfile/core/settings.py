@@ -135,6 +135,12 @@ POLYFILE_SHARING_OFFER_TTL_DAYS = env.int(
     "POLYFILE_SHARING_OFFER_TTL_DAYS", 30,
 )
 
+# Public share throttling: anonymous GET/HEAD requests to /s/* and
+# /api/shares/detail/ per client IP per minute. 0 disables the limit.
+POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE = env.int(
+    "POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE", 60,
+)
+
 # Application definition
 INSTALLED_APPS = [
     # Custom admin site: adds a "Server status" entry to the app sidebar and
@@ -187,6 +193,8 @@ MIDDLEWARE = [
     'polyfile.apps.accounts.auth.ApiKeyAuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Rate-limit anonymous public-share requests (/s/..., /api/shares/detail/...).
+    'polyfile.apps.share.middleware.ShareRateLimitMiddleware',
     'axes.middleware.AxesMiddleware',
 ]
 

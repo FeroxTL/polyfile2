@@ -576,6 +576,8 @@ class TrashApiTests(TrashTestCase):
         self.assertEqual(self.client.get(reverse("trash_list")).json(), {"entries": []})
 
 
+# One detail-API hit per test; must not trip the rate limit shared with other tests.
+@override_settings(POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE=0)
 class TrashIsolationAuditTests(TrashTestCase):
     """Stage 5: trashed and retained nodes must not leak into active features."""
 

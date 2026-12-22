@@ -366,6 +366,9 @@ class ShareActiveManagerTests(TestCase):
         self.assertEqual(SharedNode.active.get(token=share.token), share)
 
 
+# Repeated requests from the single test IP must not trip the rate limit;
+# throttling itself is exercised by ShareRateLimitTests.
+@override_settings(POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE=0)
 class ShareDetailApiTests(ShareBaseTest):
     """
     Pin the contract of ``GET /api/shares/details/<share_token>/<path>``.
@@ -630,6 +633,9 @@ class ShareDetailApiTests(ShareBaseTest):
         file_response.close()
 
 
+# Repeated requests from the single test IP must not trip the rate limit;
+# throttling itself is exercised by ShareRateLimitTests in apps/share/tests.
+@override_settings(POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE=0)
 class SharePreviewTests(ShareBaseTest):
     """Tests for the signed public preview endpoint ``/s/preview/...``."""
 
@@ -758,3 +764,104 @@ class SharePreviewTests(ShareBaseTest):
         self.assertEqual(image_urls["thumb"], share_preview_url(self.share.token, self.image_node.pk, "thumb"))
         self.assertEqual(children["notes.txt"]["preview_urls"], {})
         self.assertEqual(response.json()["current"]["preview_urls"], {})
+
+
+@override_settings(POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE=2)
+class ShareRateLimitTests(ShareBaseTest):
+    """Throttling of anonymous public-share requests (rate-limit middleware)."""
+
+    def setUp(self) -> None:
+        """Set up a unique client IP per test so locmem counters cannot leak between tests."""
+        super().setUp()
+        self.enterContext(
+            mock.patch(
+                "polyfile.apps.share.middleware.get_client_ip_address",
+                return_value=str(uuid.uuid4()),
+            )
+        )
+
+    def _detail_url(self, share: SharedNode) -> str:
+        return reverse("share-api-detail-path", kwargs={"share_token": str(share.token), "path": "/"})
+
+    def test_limit_enforced_and_retry_after(self) -> None:
+        url = self._detail_url(create_public_share(self.owner, self.root_dir))
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Retry-After", response.headers)
+
+    def test_browser_request_gets_html_error_page(self) -> None:
+        """Browsers navigating to a share page must not see raw JSON when throttled."""
+        url = f"/s/{create_public_share(self.owner, self.root_dir).token}/"
+        accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        for _ in range(3):
+            response = self.client.get(url, headers={"Accept": accept})
+        self.assertEqual(response.status_code, 429)
+        self.assertTrue(response.headers["Content-Type"].startswith("text/html"))
+        self.assertIn(b"Rate limit reached", response.content)
+        # Custom title and a "Try again" action link instead of the default one.
+        self.assertIn(b"Too many requests", response.content)
+        self.assertIn(b"Try again", response.content)
+
+    def test_api_request_gets_json_error_page(self) -> None:
+        url = self._detail_url(create_public_share(self.owner, self.root_dir))
+        for _ in range(3):
+            response = self.client.get(url, headers={"Accept": "application/json"})
+        self.assertEqual(response.status_code, 429)
+        self.assertTrue(response.headers["Content-Type"].startswith("application/json"))
+        self.assertIn(b"TooManyRequests", response.content)
+
+    @override_settings(POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE=0)
+    def test_disabled_when_limit_is_zero(self) -> None:
+        url = self._detail_url(create_public_share(self.owner, self.root_dir))
+        for _ in range(3):
+            self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_non_get_methods_are_not_limited(self) -> None:
+        url = self._detail_url(create_public_share(self.owner, self.root_dir))
+        for _ in range(3):
+            self.client.get(url)  # exhaust the budget
+        response = self.client.post(url)
+        self.assertNotEqual(response.status_code, 429)
+
+    def test_unrelated_paths_not_limited(self) -> None:
+        url = self._detail_url(create_public_share(self.owner, self.root_dir))
+        for _ in range(3):
+            self.client.get(url)  # exhaust the budget
+        # Outside the throttled surface; must still reach the view, not be blocked.
+        self.assertNotEqual(self.client.get("/files/").status_code, 429)
+
+    def test_authenticated_share_routes_are_not_throttled(self) -> None:
+        """Name-based scope must not leak to authenticated /api/shares/ endpoints."""
+        url = self._detail_url(create_public_share(self.owner, self.root_dir))
+        for _ in range(3):
+            self.client.get(url)  # exhaust the budget
+        response = self.client.get("/api/shares/")
+        self.assertNotEqual(response.status_code, 429)
+
+    def test_previews_and_archive_status_are_not_counted(self) -> None:
+        """Thumbnails and archive status polling bypass the budget; it must stay enforced otherwise."""
+        share = create_public_share(self.owner, self.root_dir)
+        for path in (
+            f"/s/preview/{share.token}/{uuid.uuid4()}/thumb/x/y/",
+            f"/s/archive/{share.token}/{uuid.uuid4()}/status/x/y/",
+        ):
+            # A budget of 2 would be exhausted immediately if these were counted.
+            for _ in range(5):
+                self.assertNotEqual(self.client.get(path).status_code, 429)
+        # Control: the counted surface still throttles this IP after all that traffic.
+        detail_url = self._detail_url(share)
+        self.assertEqual(self.client.get(detail_url).status_code, 200)
+        self.assertEqual(self.client.get(detail_url).status_code, 200)
+        self.assertEqual(self.client.get(detail_url).status_code, 429)
+
+    def test_other_ips_get_their_own_budget(self) -> None:
+        url = self._detail_url(create_public_share(self.owner, self.root_dir))
+        for _ in range(3):
+            self.client.get(url)  # exhaust the budget of the setUp IP
+        with mock.patch(
+            "polyfile.apps.share.middleware.get_client_ip_address",
+            return_value=str(uuid.uuid4()),
+        ):
+            self.assertEqual(self.client.get(url).status_code, 200)

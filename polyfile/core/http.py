@@ -11,6 +11,7 @@ _ERROR_TITLES = {
     403: "Access denied",
     404: "Not found",
     410: "No longer available",
+    429: "Too many requests",
 }
 
 
@@ -48,8 +49,16 @@ def render_error_page(
     status: int,
     message: str,
     title: str | None = None,
+    action_label: str | None = None,
+    action_url: str | None = None,
 ) -> HttpResponse:
-    """Render a standalone HTML error page for browser navigation."""
+    """Render a standalone HTML error page for browser navigation.
+
+    ``action_label``/``action_url`` override the bottom link (defaults live in
+    ``error.html`` via ``|default:``: "Return to your files" → "/"). For
+    throttled responses pass e.g. "Try again" plus the original URL, so retrying
+    is one click away.
+    """
     return vary_on_accept(render(
         request,
         "error.html",
@@ -57,5 +66,7 @@ def render_error_page(
         context={
             "title": title or _ERROR_TITLES.get(status, "Request failed"),
             "message": message,
+            "action_label": action_label,
+            "action_url": action_url,
         },
     ))

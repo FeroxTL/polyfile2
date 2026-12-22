@@ -133,6 +133,12 @@ installed package requires installing the development dependency explicitly.
 | `AXES_IPWARE_PROXY_COUNT`           | `int`  | `1`                                | Number of trusted proxies in front of the application.                               |
 | `AXES_IPWARE_PROXY_TRUSTED_IPS`     | `list` | empty                              | Trusted proxy IP addresses, comma-separated. **Required** when `AXES_BEHIND_PROXY=True`; startup fails otherwise. |
 
+## Public share throttling
+
+| Variable                               | Type  | Default | Description                                                                                                                                                                                                                                                                                                                                                        |
+|----------------------------------------|-------|---------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE` | `int` | `60`    | Anonymous GET/HEAD requests to `/s/*` and `/api/shares/detail/` allowed per client IP per minute; image previews (`/s/preview/`) and archive status polling bypass the count (cheap, cached surfaces). `0` disables throttling. Counters live in Django's cache — for multi-worker deployments point `CACHES` at a shared store (e.g. Redis) so limits are global. |
+
 ## Notes
 
 - Booleans are passed as `True`, `true`, `1`, `yes`.
