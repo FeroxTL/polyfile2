@@ -94,6 +94,15 @@ if AXES_BEHIND_PROXY:
         "AXES_IPWARE_PROXY_TRUSTED_IPS",
         default=[],
     )
+    # An empty trust list behind a proxy is not "no proxy config" for ipware: it
+    # then trusts any attacker-supplied X-Forwarded-For value and defeats per-IP
+    # login lockouts. Fail fast instead of degrading silently.
+    if not AXES_IPWARE_PROXY_TRUSTED_IPS:
+        raise ImproperlyConfigured(
+            "AXES_BEHIND_PROXY=true requires AXES_IPWARE_PROXY_TRUSTED_IPS to list the proxy "
+            "addresses in front of the application (comma-separated; IP, CIDR or prefix pattern "
+            "accepted), e.g. '127.0.0.1,10.0.0.0/8'."
+        )
 else:
     AXES_IPWARE_META_PRECEDENCE_ORDER = ["REMOTE_ADDR"]
 

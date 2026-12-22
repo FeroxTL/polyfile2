@@ -205,3 +205,66 @@ class SecretKeyGuardTests(SimpleTestCase):
         secret_key, pepper = result.stdout.splitlines()
         self.assertTrue(secret_key.startswith("django-insecure-"))
         self.assertEqual(pepper, secret_key)
+
+
+class AxesProxyTrustGuardTests(SimpleTestCase):
+    """Behind a proxy an empty trust list would silently trust spoofed XFF."""
+
+    def _load_settings(self, tmp_dir: Path, env_overrides=None):
+        # The secret key guard runs before the AXES guards, so every subprocess
+        # must carry a key to reach them.
+        env = os.environ.copy()
+        for key in ("SECRET_KEY", "DEBUG", "POLYFILE_ENV_FILE"):
+            env.pop(key, None)
+        env.update(
+            {
+                "DJANGO_SETTINGS_MODULE": "polyfile.core.settings",
+                "PYTHONPATH": os.pathsep.join(
+                    filter(None, [str(PROJECT_ROOT), env.get("PYTHONPATH", "")])
+                ),
+                "SECRET_KEY": "subprocess-test-secret",
+            }
+        )
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                ("from django.conf import settings; print(getattr("
+                 "settings, 'AXES_IPWARE_PROXY_TRUSTED_IPS', []))"),
+            ],
+            check=False,
+            cwd=tmp_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_refuses_to_start_behind_proxy_without_trust_list(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_settings(Path(tmp_dir), {"AXES_BEHIND_PROXY": "true"})
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ImproperlyConfigured", result.stderr)
+        self.assertIn("AXES_IPWARE_PROXY_TRUSTED_IPS", result.stderr)
+
+    def test_accepts_explicit_trust_list_behind_proxy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_settings(
+                Path(tmp_dir),
+                {
+                    "AXES_BEHIND_PROXY": "true",
+                    "AXES_IPWARE_PROXY_TRUSTED_IPS": "10.0.0.1,172.16.0.0/12",
+                },
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "['10.0.0.1', '172.16.0.0/12']")
+
+    def test_starts_without_trust_list_when_not_behind_proxy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            result = self._load_settings(Path(tmp_dir))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "[]")

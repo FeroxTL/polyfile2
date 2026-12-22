@@ -28,7 +28,7 @@ Polyfile must ensure users can only access and manipulate their own files, canno
 
 ### Brute-force attacks
 - **Risk**: Automated guessing of passwords against the login form or API keys against API endpoints.
-- **Mitigations**: [django-axes](https://django-axes.readthedocs.io/) is integrated with the login form and API-key middleware. It locks out a source after a configurable number of failed attempts (default: 5 failures, 10-minute cooloff) based on IP + username for logins and IP for API keys. See [Environment variables](../operations/environment_variables.md) for `AXES_*` settings.
+- **Mitigations**: [django-axes](https://django-axes.readthedocs.io/) is integrated with the login form and API-key middleware. It locks out a source after a configurable number of failed attempts (default: 5 failures, 10-minute cooloff) based on IP + username for logins and IP for API keys. Behind a reverse proxy, set `AXES_IPWARE_PROXY_TRUSTED_IPS` to the trusted proxy addresses — startup fails with an explicit error when it is empty, so spoofed `X-Forwarded-For` values cannot slip past per-IP lockouts. See [Environment variables](../operations/environment_variables.md) for `AXES_*` settings.
 
 ## Constraints
 

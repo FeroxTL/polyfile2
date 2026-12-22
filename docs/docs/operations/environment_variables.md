@@ -129,7 +129,7 @@ installed package requires installing the development dependency explicitly.
 | `AXES_BEHIND_PROXY`                 | `bool` | `False`                            | When `True`, resolve client IP from `HTTP_X_FORWARDED_FOR` instead of `REMOTE_ADDR`. |
 | `AXES_IPWARE_META_PRECEDENCE_ORDER` | `list` | `HTTP_X_FORWARDED_FOR,REMOTE_ADDR` | Header search order when `AXES_BEHIND_PROXY=True`.                                   |
 | `AXES_IPWARE_PROXY_COUNT`           | `int`  | `1`                                | Number of trusted proxies in front of the application.                               |
-| `AXES_IPWARE_PROXY_TRUSTED_IPS`     | `list` | empty                              | Trusted proxy IP addresses.                                                          |
+| `AXES_IPWARE_PROXY_TRUSTED_IPS`     | `list` | empty                              | Trusted proxy IP addresses, comma-separated. **Required** when `AXES_BEHIND_PROXY=True`; startup fails otherwise. |
 
 ## Notes
 
