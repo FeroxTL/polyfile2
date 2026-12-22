@@ -1,6 +1,6 @@
 import m from "mithril";
 import {showModal} from "../../apps/dashboard/bootstrap/modal";
-import ImageViewerModal from "../../apps/dashboard/image_viewer";
+import { ImageViewerModal } from "../../apps/dashboard/image_viewer";
 import {validateAttributes} from "@polyfile/core/utils/validation";
 import {getFsNodeIconClass} from "@polyfile/core/utils/fileIcons";
 
@@ -112,4 +112,4 @@ const FsNodeItemView = {
   }
 };
 
-export default FsNodeItemView;
+export { FsNodeItemView };

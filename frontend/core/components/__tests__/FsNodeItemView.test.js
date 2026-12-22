@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-import FsNodeItemView from "../FsNodeItemView";
+import { FsNodeItemView } from "../FsNodeItemView";
 
 const makeFsNode = (id = "1", overrides = {}) => ({
   id,

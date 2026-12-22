@@ -98,6 +98,23 @@ describe("sendRemoveFsNodesRequest()", () => {
     expect(closeModal).not.toHaveBeenCalled();
   });
 
+  it("keeps only the failed entries when a delete partially fails", async () => {
+    const nodeA = new DashboardFsNode({ id: NODE_A, name: "a.txt" });
+    const nodeB = new DashboardFsNode({ id: NODE_B, name: "b.txt" });
+    // The first request succeeds and the second one is rejected.
+    vi.spyOn(m, "request")
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new Error("Not found"));
+
+    const vnode = createVnode([nodeA, nodeB]);
+
+    await sendRemoveFsNodesRequest(vnode);
+
+    // A retry would only resend what is left, not the entry already removed.
+    expect(vnode.state.removeList).toEqual([nodeB]);
+    expect(closeModal).not.toHaveBeenCalled();
+  });
+
   it("moves nodes to the Trash by default", async () => {
     const request = vi.spyOn(m, "request").mockResolvedValue({});
     const vnode = createVnode([new DashboardFsNode({ id: NODE_A, name: "a.txt" })]);

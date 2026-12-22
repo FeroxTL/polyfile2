@@ -1,6 +1,6 @@
 import m from "mithril";
 import { NavLink } from "../bootstrap/navlink";
-import Collapse from "../bootstrap/collapse";
+import { Collapse } from "../bootstrap/collapse";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { uploadFile } from "../modals/Uploader";
 import { showModal } from "../bootstrap/modal";

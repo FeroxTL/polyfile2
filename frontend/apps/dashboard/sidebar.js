@@ -1,7 +1,7 @@
 import m from "mithril";
 import { CreateDirectoryModal } from "./modals/CreateDirectoryModal";
 import { NavLink } from "./bootstrap/navlink";
-import Collapse from "./bootstrap/collapse";
+import { Collapse } from "./bootstrap/collapse";
 import {showModal} from "./bootstrap/modal";
 import { uploadFile } from "./modals/Uploader";
 import { DashboardFsNodeList } from "./services/DashboardFsNodeList";

@@ -15,7 +15,7 @@ import { DashboardShell } from "./components/DashboardShell";
 import { ArchiveDownloadModal } from "@polyfile/core/components/ArchiveDownloadModal";
 import { FsNodeHeaderView } from "@polyfile/core/components/FsNodeHeaderView";
 import { FolderDownloadButton } from "@polyfile/core/components/FolderDownloadButton";
-import FsNodeItemView from "@polyfile/core/components/FsNodeItemView";
+import { FsNodeItemView } from "@polyfile/core/components/FsNodeItemView";
 import { joinPath, normalizePath } from "@polyfile/core/utils/urls";
 
 const openShareModal = (fsNode) => {

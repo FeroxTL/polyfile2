@@ -392,4 +392,4 @@ const ImageViewerModal = {
   }
 }
 
-export default ImageViewerModal;
+export { ImageViewerModal };

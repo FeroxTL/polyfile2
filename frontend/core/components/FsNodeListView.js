@@ -1,5 +1,5 @@
 import m from "mithril";
-import FsNodeItemView from "./FsNodeItemView";
+import { FsNodeItemView } from "./FsNodeItemView";
 import {FsNodeErrorView} from "./FsNodeErrorView";
 import {FsNodeSortControl} from "./FsNodeSortControl";
 import {validateAttributes} from "@polyfile/core/utils/validation";

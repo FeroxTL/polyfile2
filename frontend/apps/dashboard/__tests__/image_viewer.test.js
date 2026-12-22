@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import ImageViewerModal, {ImageViewerItem} from "../image_viewer";
+import { ImageViewerItem, ImageViewerModal } from "../image_viewer";
 
 const createFsNode = (name = "image.png") => ({
   name,

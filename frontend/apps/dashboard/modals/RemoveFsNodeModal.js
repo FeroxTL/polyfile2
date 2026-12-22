@@ -33,7 +33,11 @@ const sendRequest = (vnode) => {
   return Promise.allSettled(requests).then((results) => {
     const rejected = results.find((result) => result.status === "rejected");
     if (rejected) {
-      // Keep the modal open and surface the first failure.
+      // Keep the modal open and surface the first failure. Drop the entries
+      // that succeeded so a retry only resends what is left to remove.
+      vnode.state.removeList = vnode.state.removeList.filter(
+        (item, index) => results[index].status !== "fulfilled",
+      );
       vnode.state.error = rejected.reason;
       return;
     }

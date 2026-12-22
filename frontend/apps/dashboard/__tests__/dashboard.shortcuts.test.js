@@ -13,7 +13,7 @@ vi.mock("../bootstrap/modal", async (importOriginal) => {
 
 import m from "mithril";
 import { FsNodeList } from "@polyfile/core/services/FsNodeList";
-import ImageViewerModal from "../image_viewer";
+import { ImageViewerModal } from "../image_viewer";
 import { closeTopModal, isModalOpen, showModal } from "../bootstrap/modal";
 import { RemoveFsNodeModalComponent } from "../modals/RemoveFsNodeModal";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
