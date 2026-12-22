@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import RequestFactory, TestCase, override_settings
@@ -220,6 +221,22 @@ class UploadEnforcementTests(EnforcementTestCase):
         self.upload_body(node, b"x" * 30)
 
         self.assertEqual(_usage(self.user).used_bytes, 30)
+
+    def test_failed_metadata_persist_refunds_the_consumed_bytes(self) -> None:
+        """A replacement whose metadata commit fails must not leave the
+        charged bytes behind; the real used_bytes returns to its prior value."""
+        node = self._new_file_node()
+        self.upload_body(node, b"x" * 60)
+
+        with (
+            patch.object(
+                node, "save", side_effect=OSError("database connection lost"),
+            ),
+            self.assertRaises(OSError),
+        ):
+            self.upload_body(node, b"x" * 80)
+
+        self.assertEqual(_usage(self.user).used_bytes, 60)
 
     def test_over_limit_user_can_shrink_but_not_grow(self) -> None:
         """Read-only for growth: after a downgrade the user frees space by

@@ -161,8 +161,8 @@ class SaveUploadReplacementTests(TestCase):
 
 
 class SaveUploadMetadataFailureTests(TestCase):
-    """A failed metadata persist rolls the node back and removes the object
-    written under the new key instead of leaving it unreferenced on disk."""
+    """A failed metadata persist rolls the node back, removes the object
+    written under the new key and refunds the bytes already charged."""
 
     OLD_KEY = "2026/01/01/old-report.txt"
 
@@ -218,3 +218,31 @@ class SaveUploadMetadataFailureTests(TestCase):
             if path.is_file()
         )
         self.assertEqual(stored_files, [self.OLD_KEY])
+
+    def test_failed_persist_refunds_consumed_bytes(self) -> None:
+        body = b"replacement content"
+        growth = len(body) - 3  # the node is seeded at size=3 in setUp
+        request = RequestFactory().post(
+            "/",
+            data=body,
+            content_type="application/octet-stream",
+        )
+
+        with (
+            patch(
+                "polyfile.apps.storage.upload_service.quota_services.consume_bytes"
+            ) as consume,
+            patch(
+                "polyfile.apps.storage.upload_service.quota_services.release_bytes"
+            ) as release,
+            patch.object(
+                self.node,
+                "save",
+                side_effect=OSError("database connection lost"),
+            ),
+            self.assertRaises(OSError),
+        ):
+            save_upload(self.node, request)
+
+        consume.assert_called_once_with(self.user, growth)
+        release.assert_called_once_with(self.user, growth)

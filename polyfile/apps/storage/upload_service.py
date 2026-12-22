@@ -134,6 +134,10 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
                     defaults={"node_uuid": fs_node.pk},
                 )
     except Exception:
+        # Metadata failed after the charge was already applied outside the
+        # transaction (the except above only covers storage-save failures).
+        if growth > 0:
+            quota_services.release_bytes(owner, growth)
         # The content reached the backend but the reference did not persist;
         # delete it best-effort so it never becomes an unreferenced orphan.
         # Backend deletes ignore missing objects, so this cannot mask anything.
