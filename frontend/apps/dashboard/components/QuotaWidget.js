@@ -93,6 +93,15 @@ const renderLimits = (payload) => {
   return m("div", payload.limits.map(renderLimitRow));
 };
 
+/** Extra row while tombstoned bytes still await physical deletion. */
+const pendingRow = (payload) => {
+  const bytes = Number(payload?.pending_bytes ?? 0);
+  if (bytes <= 0) {
+    return null;
+  }
+  return m("p.small.text-secondary", `${formatBytes(bytes)} waiting for permanent deletion`);
+};
+
 const renderModalBody = (payload) => {
   if (payload === null) {
     return Quota.error
@@ -112,6 +121,7 @@ const renderModalBody = (payload) => {
   return m("div", [
     payload.source && m("p.small.text-secondary", `Policy: ${payload.source}`),
     renderLimits(payload),
+    pendingRow(payload),
     Quota.error && m(
       ".alert.alert-warning.py-2.mb-0",
       "Could not refresh your quota; showing the last known values.",

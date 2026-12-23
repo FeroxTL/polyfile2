@@ -243,6 +243,8 @@ describe("QuotaModal", () => {
     expect(element.textContent).toContain("Max file size");
     expect(element.textContent).toContain("2.0 GB left");
     expect(element.textContent).toContain("Free up space");
+    // No tombstones pending: the awaiting-deletion note stays hidden.
+    expect(element.textContent).not.toContain("waiting for permanent deletion");
     // The per-file limit has no progress bar of its own.
     expect(element.querySelectorAll(".progress")).toHaveLength(2);
   });
@@ -292,5 +294,13 @@ describe("QuotaModal", () => {
     refreshButton.click();
 
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a waiting-for-deletion note when bytes are still pending", () => {
+    Quota.data = { ...PAYLOAD, pending_bytes: 2 * 1024 ** 3 };
+
+    const element = render(QuotaModal, { modalId: ["modal"], modalShow: true });
+
+    expect(element.textContent).toContain("2.0 GB waiting for permanent deletion");
   });
 });

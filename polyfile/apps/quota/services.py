@@ -35,6 +35,7 @@ from polyfile.apps.quota.models import (
     QuotaUsage,
     UserQuotaOverride,
 )
+from polyfile.apps.storage.models import FsNode, TempUpload
 from polyfile.core import exceptions
 
 logger = logging.getLogger(__name__)
@@ -314,7 +315,6 @@ def check_file_size(user: User | int, size: int | None) -> None:
 
 def count_active_uploads(user: User | int, *, exclude_node_id: uuid.UUID | None = None) -> int:
     """Count live upload sessions of ``user`` (UPLOADING, within the TTL)."""
-    from polyfile.apps.storage.models import TempUpload
 
     cutoff = now() - upload_session_ttl()
     queryset = TempUpload.objects.filter(
@@ -375,7 +375,6 @@ def calculate_usage(user_id: int) -> tuple[int, int]:
     Counts every non-tombstoned node of the user: active, trashed and retained
     scaffolding. Directories contribute bytes of zero.
     """
-    from polyfile.apps.storage.models import FsNode
 
     aggregate = (
         FsNode.objects
@@ -438,6 +437,15 @@ def build_quota_payload(user: User) -> dict:
 
     policy, source = resolve_quota(user)
     used_bytes, used_nodes, _reserved = get_usage_values(user)
+
+    # Tombstones still occupy space until the deletion worker physically
+    # removes them; quota already charges for them, so report what awaits
+    # that sweep (files only: zero-size rows and directories take no space).
+    pending = (
+        FsNode.objects
+        .filter(owner_id=_user_pk(user), deleted_at__isnull=False, size__gt=0)
+        .aggregate(bytes=models.Sum("size"), files=models.Count("pk"))
+    )
     limits = policy.get_limits() if policy is not None else {
         "bytes": None,
         "nodes": None,
@@ -453,6 +461,8 @@ def build_quota_payload(user: User) -> dict:
         "limit_bytes": limits["bytes"],
         "used_nodes": used_nodes,
         "limit_nodes": limits["nodes"],
+        "pending_bytes": pending["bytes"] or 0,
+        "pending_files": pending["files"] or 0,
         "limits": [
             _limit_entry("bytes", used=used_bytes, limit=limits["bytes"], unit="bytes"),
             _limit_entry("nodes", used=used_nodes, limit=limits["nodes"], unit="count"),

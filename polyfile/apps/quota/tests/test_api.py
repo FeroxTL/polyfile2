@@ -2,6 +2,7 @@
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.quota.factories import (
@@ -11,6 +12,8 @@ from polyfile.apps.quota.factories import (
     QuotaUsageFactory,
     UserQuotaOverrideFactory,
 )
+from polyfile.apps.storage.factories import FsNodeFileFactory
+from polyfile.apps.storage.models import FsNode
 
 QUOTA_ON = override_settings(POLYFILE_QUOTA_ENABLED=True)
 QUOTA_OFF = override_settings(POLYFILE_QUOTA_ENABLED=False)
@@ -54,6 +57,10 @@ class QuotaApiTests(TestCase):
         self.assertEqual(data["source"], f"default:{policy.name}")
         self.assertEqual(data["used_bytes"], 250)
         self.assertEqual(data["limit_bytes"], 1000)
+
+        # No tombstones yet: the pending-deletion totals stay zero.
+        self.assertEqual(data["pending_bytes"], 0)
+        self.assertEqual(data["pending_files"], 0)
 
         by_key = {entry["key"]: entry for entry in data["limits"]}
         self.assertEqual(set(by_key), {
@@ -137,3 +144,20 @@ class QuotaApiTests(TestCase):
         response = self.client.get(self._url())
 
         self.assertEqual(response.status_code, 401)
+
+    @QUOTA_ON
+    def test_pending_deletion_totals(self) -> None:
+        """Tombstones awaiting physical deletion are reported; live nodes are not."""
+        QuotaPolicyFactory(name="default-policy", is_default=True)
+        tombstoned = [
+            FsNodeFileFactory(owner=self.user, size=1_000_000),
+            FsNodeFileFactory(owner=self.user, size=500_000),
+        ]
+        trashed_alive = FsNodeFileFactory(owner=self.user, size=10)
+        FsNode.objects.filter(pk__in=[node.pk for node in tombstoned]).update(deleted_at=now())
+        FsNode.objects.filter(pk=trashed_alive.pk).update(trashed_at=now())
+
+        data = self.client.get(self._url()).json()
+
+        self.assertEqual(data["pending_bytes"], 1_500_000)
+        self.assertEqual(data["pending_files"], 2)

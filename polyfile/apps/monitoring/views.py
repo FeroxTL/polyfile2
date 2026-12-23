@@ -8,7 +8,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.checks import ERROR, WARNING, run_checks
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -46,6 +46,9 @@ ARCHIVE_EXPIRING_SOON = timedelta(days=7)
 API_KEYS_EXPIRING_SOON_DAYS = 14
 STALE_GRANTS_BAD_COUNT = 5
 AXES_LOOKBACK = timedelta(hours=24)
+
+# Binary units used by _human_size, matching the quota widget's formatting.
+_SIZE_UNITS: Final[tuple[str, ...]] = ("B", "KB", "MB", "GB", "TB")
 AXES_LOCKOUT_MULTIPLE = 10
 HINT_WIDTH = 160
 
@@ -66,6 +69,27 @@ def _trash_level(expired_count: int, expiring_soon_count: int) -> str:
     if expired_count >= TRASH_EXPIRED_BAD_COUNT:
         return BAD
     return WARN if expired_count or expiring_soon_count else OK
+
+
+def _human_size(value: int) -> str:
+    """Format a byte count with binary units (1 KB = 1024 B)."""
+    if value < 1024:
+        return f"{value} {_SIZE_UNITS[0]}"
+    # Units are exact powers of 1024, so the unit index is floor(log2(value)) // 10;
+    # bit_length() - 1 equals floor(log2(value)) for any positive integer.
+    unit_index = min((value.bit_length() - 1) // 10, len(_SIZE_UNITS) - 1)
+    amount: float = value / 1024 ** unit_index
+    # Values here are always positive, so int() truncation is safe; equality
+    # holds exactly when there is no fractional part (5 GB, not 5.0 GB).
+    text = f"{amount:.0f}" if amount == int(amount) else f"{amount:.1f}"
+    return f"{text} {_SIZE_UNITS[unit_index]}"
+
+
+def _pending_wipe_level(pending_bytes: int, stuck_pending: bool) -> str:
+    """Rows tombstoned for permanent deletion still block the user's quota."""
+    if pending_bytes and stuck_pending:
+        return BAD
+    return WARN if pending_bytes else OK
 
 
 def _hint(text: str, width: int = HINT_WIDTH) -> str:
@@ -107,6 +131,17 @@ def server_status_view(request: HttpRequest) -> HttpResponse:
     backlog = backlog_qs.count()
     stuck_pending = backlog_qs.filter(created_at__lte=now - PENDING_STUCK_AFTER).count()
     deletion_changelist = reverse("admin:storage_fsnodedeletionjob_changelist")
+
+    # Tombstoned rows still in the database: quota stays charged until these are
+    # physically deleted, which happens once run_deletion_worker drains its queue.
+    pending_wipe_qset = FsNode.objects.filter(deleted_at__isnull=False)
+    pending_wipe_bytes = pending_wipe_qset.aggregate(size=Sum("size"))["size"] or 0
+    top_users_by_pending = [
+        f"{row['owner__username'] or '?'} {_human_size(row['total'])}"
+        for row in pending_wipe_qset.values("owner__username")
+        .annotate(total=Sum("size"))
+        .order_by("-total")[:3]
+    ]
 
     # Physical objects whose deletion keeps failing.
     pending_objects = PendingObjectDeletion.objects.all()
@@ -165,6 +200,13 @@ def server_status_view(request: HttpRequest) -> HttpResponse:
                         if stuck_pending else ""
                     ),
                     link=deletion_changelist,
+                ),
+                _row(
+                    "Pending physical deletion", _human_size(pending_wipe_bytes),
+                    _pending_wipe_level(pending_wipe_bytes, stuck_pending > 0),
+                    hint=(
+                        ", ".join(top_users_by_pending) if pending_wipe_bytes else ""
+                    ),
                 ),
             ],
         },

@@ -276,7 +276,10 @@ instead of opening the JSON error response as a new page.
 ## Other endpoints
 - `GET /api/v1/quota/` - The caller's quota. Returns `source` (which policy won:
   `override:<name>`, `group:<name>` or `default:<name>`) and a `limits` array with
-  per-dimension `used`/`limit`/`remaining`/`percent` (`null` = unlimited). Quotas are
+  per-dimension `used`/`limit`/`remaining`/`percent` (`null` = unlimited). The payload
+  also carries `pending_bytes`/`pending_files`: byte total and file count of tombstoned
+  rows that still wait for physical deletion by the worker (files only, `0` when nothing
+  is pending); the quota modal shows them as a "waiting for permanent deletion" line. Quotas are
   opt-in: when `POLYFILE_QUOTA_ENABLED=False` the response is
   `{"enabled": false, "source": null, "limits": []}`. Quota rejections return
   `507 QuotaExceeded`, `413 FileTooLarge` or `429 TooManyConcurrentUploads` with flat

@@ -19,6 +19,8 @@ from polyfile.apps.monitoring.views import (
     _backlog_level,
     _failed_jobs_level,
     _hint,
+    _human_size,
+    _pending_wipe_level,
     _trash_level,
 )
 from polyfile.apps.storage.factories import (
@@ -53,6 +55,23 @@ class BadgeLogicTests(SimpleTestCase):
         self.assertEqual(_trash_level(1, 0), WARN)
         self.assertEqual(_trash_level(4, 0), WARN)
         self.assertEqual(_trash_level(5, 0), BAD)
+
+    def test_pending_wipe_levels(self) -> None:
+        self.assertEqual(_pending_wipe_level(0, False), OK)
+        self.assertEqual(_pending_wipe_level(1024, False), WARN)
+        self.assertEqual(_pending_wipe_level(0, True), OK)
+        self.assertEqual(_pending_wipe_level(1024, True), BAD)
+
+    def test_human_size_uses_binary_units(self) -> None:
+        self.assertEqual(_human_size(0), "0 B")
+        self.assertEqual(_human_size(512), "512 B")
+        self.assertEqual(_human_size(1024), "1 KB")
+        self.assertEqual(_human_size(1024 * 1024), "1 MB")
+        self.assertEqual(_human_size(1024 * 1024 + 512 * 1024), "1.5 MB")
+        self.assertEqual(_human_size(5 * 1024 ** 3), "5 GB")
+
+    def test_human_size_caps_at_tb(self) -> None:
+        self.assertTrue(_human_size(1024 ** 4).endswith("TB"))
 
     def test_hint_collapses_whitespace_and_truncates(self) -> None:
         self.assertEqual(_hint("a\n\nb"), "a b")
@@ -170,6 +189,37 @@ class ServerStatusContentTests(TestCase):
         html = self.page()
         self.assertIn("polyfile.core.E001", html)
         self.assertIn("misconfigured secret key", html)
+
+
+class ServerStatusPendingWipeTests(TestCase):
+    def setUp(self) -> None:
+        self.client.force_login(UserFactory(username="staff", is_staff=True, is_superuser=True))
+
+    def page(self) -> str:
+        return self.client.get("/admin/status/").content.decode()
+
+    def test_empty_state_shows_zero_without_breakdown(self) -> None:
+        html = self.page()
+        self.assertIn("Pending physical deletion", html)
+        self.assertIn("0 B", html)
+
+    def test_lists_top_users_by_pending_bytes(self) -> None:
+        alice = UserFactory(username="alice")
+        bob = UserFactory(username="bob")
+        now = timezone.now()
+        FsNode.objects.filter(
+            pk__in=[
+                FsNodeFileFactory(owner=alice, size=3 * 1024 ** 3).pk,
+                FsNodeFileFactory(owner=alice, size=512 * 1024 ** 2).pk,
+                FsNodeFileFactory(owner=bob, size=256 * 1024 ** 2).pk,
+            ],
+        ).update(deleted_at=now)
+
+        html = self.page()
+        self.assertIn("alice 3.5 GB", html)
+        self.assertIn("bob 256 MB", html)
+        # The largest owner is listed first.
+        self.assertLess(html.index("alice 3.5 GB"), html.index("bob 256 MB"))
 
 
 class StorageBackendSecretTests(TestCase):
