@@ -8,7 +8,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from polyfile.apps.accounts.models import User, UserBlock, UserSettings
@@ -366,7 +366,7 @@ def is_read_access(actor: User, node: FsNode) -> bool:
     return NodeAccessGrant.active.filter(_access_q(actor, chain_ids)).exists()
 
 
-def visible_children(owner: User, node: FsNode):
+def visible_children(owner: User, node: FsNode) -> QuerySet[FsNode]:
     """Return active child nodes of a node for the node owner."""
 
     return FsNode.active.filter(owner=owner, parent=node)
@@ -654,7 +654,7 @@ def _offer_ttl() -> timedelta:
     )
 
 
-def get_incoming_offers(actor: User):
+def get_incoming_offers(actor: User) -> QuerySet[NodeAccessGrant]:
     return (
         NodeAccessGrant.objects.filter(user=actor)
         .filter(_offers_q())
@@ -663,13 +663,13 @@ def get_incoming_offers(actor: User):
     )
 
 
-def get_incoming_grants(actor: User):
+def get_incoming_grants(actor: User) -> QuerySet[NodeAccessGrant]:
     return NodeAccessGrant.active.filter(
         user=actor,
     ).select_related("node", "node__owner", "user").order_by("-updated_at")
 
 
-def get_active_node_grants(owner: User, node_id: uuid.UUID):
+def get_active_node_grants(owner: User, node_id: uuid.UUID) -> QuerySet[NodeAccessGrant]:
     """Live grants on one node: fresh pending offers and accepted grants.
 
     Revoked, declined, left and expired records are history and stay in the
@@ -691,7 +691,7 @@ def get_active_node_grants(owner: User, node_id: uuid.UUID):
     )
 
 
-def get_outgoing_grants(actor: User):
+def get_outgoing_grants(actor: User) -> QuerySet[NodeAccessGrant]:
     return (
         NodeAccessGrant.objects.filter(node__owner=actor)
         .select_related("node", "node__owner", "user")

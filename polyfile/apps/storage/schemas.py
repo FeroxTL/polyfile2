@@ -8,6 +8,7 @@ from django.urls import reverse
 from marshmallow import Schema, fields, validate, validates_schema
 from marshmallow.experimental.context import Context
 
+from polyfile.apps.accounts.models import User
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.utils import get_public_share_url
 from polyfile.apps.storage import constants, pagination, preview_service, search_service
@@ -148,7 +149,7 @@ class FsNodeItemSchema(Schema):
         return "ok"
 
     @staticmethod
-    def get_access(obj: FsNode):
+    def get_access(obj: FsNode) -> dict | None:
         """Return server-computed capabilities, never trust the client."""
         access = getattr(obj, "_fs_node_access", None)
         if access is None or not obj.pk:
@@ -473,7 +474,7 @@ class TrashEntrySchema(Schema):
     can_purge = fields.Method("get_can_purge", dump_only=True)
 
     @classmethod
-    def _viewer(cls):
+    def _viewer(cls) -> User | None:
         request = ShareUrlRequestContext.get(None)
         user = getattr(request, "user", None) if request is not None else None
         if user is not None and user.is_authenticated:
@@ -481,20 +482,20 @@ class TrashEntrySchema(Schema):
         return None
 
     @classmethod
-    def get_owner_name(cls, obj) -> str:
+    def get_owner_name(cls, obj: FsNode) -> str:
         return obj.owner.full_name
 
     @classmethod
-    def get_trashed_by_name(cls, obj) -> str | None:
+    def get_trashed_by_name(cls, obj: FsNode) -> str | None:
         return obj.trashed_by.full_name if obj.trashed_by_id else None
 
     @classmethod
-    def get_is_shared(cls, obj) -> bool:
+    def get_is_shared(cls, obj: FsNode) -> bool:
         viewer = cls._viewer()
         return viewer is not None and obj.owner_id != viewer.pk
 
     @classmethod
-    def get_can_purge(cls, obj) -> bool:
+    def get_can_purge(cls, obj: FsNode) -> bool:
         viewer = cls._viewer()
         return viewer is not None and obj.owner_id == viewer.pk
 

@@ -23,7 +23,7 @@ class NodeAccessGrantCreateRequestSchema(Schema):
     )
 
     @validates_schema
-    def validate_recipient(self, data, **kwargs):
+    def validate_recipient(self, data: dict, **kwargs) -> None:
         recipients = (data.get("user_id"), data.get("username"))
         if sum(value is not None for value in recipients) != 1:
             raise marshmallow.ValidationError(
@@ -201,7 +201,7 @@ class NodeAccessGrantsListApiView(BaseApiView):
         })
 
     @classmethod
-    def _collect(cls, actor: User, direction: str, statuses: tuple[str, ...]):
+    def _collect(cls, actor: User, direction: str, statuses: tuple[str, ...]) -> list[NodeAccessGrant]:
         if direction == "outgoing":
             items = list(node_access.get_outgoing_grants(actor))
         else:

@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 from axes.models import AccessAttempt
+from django.http import HttpResponse
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -30,7 +31,7 @@ class AxesLoginTests(TestCase):
         AccessAttempt.objects.all().delete()
         super().tearDown()
 
-    def _login(self, username: str, password: str):
+    def _login(self, username: str, password: str) -> HttpResponse:
         return self.client.post(
             reverse("accounts-login"),
             {"username": username, "password": password},
@@ -84,7 +85,7 @@ class AxesApiKeyTests(TestCase):
         AccessAttempt.objects.all().delete()
         super().tearDown()
 
-    def _api_request(self, token: str | None):
+    def _api_request(self, token: str | None) -> HttpResponse:
         headers = {}
         if token is not None:
             headers["HTTP_AUTHORIZATION"] = f"Bearer {token}"

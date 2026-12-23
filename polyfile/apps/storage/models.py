@@ -206,7 +206,9 @@ class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):
             return None
         return StorageObjectRef(self.storage_key, self.object_key)
 
-    def delete(self, using=None, keep_parents=False) -> tuple[int, dict[str, int]]:
+    def delete(
+        self, using: str | None = None, keep_parents: bool = False
+    ) -> tuple[int, dict[str, int]]:
         """Delete associated file while deleting node instance.
 
         The physical object is removed *before* the row: if the backend delete
@@ -221,7 +223,7 @@ class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):
 
 class ActiveFsNodeManager(models.Manager):
     """Visible nodes only: not tombstoned, not in the trash, not retained scaffolding."""
-    def get_queryset(self):
+    def get_queryset(self) -> models.QuerySet:
         return super().get_queryset().filter(
             deleted_at__isnull=True,
             trashed_at__isnull=True,
@@ -231,7 +233,7 @@ class ActiveFsNodeManager(models.Manager):
 
 class TrashFsNodeManager(models.Manager):
     """Trashed nodes that are still restorable (not purged, not retained scaffolding)."""
-    def get_queryset(self):
+    def get_queryset(self) -> models.QuerySet:
         return super().get_queryset().filter(
             trashed_at__isnull=False,
             deleted_at__isnull=True,
@@ -378,6 +380,7 @@ class FsNode(AbstractFsNode):
         ]
 
     get_type_display: typing.Callable
+    trashed_by_id: int | None
 
     def __str__(self) -> str:
         return f'{self.get_type_display()} "{self.name}"'
@@ -397,7 +400,7 @@ class FsNode(AbstractFsNode):
         """Check if node is a link to a directory."""
         return self.type == self.TypeChoices.SYMLINK
 
-    def clean(self):
+    def clean(self) -> None:
         super().clean()
 
         if self.is_directory:
@@ -571,7 +574,7 @@ class NodeAccessGrant(models.Model, StandardModelType["NodeAccessGrant"]):
     """A personal access grant to a node, active only after recipient consent."""
 
     class ActiveManager(models.Manager):
-        def get_queryset(self):
+        def get_queryset(self) -> models.QuerySet:
             return super().get_queryset().filter(
                 state=NodeAccessGrant.State.ACCEPTED,
                 revoked_at__isnull=True,

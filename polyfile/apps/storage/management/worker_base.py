@@ -7,10 +7,13 @@ work) and may override the hooks below to customize queue maintenance,
 stale recovery or error policy.
 """
 
+import argparse
 import os
 import signal
 import socket
 import time
+from datetime import datetime
+from types import FrameType
 
 from django.core.management.base import BaseCommand
 from django.db import models
@@ -40,7 +43,7 @@ class WorkerBase(BaseCommand):
         # Extra field values persisted with each claim; see _on_claimed.
         self.strategy = JobStrategyFactory.get_strategy(self.JOB_MODEL, on_claimed=self._on_claimed)
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         """Add the options shared by every worker; subclasses extend this."""
         parser.add_argument("--once", action="store_true", help="Run once and exit")
         parser.add_argument("--sleep", type=float, default=2.0, help="Sleep seconds when the queue is empty")
@@ -57,7 +60,7 @@ class WorkerBase(BaseCommand):
             help="Max attempts before a job is failed or timed out",
         )
 
-    def _handle_signal(self, signum: int, frame) -> None:
+    def _handle_signal(self, signum: int, frame: FrameType | None) -> None:
         """Handle OS signals for graceful exit."""
         if not self.keep_running:
             self.stdout.write("\nForce exiting immediately...\n")
@@ -95,7 +98,7 @@ class WorkerBase(BaseCommand):
             if self.once:
                 break
 
-    def _parse_options(self, options) -> None:
+    def _parse_options(self, options: dict) -> None:
         """Read the shared command-line options. Subclasses parse their own extras."""
         self.once = options["once"]
         self.sleep_seconds = options["sleep"]
@@ -124,7 +127,7 @@ class WorkerBase(BaseCommand):
 
         self._requeue_stale_jobs(stale.filter(attempts__lt=self.max_attempts))
 
-    def _fail_stale_jobs(self, failed_pks: list, current_time) -> None:
+    def _fail_stale_jobs(self, failed_pks: list, current_time: datetime) -> None:
         """Fail stale jobs that exhausted max attempts; override for side effects."""
         self.JOB_MODEL.objects.filter(pk__in=failed_pks).update(
             status=self.STALE_FAILED_STATUS,
@@ -133,7 +136,7 @@ class WorkerBase(BaseCommand):
             locked_by="",
         )
 
-    def _requeue_stale_jobs(self, stale_qs) -> int:
+    def _requeue_stale_jobs(self, stale_qs: models.QuerySet) -> int:
         """Return stale jobs to the pending queue; returns the number requeued."""
         return stale_qs.update(
             status=self.JOB_MODEL.Status.PENDING,

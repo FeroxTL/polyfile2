@@ -13,14 +13,14 @@ from polyfile.apps.storage.factories import (
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
 )
-from polyfile.apps.storage.models import FsNode, NodeAccessGrant
+from polyfile.apps.storage.models import FsNode, FsNodeArchiveJob, NodeAccessGrant
 from polyfile.core.tests.utils import JsonApiTestCase
 
 
 class AliasTestBase(JsonApiTestCase):
     """Owner A shares a folder; recipient B gets an alias in their root."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.recipient = UserFactory()
@@ -36,7 +36,7 @@ class AliasTestBase(JsonApiTestCase):
         )
         self.alias = self.accept_share()
 
-    def offer(self, node=None, *, role="editor"):
+    def offer(self, node: FsNode | None = None, *, role: str = "editor") -> str:
         self.client.force_login(self.owner)
         response = self.client.post(
             reverse("node_access_grants_by_node", kwargs={"node_id": (node or self.target).pk}),
@@ -46,7 +46,7 @@ class AliasTestBase(JsonApiTestCase):
         self.assertEqual(response.status_code, 201, response.content)
         return response.json()["id"]
 
-    def accept_offer(self, grant_id):
+    def accept_offer(self, grant_id: str) -> dict:
         self.client.force_login(self.recipient)
         response = self.client.post(reverse(
             "node_access_grant_action",
@@ -55,7 +55,9 @@ class AliasTestBase(JsonApiTestCase):
         self.assertEqual(response.status_code, 200, response.content)
         return response.json()
 
-    def accept_share(self, node=None, *, role="editor") -> FsNode:
+    def accept_share(
+        self, node: FsNode | None = None, *, role: str = "editor",
+    ) -> FsNode:
         grant_id = self.offer(node=node, role=role)
         self.accept_offer(grant_id)
         grant = NodeAccessGrant.objects.get(pk=grant_id)
@@ -65,7 +67,7 @@ class AliasTestBase(JsonApiTestCase):
 
 
 class AliasListingTests(AliasTestBase):
-    def test_alias_by_id_lists_target_children(self):
+    def test_alias_by_id_lists_target_children(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.get(
             reverse("fs_node_by_id", kwargs={"node_id": self.alias.pk}),
@@ -82,7 +84,7 @@ class AliasListingTests(AliasTestBase):
             ["nested", "report.txt"],
         )
 
-    def test_alias_by_path_and_deeper_navigation(self):
+    def test_alias_by_path_and_deeper_navigation(self) -> None:
         self.client.force_login(self.recipient)
 
         alias_page = self.client.get(reverse("fs_node"), {"path": "/shared-root"})
@@ -103,7 +105,7 @@ class AliasListingTests(AliasTestBase):
             [{"id": str(self.alias.pk), "name": self.alias.name}],
         )
 
-    def test_access_can_write_reflects_the_share_role_on_alias_rows(self):
+    def test_access_can_write_reflects_the_share_role_on_alias_rows(self) -> None:
         docs = FsNodeDirectoryFactory(
             name="Docs", owner=self.recipient,
         )
@@ -141,7 +143,7 @@ class AliasListingTests(AliasTestBase):
             rows[self.alias.name]["access"]["can_write"],
         )
 
-    def test_alias_nested_in_own_folder_keeps_breadcrumbs(self):
+    def test_alias_nested_in_own_folder_keeps_breadcrumbs(self) -> None:
         docs = FsNodeDirectoryFactory(
             name="Docs", owner=self.recipient,
         )
@@ -164,7 +166,7 @@ class AliasListingTests(AliasTestBase):
         self.assertEqual(deeper.status_code, 200, deeper.content)
         self.assertEqual(deeper.json()["current"]["id"], str(self.subdir.pk))
 
-    def test_broken_alias_lists_empty(self):
+    def test_broken_alias_lists_empty(self) -> None:
         FsNode.objects.filter(pk=self.alias.pk).update(link_target=None)
         self.client.force_login(self.recipient)
         response = self.client.get(
@@ -176,7 +178,7 @@ class AliasListingTests(AliasTestBase):
         self.assertEqual(data["children"], [])
         self.assertIsNone(data["current"]["access"])
 
-    def test_shared_with_count_is_owner_only_intel(self):
+    def test_shared_with_count_is_owner_only_intel(self) -> None:
         self.client.force_login(self.owner)
         owner_page = self.client.get(
             reverse("fs_node_by_id", kwargs={"node_id": self.target.pk}),
@@ -200,7 +202,7 @@ class AliasListingTests(AliasTestBase):
         )
         self.assertIsNone(recipient_page.json()["current"]["shared_with_count"])
 
-    def test_path_beyond_grant_scope_is_not_found(self):
+    def test_path_beyond_grant_scope_is_not_found(self) -> None:
         FsNodeDirectoryFactory(
             name="outside", owner=self.owner,
         )
@@ -215,7 +217,7 @@ class AliasListingTests(AliasTestBase):
 
 
 class AliasMutationTests(AliasTestBase):
-    def test_editor_creates_directory_via_alias(self):
+    def test_editor_creates_directory_via_alias(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.post(
             reverse("fs_node_mkdir"),
@@ -228,7 +230,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(node.parent_id, self.target.pk)
         self.assertEqual(node.storage_key, self.owner.storage_key)
 
-    def test_accept_creates_unique_alias_names(self):
+    def test_accept_creates_unique_alias_names(self) -> None:
         second_root = FsNodeDirectoryFactory(
             name="container", owner=self.owner,
         )
@@ -248,7 +250,7 @@ class AliasMutationTests(AliasTestBase):
         )
 
     @override_settings(POLYFILE_QUOTA_ENABLED=True)
-    def test_editor_upload_charges_owner_quota(self):
+    def test_editor_upload_charges_owner_quota(self) -> None:
         from polyfile.apps.quota.factories import (
             QuotaPolicyFactory,
             UserQuotaOverrideFactory,
@@ -285,7 +287,7 @@ class AliasMutationTests(AliasTestBase):
             FsNode.active.filter(name="second.txt", owner=self.owner).exists(),
         )
 
-    def test_viewer_writes_via_alias_are_denied(self):
+    def test_viewer_writes_via_alias_are_denied(self) -> None:
         other_dir = FsNodeDirectoryFactory(
             name="viewer-only", owner=self.owner,
         )
@@ -301,7 +303,7 @@ class AliasMutationTests(AliasTestBase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_rename_alias_keeps_target_name(self):
+    def test_rename_alias_keeps_target_name(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.patch(
             reverse("fs_node_by_id", kwargs={"node_id": self.alias.pk}),
@@ -314,7 +316,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(self.alias.name, "MyLink")
         self.assertEqual(self.target.name, "shared-root")
 
-    def test_editor_renames_inside_share_and_viewer_is_denied(self):
+    def test_editor_renames_inside_share_and_viewer_is_denied(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.patch(
             reverse("fs_node_by_id", kwargs={"node_id": self.file.pk}),
@@ -343,7 +345,7 @@ class AliasMutationTests(AliasTestBase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_editor_moves_within_share(self):
+    def test_editor_moves_within_share(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.patch(
             reverse("fs_node_by_id", kwargs={"node_id": self.file.pk}),
@@ -355,7 +357,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(self.file.parent_id, self.subdir.pk)
         self.assertEqual(self.file.owner_id, self.owner.pk)
 
-    def test_move_own_file_into_alias_transfers_ownership(self):
+    def test_move_own_file_into_alias_transfers_ownership(self) -> None:
         own_file = FsNodeFileFactory(
             name="mine.txt", owner=self.recipient,
         )
@@ -370,7 +372,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(own_file.owner_id, self.owner.pk)
         self.assertEqual(own_file.parent_id, self.target.pk)
 
-    def test_move_shared_file_out_to_own_root_transfers_back(self):
+    def test_move_shared_file_out_to_own_root_transfers_back(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.patch(
             reverse("fs_node_by_id", kwargs={"node_id": self.file.pk}),
@@ -382,7 +384,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(self.file.owner_id, self.recipient.pk)
         self.assertIsNone(self.file.parent_id)
 
-    def test_move_alias_into_share_is_rejected(self):
+    def test_move_alias_into_share_is_rejected(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.patch(
             reverse("fs_node_by_id", kwargs={"node_id": self.alias.pk}),
@@ -392,7 +394,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("shared folder link", response.json()["detail"])
 
-    def test_move_folder_with_alias_into_share_lifts_the_link(self):
+    def test_move_folder_with_alias_into_share_lifts_the_link(self) -> None:
         folder = FsNodeDirectoryFactory(
             name="keep", owner=self.recipient,
         )
@@ -420,7 +422,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(self.alias.owner_id, self.recipient.pk)
         self.assertEqual(self.alias.name, f"{alias_name} (1)")
 
-    def test_move_root_folder_into_a_share_named_like_it(self):
+    def test_move_root_folder_into_a_share_named_like_it(self) -> None:
         # Root names are unique per owner: changing the owner of a folder that
         # still sits in the mover's root would collide with the destination
         # owner's own root folder of the same name.
@@ -450,7 +452,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertEqual(file.parent_id, folder.pk)
         self.assertEqual(calculate_usage(self.recipient.pk), (0, 0))
 
-    def test_move_folder_with_the_movers_own_trash_into_share(self):
+    def test_move_folder_with_the_movers_own_trash_into_share(self) -> None:
         folder = FsNodeDirectoryFactory(
             name="messy", owner=self.recipient,
         )
@@ -491,7 +493,7 @@ class AliasMutationTests(AliasTestBase):
         restored = trash_service.restore_fs_node(self.recipient, trashed.pk).node
         self.assertIsNone(restored.parent_id)
 
-    def test_move_folder_with_the_recipients_own_trash_out_of_share(self):
+    def test_move_folder_with_the_recipients_own_trash_out_of_share(self) -> None:
         folder = FsNodeDirectoryFactory(
             name="drafts", owner=self.owner,
             parent=self.target,
@@ -535,7 +537,7 @@ class AliasMutationTests(AliasTestBase):
         restored = trash_service.restore_fs_node(self.recipient, trashed.pk).node
         self.assertIsNone(restored.parent_id)
 
-    def test_move_folder_with_the_tree_owners_trash_out_of_share(self):
+    def test_move_folder_with_the_tree_owners_trash_out_of_share(self) -> None:
         folder = FsNodeDirectoryFactory(
             name="drafts", owner=self.owner,
             parent=self.target,
@@ -565,7 +567,7 @@ class AliasMutationTests(AliasTestBase):
             [entry.pk for entry in trash_service.get_trash_roots(self.owner)],
         )
 
-    def test_move_folder_with_a_tombstoned_row_detaches_it(self):
+    def test_move_folder_with_a_tombstoned_row_detaches_it(self) -> None:
         folder = FsNodeDirectoryFactory(
             name="half-gone", owner=self.recipient,
         )
@@ -591,7 +593,7 @@ class AliasMutationTests(AliasTestBase):
         self.assertIsNone(victim.parent_id)
         self.assertIsNotNone(victim.deleted_at)
 
-    def test_trashed_cluster_leaves_with_its_children(self):
+    def test_trashed_cluster_leaves_with_its_children(self) -> None:
         folder = FsNodeDirectoryFactory(
             name="box", owner=self.recipient,
         )
@@ -627,7 +629,7 @@ class AliasMutationTests(AliasTestBase):
             [entry.pk for entry in trash_service.get_trash_roots(self.recipient)],
         )
 
-    def test_transfer_revokes_public_share_inside_subtree(self):
+    def test_transfer_revokes_public_share_inside_subtree(self) -> None:
         share = SharedNodeFactory(owner=self.recipient, root_fs_node=self.file)
         self.assertIsNone(share.revoked_at)
 
@@ -647,7 +649,7 @@ class AliasMutationTests(AliasTestBase):
         share.refresh_from_db()
         self.assertIsNotNone(share.revoked_at)
 
-    def test_foreign_permanent_delete_is_rejected(self):
+    def test_foreign_permanent_delete_is_rejected(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.delete(
             reverse("fs_node_by_id", kwargs={"node_id": self.file.pk})
@@ -658,7 +660,7 @@ class AliasMutationTests(AliasTestBase):
 
 
 class AliasTrashTests(AliasTestBase):
-    def test_recipient_trash_goes_to_owner_trash_with_trashed_by(self):
+    def test_recipient_trash_goes_to_owner_trash_with_trashed_by(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.delete(
             reverse("fs_node_by_id", kwargs={"node_id": self.file.pk}),
@@ -684,7 +686,7 @@ class AliasTrashTests(AliasTestBase):
         self.assertEqual(len(recipient_trash), 1)
         self.assertFalse(recipient_trash[0]["can_purge"])
 
-    def test_recipient_cannot_purge_foreign_entry(self):
+    def test_recipient_cannot_purge_foreign_entry(self) -> None:
         self.client.force_login(self.recipient)
         self.client.delete(reverse("fs_node_by_id", kwargs={"node_id": self.file.pk}))
         entry_id = FsNode.trash.get(pk=self.file.pk).pk
@@ -697,7 +699,7 @@ class AliasTrashTests(AliasTestBase):
         response = self.client.delete(reverse("trash_entry", kwargs={"entry_id": entry_id}))
         self.assertEqual(response.status_code, 202)
 
-    def test_recipient_empty_trash_skips_foreign_entries(self):
+    def test_recipient_empty_trash_skips_foreign_entries(self) -> None:
         self.client.force_login(self.recipient)
         self.client.delete(reverse("fs_node_by_id", kwargs={"node_id": self.file.pk}))
 
@@ -706,7 +708,7 @@ class AliasTrashTests(AliasTestBase):
         self.assertEqual(response.json()["job_ids"], [])
         self.assertTrue(FsNode.trash.filter(pk=self.file.pk).exists())
 
-    def test_recipient_restores_foreign_entry(self):
+    def test_recipient_restores_foreign_entry(self) -> None:
         self.client.force_login(self.recipient)
         self.client.delete(reverse("fs_node_by_id", kwargs={"node_id": self.file.pk}))
         response = self.client.post(
@@ -717,7 +719,7 @@ class AliasTrashTests(AliasTestBase):
         self.assertIsNone(self.file.trashed_at)
         self.assertEqual(self.file.owner_id, self.owner.pk)
 
-    def test_trashing_alias_leaves_share(self):
+    def test_trashing_alias_leaves_share(self) -> None:
         alias_id = self.alias.pk
         self.client.force_login(self.recipient)
         response = self.client.delete(
@@ -728,7 +730,7 @@ class AliasTrashTests(AliasTestBase):
         grant = NodeAccessGrant.objects.get(link_node__isnull=True, node=self.target)
         self.assertEqual(grant.state, NodeAccessGrant.State.LEFT)
 
-    def test_trashing_target_removes_alias_and_restore_recreates_it(self):
+    def test_trashing_target_removes_alias_and_restore_recreates_it(self) -> None:
         self.client.force_login(self.owner)
         response = self.client.delete(
             reverse("fs_node_by_id", kwargs={"node_id": self.target.pk}),
@@ -762,7 +764,7 @@ class AliasTrashTests(AliasTestBase):
             reverse("fs_node_by_id", kwargs={"node_id": grant.link_node_id}),
         ).status_code, 200)
 
-    def test_permanent_delete_of_folder_with_alias_marks_left(self):
+    def test_permanent_delete_of_folder_with_alias_marks_left(self) -> None:
         folder = FsNodeDirectoryFactory(
             name="keep", owner=self.recipient,
         )
@@ -780,7 +782,7 @@ class AliasTrashTests(AliasTestBase):
 
 
 class AliasGrantAndQuotaTests(AliasTestBase):
-    def test_grant_on_symlink_is_rejected(self):
+    def test_grant_on_symlink_is_rejected(self) -> None:
         self.client.force_login(self.recipient)
         other = UserFactory()
         response = self.client.post(
@@ -791,7 +793,7 @@ class AliasGrantAndQuotaTests(AliasTestBase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("links", response.json()["detail"])
 
-    def test_alias_not_counted_in_node_quota(self):
+    def test_alias_not_counted_in_node_quota(self) -> None:
         FsNodeDirectoryFactory(owner=self.recipient)
         used_bytes, used_nodes = calculate_usage(self.recipient.pk)
         # Two aliases + one plain directory: only the plain one counts.
@@ -799,7 +801,7 @@ class AliasGrantAndQuotaTests(AliasTestBase):
 
 
 class AliasArchiveTests(AliasTestBase):
-    def test_alias_directory_download_archives_target(self):
+    def test_alias_directory_download_archives_target(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.get(
             reverse("download_file", kwargs={"pk": self.alias.pk}) + "?format=json",
@@ -812,7 +814,7 @@ class AliasArchiveTests(AliasTestBase):
         self.assertEqual(job.total_files, 1)
 
 
-def _get_archive_job(job_id):
+def _get_archive_job(job_id: str) -> FsNodeArchiveJob:
     from polyfile.apps.storage.models import FsNodeArchiveJob
 
     return FsNodeArchiveJob.objects.get(pk=job_id)

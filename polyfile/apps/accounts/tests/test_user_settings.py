@@ -15,7 +15,7 @@ class PrivacySettingsApiViewTest(TestCase):
         # Use force_login to bypass django-axes authentication backend
         self.client.force_login(self.user)
 
-    def test_get_privacy_settings(self):
+    def test_get_privacy_settings(self) -> None:
         """GET should return who_can_share."""
         response = self.client.get(reverse("me_settings_privacy"))
 
@@ -26,7 +26,7 @@ class PrivacySettingsApiViewTest(TestCase):
         self.assertNotIn("color_mode", data)  # Should only have privacy settings
         self.assertEqual(data["who_can_share"], "everyone")  # default
 
-    def test_patch_updates_who_can_share(self):
+    def test_patch_updates_who_can_share(self) -> None:
         """PATCH should update who_can_share."""
         response = self.client.patch(
             reverse("me_settings_privacy"),
@@ -41,7 +41,7 @@ class PrivacySettingsApiViewTest(TestCase):
         self.assertNotIn("color_mode", data)
         self.assertEqual(data["who_can_share"], "nobody")
 
-    def test_patch_invalid_who_can_share(self):
+    def test_patch_invalid_who_can_share(self) -> None:
         """PATCH should reject invalid who_can_share."""
         response = self.client.patch(
             reverse("me_settings_privacy"),
@@ -51,7 +51,7 @@ class PrivacySettingsApiViewTest(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
-    def test_patch_empty_body_is_rejected(self):
+    def test_patch_empty_body_is_rejected(self) -> None:
         """PATCH with an empty body must not be treated as a no-op update."""
         response = self.client.patch(
             reverse("me_settings_privacy"),
@@ -72,7 +72,7 @@ class AppearanceSettingsApiViewTest(TestCase):
         # Use force_login to bypass django-axes authentication backend
         self.client.force_login(self.user)
 
-    def test_get_appearance_settings(self):
+    def test_get_appearance_settings(self) -> None:
         """GET should return color_mode."""
         response = self.client.get(reverse("me_settings_appearance"))
 
@@ -83,7 +83,7 @@ class AppearanceSettingsApiViewTest(TestCase):
         self.assertNotIn("who_can_share", data)  # Should only have appearance settings
         self.assertEqual(data["color_mode"], "auto")  # default
 
-    def test_patch_updates_color_mode(self):
+    def test_patch_updates_color_mode(self) -> None:
         """PATCH should update color_mode."""
         for mode in ["light", "dark", "auto"]:
             response = self.client.patch(
@@ -99,7 +99,7 @@ class AppearanceSettingsApiViewTest(TestCase):
             self.assertNotIn("who_can_share", data)
             self.assertEqual(data["color_mode"], mode)
 
-    def test_patch_invalid_color_mode(self):
+    def test_patch_invalid_color_mode(self) -> None:
         """PATCH should reject invalid color_mode."""
         response = self.client.patch(
             reverse("me_settings_appearance"),
@@ -109,7 +109,7 @@ class AppearanceSettingsApiViewTest(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
-    def test_patch_empty_body_is_rejected(self):
+    def test_patch_empty_body_is_rejected(self) -> None:
         """PATCH with an empty body must not be treated as a no-op update."""
         response = self.client.patch(
             reverse("me_settings_appearance"),
@@ -130,7 +130,7 @@ class PrivacyIsolationTest(TestCase):
         # Use force_login to bypass django-axes authentication backend
         self.client.force_login(self.user)
 
-    def test_updating_privacy_does_not_affect_appearance(self):
+    def test_updating_privacy_does_not_affect_appearance(self) -> None:
         """Updating privacy settings should not change appearance settings."""
         # Update privacy
         response = self.client.patch(
@@ -146,7 +146,7 @@ class PrivacyIsolationTest(TestCase):
         data = response.json()
         self.assertEqual(data["color_mode"], "auto")
 
-    def test_updating_appearance_does_not_affect_privacy(self):
+    def test_updating_appearance_does_not_affect_privacy(self) -> None:
         """Updating appearance settings should not change privacy settings."""
         # Update appearance
         response = self.client.patch(

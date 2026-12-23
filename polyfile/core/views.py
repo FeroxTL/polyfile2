@@ -87,7 +87,7 @@ def sharing_folder_redirect_view(request: HttpRequest, node_id: str) -> HttpResp
     return HttpResponseRedirect(quote(f"/files/{'/'.join(names)}", safe="/"))
 
 
-def serve_docs(request, path: str, document_root: str) -> HttpResponse | FileResponse:
+def serve_docs(request: HttpRequest, path: str, document_root: str) -> HttpResponse | FileResponse:
     """Serves static page for documentation (only for development)."""
     try:
         return serve(request, path, document_root)

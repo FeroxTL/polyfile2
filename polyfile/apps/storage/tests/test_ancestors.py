@@ -9,6 +9,7 @@ from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
+from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.factories import (
     TEST_STORAGE_KEY,
     FsNodeDirectoryFactory,
@@ -264,7 +265,7 @@ class ShareApiAncestorsTests(TestCase):
         self.client.logout()
 
     @staticmethod
-    def _url(share, path: str = "/") -> str:
+    def _url(share: SharedNode, path: str = "/") -> str:
         return reverse("share-api-detail-path", kwargs={"share_token": str(share.token), "path": path})
 
     def test_share_root_ancestors_are_clipped(self) -> None:

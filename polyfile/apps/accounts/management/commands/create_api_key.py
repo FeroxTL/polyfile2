@@ -1,6 +1,7 @@
 """Create an API key and print its plaintext token exactly once."""
 
 import json
+from argparse import ArgumentParser
 
 from django.core.management.base import BaseCommand, CommandError
 from django.utils.timezone import now
@@ -14,7 +15,7 @@ class Command(BaseCommand):
 
     help = "Create an API key for a user and print the token once."
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("--username", required=True, help="Owner username")
         parser.add_argument("--name", required=True, help="Human-readable key name")
         parser.add_argument(

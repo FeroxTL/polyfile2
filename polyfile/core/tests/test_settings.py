@@ -148,7 +148,10 @@ class SecretKeyGuardTests(SimpleTestCase):
     """Secret key fallback is allowed for dev/test runs only."""
 
     @staticmethod
-    def _load_settings(tmp_dir: Path, env_overrides=None):
+    def _load_settings(
+            tmp_dir: Path,
+            env_overrides: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess:
         # A plain module import, no manage.py: DEBUG defaults to False and the
         # test-mode marker (a 'test' argv entry) is absent.
         env = os.environ.copy()
@@ -180,14 +183,14 @@ class SecretKeyGuardTests(SimpleTestCase):
             text=True,
         )
 
-    def test_refuses_to_start_without_secret_key_when_not_debug(self):
+    def test_refuses_to_start_without_secret_key_when_not_debug(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             result = self._load_settings(Path(tmp_dir))
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("ImproperlyConfigured", result.stderr)
 
-    def test_provided_secret_key_is_used_and_pepper_defaults_to_it(self):
+    def test_provided_secret_key_is_used_and_pepper_defaults_to_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             result = self._load_settings(
                 Path(tmp_dir), {"SECRET_KEY": "prod-secret-1234567890abcdef"}
@@ -198,7 +201,7 @@ class SecretKeyGuardTests(SimpleTestCase):
         self.assertEqual(secret_key, "prod-secret-1234567890abcdef")
         self.assertEqual(pepper, secret_key)
 
-    def test_debug_mode_falls_back_to_dev_key(self):
+    def test_debug_mode_falls_back_to_dev_key(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             result = self._load_settings(Path(tmp_dir), {"DEBUG": "true"})
 
@@ -212,7 +215,10 @@ class AxesProxyTrustGuardTests(SimpleTestCase):
     """Behind a proxy an empty trust list would silently trust spoofed XFF."""
 
     @staticmethod
-    def _load_settings(tmp_dir: Path, env_overrides=None):
+    def _load_settings(
+            tmp_dir: Path,
+            env_overrides: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess:
         # The secret key guard runs before the AXES guards, so every subprocess
         # must carry a key to reach them.
         env = os.environ.copy()
@@ -276,7 +282,10 @@ class CookieSecurityFlagsTests(SimpleTestCase):
     """Secure cookies follow DEBUG by default and can be overridden."""
 
     @staticmethod
-    def _load_cookie_flags(tmp_dir: Path, env_overrides=None):
+    def _load_cookie_flags(
+            tmp_dir: Path,
+            env_overrides: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess:
         # Hermetic loader (same as the guard tests above): a developer shell's
         # SECRET_KEY/DEBUG or exported cookie flags must not leak in.
         env = os.environ.copy()

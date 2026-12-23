@@ -21,7 +21,7 @@ class StorageBackend(ABC):
         """Open an existing object."""
 
     @abstractmethod
-    def save(self, name: str, content) -> None:
+    def save(self, name: str, content: BinaryIO) -> None:
         """Save ``content`` (a file-like object) under ``name``."""
 
     @abstractmethod

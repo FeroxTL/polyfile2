@@ -17,14 +17,14 @@ class JsonApiClient(Client):
 
     def post(
             self,
-            path,
-            data=None,
-            content_type="application/json",
-            follow=False,
-            secure=False,
+            path: str,
+            data: dict | list | tuple | None = None,
+            content_type: str = "application/json",
+            follow: bool = False,
+            secure: bool = False,
             *,
-            headers=None,
-            query_params=None,
+            headers: dict | None = None,
+            query_params: dict | None = None,
             **extra,
     ) -> Any:
         return super().post(

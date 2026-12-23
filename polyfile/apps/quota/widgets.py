@@ -28,12 +28,12 @@ class SizeInput(forms.NumberInput):
     class Media:
         js = ("quota/js/size_widget.js",)
 
-    def build_attrs(self, base_attrs, extra_attrs=None):
+    def build_attrs(self, base_attrs: dict, extra_attrs: dict | None = None) -> dict:
         attrs = super().build_attrs(base_attrs, extra_attrs)
         attrs["data-size-unit-select"] = "1"
         return attrs
 
-    def get_context(self, name, value, attrs):
+    def get_context(self, name: str, value: int | str | None, attrs: dict) -> dict:
         context = super().get_context(name, value, attrs)
         # Keep input_type as "number" (is_hidden stays False) but force the
         # rendered <input> to be type="hidden" so only bytes are submitted.

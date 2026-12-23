@@ -21,6 +21,7 @@ floored at zero. The ``recalculate_quota_usage`` command reconciles drift.
 """
 
 import logging
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
@@ -311,7 +312,7 @@ def check_file_size(user: User | int, size: int | None) -> None:
         )
 
 
-def count_active_uploads(user: User | int, *, exclude_node_id=None) -> int:
+def count_active_uploads(user: User | int, *, exclude_node_id: uuid.UUID | None = None) -> int:
     """Count live upload sessions of ``user`` (UPLOADING, within the TTL)."""
     from polyfile.apps.storage.models import TempUpload
 
@@ -326,7 +327,7 @@ def count_active_uploads(user: User | int, *, exclude_node_id=None) -> int:
     return queryset.count()
 
 
-def check_concurrent_uploads(user: User, *, exclude_node_id=None) -> None:
+def check_concurrent_uploads(user: User, *, exclude_node_id: uuid.UUID | None = None) -> None:
     """Raise ``TooManyConcurrentUploads`` when the session limit is reached."""
     if not quota_enabled():
         return
@@ -343,7 +344,7 @@ def check_concurrent_uploads(user: User, *, exclude_node_id=None) -> None:
         )
 
 
-def count_active_shares(user: User | int, *, exclude_node_id=None) -> int:
+def count_active_shares(user: User | int, *, exclude_node_id: uuid.UUID | None = None) -> int:
     """Count active public links of ``user``."""
     from polyfile.apps.share.models import SharedNode
 
@@ -353,7 +354,7 @@ def count_active_shares(user: User | int, *, exclude_node_id=None) -> int:
     return queryset.count()
 
 
-def check_active_shares(user: User, *, exclude_node_id=None) -> None:
+def check_active_shares(user: User, *, exclude_node_id: uuid.UUID | None = None) -> None:
     """Raise ``QuotaExceeded`` when a new public link would exceed the limit."""
     if not quota_enabled():
         return

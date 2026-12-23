@@ -24,7 +24,7 @@ def _has_usable_alias(grant: NodeAccessGrant) -> bool:
 class Command(BaseCommand):
     help = "Materialize the /files aliases for every accepted personal grant."
 
-    def handle(self, *args, **options):
+    def handle(self, *args, **options) -> None:
         grants = NodeAccessGrant.objects.filter(
             state=NodeAccessGrant.State.ACCEPTED,
             revoked_at__isnull=True,

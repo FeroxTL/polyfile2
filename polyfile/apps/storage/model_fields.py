@@ -21,7 +21,7 @@ class FsNodeFileRef:
 
     __slots__ = ("instance", "object_key", "storage_key")
 
-    def __init__(self, instance: fs_models.FsNode, storage_key: str | None, object_key: str):
+    def __init__(self, instance: fs_models.FsNode, storage_key: str | None, object_key: str) -> None:
         self.instance: fs_models.FsNode = instance
         self.storage_key = storage_key
         self.object_key = object_key
@@ -66,18 +66,22 @@ class FsNodeFileRef:
 class FsNodeFileDescriptor:
     """Descriptor that returns/sets an ``FsNodeFileRef``."""
 
-    def __init__(self, storage_key_field: str, object_key_field: str):
+    def __init__(self, storage_key_field: str, object_key_field: str) -> None:
         self.storage_key_field = storage_key_field
         self.object_key_field = object_key_field
 
-    def __get__(self, instance, owner=None):
+    def __get__(
+        self,
+        instance: fs_models.FsNode | None,
+        owner: type[fs_models.FsNode] | None = None,
+    ) -> FsNodeFileDescriptor | FsNodeFileRef:
         if instance is None:
             return self
         storage_key = getattr(instance, self.storage_key_field)
         object_key = getattr(instance, self.object_key_field) or ""
         return FsNodeFileRef(instance, storage_key, object_key)
 
-    def __set__(self, instance, value: FsNodeFileRef | None):
+    def __set__(self, instance: fs_models.FsNode, value: FsNodeFileRef | None) -> None:
         if value is None:
             setattr(instance, self.object_key_field, "")
         elif isinstance(value, FsNodeFileRef):
@@ -97,7 +101,7 @@ class FileRefField:
     in Python and is invisible to migrations, forms and the ORM.
     """
 
-    def __init__(self, storage_key_field: str, object_key_field: str, **kwargs):
+    def __init__(self, storage_key_field: str, object_key_field: str, **kwargs) -> None:
         self.storage_key_field = storage_key_field
         self.object_key_field = object_key_field
         self.editable = kwargs.get("editable", False)
@@ -106,12 +110,14 @@ class FileRefField:
         self.name: str | None = None
         self.attname: str | None = None
 
-    def contribute_to_class(self, cls, name: str, private_only: bool = False):
+    def contribute_to_class(
+        self, cls: type[fs_models.FsNode], name: str, private_only: bool = False
+    ) -> None:
         self.name = name
         self.attname = name
         descriptor = FsNodeFileDescriptor(self.storage_key_field, self.object_key_field)
         setattr(cls, name, descriptor)
 
-    def __set_name__(self, owner, name):
+    def __set_name__(self, owner: type[fs_models.FsNode], name: str) -> None:
         self.name = name
         self.attname = name

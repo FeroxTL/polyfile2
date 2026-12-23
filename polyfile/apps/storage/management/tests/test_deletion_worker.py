@@ -2,7 +2,8 @@ import io
 import signal
 import tempfile
 import uuid
-from datetime import timedelta
+from collections.abc import Iterable
+from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -10,6 +11,7 @@ from unittest.mock import MagicMock, patch
 from django.conf import settings
 from django.core.management import call_command
 from django.db import DatabaseError
+from django.db.models import QuerySet
 from django.db.models.manager import Manager
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -57,20 +59,20 @@ def run_worker(**options) -> None:
 class FailingDeleteBackend(TestFsBackend):
     """Test backend that simulates an unavailable storage during deletion."""
 
-    def delete_many(self, names) -> dict[str, bool | Exception]:
+    def delete_many(self, names: Iterable[str]) -> dict[str, bool | Exception]:
         return {name: OSError("storage is unavailable") for name in names}
 
-    def delete(self, name) -> None:
+    def delete(self, name: str) -> None:
         raise OSError("storage is unavailable")
 
 
 class SuccessfulDeleteBackend(TestFsBackend):
     """Test backend that reports every object as deleted."""
 
-    def delete_many(self, names) -> dict[str, bool | Exception]:
+    def delete_many(self, names: Iterable[str]) -> dict[str, bool | Exception]:
         return {name: True for name in names}
 
-    def delete(self, name) -> None:
+    def delete(self, name: str) -> None:
         pass
 
 
@@ -102,7 +104,7 @@ class JobStrategyTests(TestCase):
         )
         select_for_update_calls = []
 
-        def fake_select_for_update(manager, *args, **kwargs):
+        def fake_select_for_update(manager: Manager, *args, **kwargs) -> QuerySet:
             select_for_update_calls.append((args, kwargs))
             return manager.get_queryset()
 
@@ -123,7 +125,7 @@ class JobStrategyTests(TestCase):
 
     def test_relational_claim_returns_none_for_empty_queue(self) -> None:
         """Verify that RelationalClaimStrategy returns None when no jobs are available."""
-        def fake_select_for_update(manager, *args, **kwargs):
+        def fake_select_for_update(manager: Manager, *args, **kwargs) -> QuerySet:
             return manager.get_queryset()
 
         with patch.object(Manager, "select_for_update", new=fake_select_for_update):
@@ -159,7 +161,9 @@ class DeletionWorkerClaimTests(TestCase):
         self.storage = TEST_STORAGE_KEY
         self.user = UserFactory()
 
-    def _create_job(self, status=FsNodeDeletionJob.Status.PENDING, **kwargs) -> FsNodeDeletionJob:
+    def _create_job(
+        self, status: FsNodeDeletionJob.Status = FsNodeDeletionJob.Status.PENDING, **kwargs,
+    ) -> FsNodeDeletionJob:
         return FsNodeDeletionJob.objects.create(
             owner=self.user,
             root_node_uuid=uuid.uuid4(),
@@ -296,7 +300,9 @@ class DeletionWorkerReanimationTests(TestCase):
         self.storage = TEST_STORAGE_KEY
         self.user = UserFactory()
 
-    def _create_running_job(self, *, locked_until, attempts=1, **kwargs) -> FsNodeDeletionJob:
+    def _create_running_job(
+        self, *, locked_until: datetime, attempts: int = 1, **kwargs,
+    ) -> FsNodeDeletionJob:
         return FsNodeDeletionJob.objects.create(
             owner=self.user,
             root_node_uuid=uuid.uuid4(),
@@ -465,7 +471,7 @@ class DeletionWorkerLeaseHeartbeatTests(TestCase):
         original_delete = DeletionWorker._delete_file_nodes
         recorded = []
 
-        def fake_delete(file_nodes):
+        def fake_delete(file_nodes: list[FsNode]) -> None:
             recorded.append(self.job.locked_until)
             original_delete(file_nodes)
 
@@ -776,7 +782,9 @@ class DeletionWorkerStorageTests(TestCase):
         self.user = UserFactory()
         self.root = FsNodeDirectoryFactory(name="root", owner=self.user)
 
-    def _create_file_node(self, name: str, content: bytes, parent=None) -> FsNode:
+    def _create_file_node(
+        self, name: str, content: bytes, parent: FsNode | None = None,
+    ) -> FsNode:
         path = Path(self.temp_dir.name, name)
         path.write_bytes(content)
         return FsNodeFileFactory(

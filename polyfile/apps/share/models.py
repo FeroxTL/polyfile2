@@ -62,7 +62,7 @@ class SharedNode(models.Model):
 
     root_fs_node_id: uuid.UUID | None
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.root_fs_node} ({self.token})"
 
     @property

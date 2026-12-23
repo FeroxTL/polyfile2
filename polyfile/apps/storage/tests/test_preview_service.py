@@ -7,6 +7,7 @@ import uuid
 from datetime import timedelta
 from io import BytesIO, StringIO
 from pathlib import Path
+from typing import BinaryIO
 from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
@@ -33,6 +34,7 @@ from polyfile.apps.storage.preview_backends import (
     LocalPreviewBackend,
     PreviewBackend,
     PreviewRedirect,
+    PreviewResource,
     PreviewStream,
     backend_identifier,
     resolve_preview_backend_class,
@@ -56,7 +58,7 @@ class FakePreviewBackend(PreviewBackend):
         self.objects: dict[str, bytes] = {}
         self.url_prefix = url_prefix
 
-    def get(self, name: str):
+    def get(self, name: str) -> PreviewResource | None:
         data = self.objects.get(name)
         if data is None:
             return None
@@ -64,7 +66,7 @@ class FakePreviewBackend(PreviewBackend):
             return PreviewRedirect(f"{self.url_prefix}/{name}")
         return PreviewStream(BytesIO(data))
 
-    def save(self, name: str, content) -> int:
+    def save(self, name: str, content: BinaryIO) -> int:
         data = content.read()
         self.objects[name] = data
         return len(data)
@@ -126,7 +128,9 @@ class PreviewServiceTests(TestCase):
     def _preview_file(self, key: str, variant: str = "thumb") -> Path:
         return self.preview_dir / variant / f"{key}.webp"
 
-    def _open_preview(self, fs_node: FsNode, variant: str = "thumb"):
+    def _open_preview(
+        self, fs_node: FsNode, variant: str = "thumb",
+    ) -> BinaryIO:
         resource = preview_service.get_preview(fs_node, variant)
         self.assertIsInstance(resource, PreviewStream)
         return resource.stream
@@ -450,7 +454,7 @@ class PreviewServiceTests(TestCase):
         seen: list[list[str]] = []
         original = preview_service._generate
 
-        def generate(fs_node, variant, dest):
+        def generate(fs_node: FsNode, variant: str, dest: Path) -> bool:
             seen.append(sorted(entry.name for entry in slots_dir.iterdir()))
             return original(fs_node, variant, dest)
 
@@ -537,7 +541,9 @@ class VideoPreviewTests(TestCase):
     def test_video_preview_uses_extracted_frame(self) -> None:
         frame = jpeg_bytes(1200, 800, "blue")
 
-        def fake_extract(ffmpeg, fs_node, offset, frame_path) -> bool:
+        def fake_extract(
+            ffmpeg: str, fs_node: FsNode, offset: float, frame_path: Path,
+        ) -> bool:
             frame_path.write_bytes(frame)
             return True
 

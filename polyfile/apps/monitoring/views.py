@@ -9,6 +9,7 @@ from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.checks import ERROR, WARNING, run_checks
 from django.db.models import Q
+from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
@@ -89,7 +90,7 @@ def _backend_type(config: object) -> str:
 
 
 @staff_member_required
-def server_status_view(request):
+def server_status_view(request: HttpRequest) -> HttpResponse:
     now = timezone.now()
 
     # Background deletion jobs.

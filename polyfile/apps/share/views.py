@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_not_required
 from django.core.exceptions import ValidationError
 from django.http import (
     HttpRequest,
+    HttpResponse,
     HttpResponseBase,
     HttpResponseRedirect,
 )
@@ -240,7 +241,7 @@ def public_share_preview(
     Mirrors ``public_share_download``: same signature scheme, same active-share
     checks. Previews are derived content, so no download is logged.
     """
-    def _error(message: str):
+    def _error(message: str) -> HttpResponse:
         return render(request, "share/error.html", status=404, context={
             "error_message": message,
         })
@@ -294,7 +295,7 @@ def _get_share_for_archive(
     share_token: uuid.UUID,
     time_offset: str,
     signature: str,
-):
+) -> SharedNode:
     """Load and validate a share for one of its archive job URLs."""
     try:
         share = SharedNode.objects.get(token=share_token)
@@ -319,7 +320,7 @@ def share_archive_wait_view(
     job_id: uuid.UUID,
     time_offset: str,
     signature: str,
-):
+) -> HttpResponse:
     """HTML waiting page for a public directory archive."""
     try:
         share = _get_share_for_archive(share_token, time_offset, signature)
@@ -361,7 +362,7 @@ def share_archive_status_view(
     job_id: uuid.UUID,
     time_offset: str,
     signature: str,
-):
+) -> HttpResponse:
     """JSON status endpoint for a public directory archive."""
     try:
         share = _get_share_for_archive(share_token, time_offset, signature)
@@ -385,7 +386,7 @@ def share_archive_file_view(
     job_id: uuid.UUID,
     time_offset: str,
     signature: str,
-):
+) -> HttpResponse:
     """Serve a public directory archive."""
     try:
         share = _get_share_for_archive(share_token, time_offset, signature)

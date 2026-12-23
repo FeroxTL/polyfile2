@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from polyfile.apps.accounts.factories import UserFactory
+from polyfile.apps.accounts.models import User
 from polyfile.apps.quota.services import calculate_usage
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.copy_service import copy_fs_node
@@ -25,7 +26,7 @@ from polyfile.contrib.backends.utils import get_storage_path
 class CopyFsNodeTests(TestCase):
     """Copy duplicates rows and physical objects; bytes never move."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.storage = self.enterContext(
@@ -36,17 +37,19 @@ class CopyFsNodeTests(TestCase):
         self.recipient = UserFactory()
         self.target = self._make_tree()
 
-    def _make_tree(self):
+    def _make_tree(self) -> FsNode:
         target = self._dir("shared-root", owner=self.owner)
         subdir = self._dir("nested", owner=self.owner, parent=target)
         self._file("report.txt", b"hello", owner=self.owner, parent=target)
         self._file("deep.txt", b"deep bytes", owner=self.owner, parent=subdir)
         return target
 
-    def _dir(self, name, *, owner, parent=None):
+    def _dir(self, name: str, *, owner: User, parent: FsNode | None = None) -> FsNode:
         return FsNodeDirectoryFactory(name=name, owner=owner, parent=parent)
 
-    def _file(self, name, content: bytes, *, owner, parent=None):
+    def _file(
+        self, name: str, content: bytes, *, owner: User, parent: FsNode | None = None,
+    ) -> FsNode:
         node = FsNodeFileFactory(
             name=name, owner=owner, parent=parent,
             size=len(content), mime_type="text/plain", object_key="",
@@ -56,7 +59,9 @@ class CopyFsNodeTests(TestCase):
         node.save(update_fields=("object_key",))
         return node
 
-    def _accept_share(self, node=None, *, role="viewer"):
+    def _accept_share(
+        self, node: FsNode | None = None, *, role: str = "viewer",
+    ) -> NodeAccessGrant:
         self.client.force_login(self.owner)
         response = self.client.post(
             reverse("node_access_grants_by_node", kwargs={"node_id": (node or self.target).pk}),
@@ -73,11 +78,11 @@ class CopyFsNodeTests(TestCase):
         self.assertEqual(accept.status_code, 200, accept.content)
         return NodeAccessGrant.objects.get(pk=grant_id)
 
-    def _object_content(self, node) -> bytes:
+    def _object_content(self, node: FsNode) -> bytes:
         with fs_storages[node.storage_key].open(node.object_key, "rb") as handle:
             return handle.read()
 
-    def test_recipient_copies_shared_folder_to_their_root(self):
+    def test_recipient_copies_shared_folder_to_their_root(self) -> None:
         self._accept_share()
 
         self.client.force_login(self.recipient)
@@ -123,7 +128,7 @@ class CopyFsNodeTests(TestCase):
         self.assertFalse(NodeAccessGrant.objects.filter(node=copy).exists())
 
     @override_settings(POLYFILE_QUOTA_ENABLED=True)
-    def test_copy_charges_the_destination_owner_quota(self):
+    def test_copy_charges_the_destination_owner_quota(self) -> None:
         from polyfile.apps.quota.factories import (
             QuotaPolicyFactory,
             UserQuotaOverrideFactory,
@@ -147,7 +152,7 @@ class CopyFsNodeTests(TestCase):
         self.assertEqual((usage.used_nodes, usage.used_bytes), (4, 15))
 
     @override_settings(POLYFILE_QUOTA_ENABLED=True)
-    def test_full_quota_rolls_the_copy_back(self):
+    def test_full_quota_rolls_the_copy_back(self) -> None:
         from polyfile.apps.quota.factories import (
             QuotaPolicyFactory,
             UserQuotaOverrideFactory,
@@ -171,7 +176,7 @@ class CopyFsNodeTests(TestCase):
         # Only the alias remains (it is quota-free); nothing was half-copied.
         self.assertEqual((used_bytes, used_nodes), (0, 0))
 
-    def test_copy_into_the_own_subtree_is_rejected(self):
+    def test_copy_into_the_own_subtree_is_rejected(self) -> None:
         subdir = FsNode.objects.get(parent=self.target, name="nested")
         self.client.force_login(self.owner)
         response = self.client.post(
@@ -182,7 +187,7 @@ class CopyFsNodeTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertIn("own subtree", response.json()["detail"])
 
-    def test_copy_of_a_shared_folder_link_is_rejected(self):
+    def test_copy_of_a_shared_folder_link_is_rejected(self) -> None:
         self._accept_share()
         alias = NodeAccessGrant.objects.get(node=self.target).link_node
 
@@ -194,7 +199,7 @@ class CopyFsNodeTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertIn("links", response.json()["detail"])
 
-    def test_foreign_node_without_access_is_not_found(self):
+    def test_foreign_node_without_access_is_not_found(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.post(
             reverse("fs_node_copy", kwargs={"node_id": self.target.pk}),
@@ -202,7 +207,7 @@ class CopyFsNodeTests(TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_service_copy_skips_shared_folder_links(self):
+    def test_service_copy_skips_shared_folder_links(self) -> None:
         self._accept_share()
         own_folder = self._dir("keep", owner=self.recipient)
         self._dir("notes", owner=self.recipient, parent=own_folder)

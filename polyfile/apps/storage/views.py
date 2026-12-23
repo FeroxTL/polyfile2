@@ -2,9 +2,12 @@ import uuid
 
 from django.contrib.auth.decorators import login_not_required, login_required
 from django.http import (
+    HttpResponse,
     HttpResponseRedirect,
+    JsonResponse,
     response,
 )
+from django.http.response import HttpResponseBase
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
@@ -24,7 +27,7 @@ from polyfile.core import exceptions
 from polyfile.core.exceptions import NotFound
 
 
-def _archive_error_response(request: RequestType, exc: exceptions.HttpException):
+def _archive_error_response(request: RequestType, exc: exceptions.HttpException) -> HttpResponse:
     return render(
         request,
         "storage/archive_error.html",
@@ -35,7 +38,10 @@ def _archive_error_response(request: RequestType, exc: exceptions.HttpException)
 
 @login_required
 @catch_storage_exceptions
-def download_file_view(request: RequestType, pk: uuid.UUID):
+def download_file_view(
+    request: RequestType,
+    pk: uuid.UUID,
+) -> HttpResponseBase:
     """Download a file synchronously or start a directory archive job."""
     try:
         fs_node: FsNode = FsNode.active.get(id=pk)
@@ -83,7 +89,10 @@ def download_file_view(request: RequestType, pk: uuid.UUID):
 
 
 @login_required
-def archive_job_wait_view(request: RequestType, job_id: uuid.UUID):
+def archive_job_wait_view(
+    request: RequestType,
+    job_id: uuid.UUID,
+) -> HttpResponse:
     """HTML page that waits for an archive and redirects to the ZIP."""
     try:
         job, _root = archive_delivery.get_archive_job_for_owner(
@@ -130,7 +139,10 @@ def archive_job_wait_view(request: RequestType, job_id: uuid.UUID):
 
 @login_required
 @catch_storage_exceptions
-def archive_job_status_view(request: RequestType, job_id: uuid.UUID):
+def archive_job_status_view(
+    request: RequestType,
+    job_id: uuid.UUID,
+) -> HttpResponse:
     """JSON status endpoint used by the waiting page and API clients."""
     job, _root = archive_delivery.get_archive_job_for_owner(
         request.user,
@@ -151,7 +163,10 @@ def archive_job_status_view(request: RequestType, job_id: uuid.UUID):
 
 @login_required
 @catch_storage_exceptions
-def archive_job_file_view(request: RequestType, job_id: uuid.UUID):
+def archive_job_file_view(
+    request: RequestType,
+    job_id: uuid.UUID,
+) -> HttpResponseBase:
     """Serve a ready archive, or ask the client to retry while it is built."""
     job, _root = archive_delivery.get_archive_job_for_owner(
         request.user,
@@ -190,7 +205,7 @@ def archive_job_file_view(request: RequestType, job_id: uuid.UUID):
 @login_not_required
 @csrf_exempt
 @catch_storage_exceptions
-def upload_file_view(request: RequestType, token: str):
+def upload_file_view(request: RequestType, token: str) -> JsonResponse:
     """
     Upload file.
 

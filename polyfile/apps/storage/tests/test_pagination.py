@@ -1,7 +1,7 @@
 """Cursor pagination and server-side sorting of FsNode children listings."""
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import cmp_to_key
 
 import factory
@@ -25,7 +25,7 @@ SORT_FIELDS = ("name", "size", "created_at", "modified_at")
 ORDERS = ("asc", "desc")
 
 
-def _primary(node: FsNode, sort: str):
+def _primary(node: FsNode, sort: str) -> str | int | datetime:
     if sort == "name":
         return node.name.lower()
     return getattr(node, sort)
@@ -51,7 +51,7 @@ def _compare(a: FsNode, b: FsNode, sort: str, order: str) -> int:
     return 0
 
 
-def expected_order(nodes, sort: str, order: str) -> list[str]:
+def expected_order(nodes: list[FsNode], sort: str, order: str) -> list[str]:
     """Names in the order the server must return them."""
     ordered = sorted(nodes, key=cmp_to_key(lambda a, b: _compare(a, b, sort, order)))
     return [node.name for node in ordered]

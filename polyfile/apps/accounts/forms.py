@@ -4,7 +4,7 @@ from django.utils.translation import gettext as _
 
 class CustomAuthenticationForm(AuthenticationForm):
     """AuthenticationForm with bootstrap widgets."""
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.fields['username'].widget.attrs.update({
             'class': 'form-control',

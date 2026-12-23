@@ -16,7 +16,7 @@ the state model and invariants. This module implements:
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, models, transaction
@@ -69,7 +69,7 @@ def get_trash_root_filter() -> Q:
     )
 
 
-def get_trash_roots(user: User | None = None):
+def get_trash_roots(user: User | None = None) -> models.QuerySet[FsNode]:
     """Queryset of visible trash entry roots, newest first.
 
     With a user, entries of the user's own tree and entries the user trashed
@@ -174,7 +174,7 @@ def trash_fs_node(user: User, node_id: uuid.UUID) -> FsNode:
     return fs_node
 
 
-def _subtree_cte(fs_node: FsNode, owner: User):
+def _subtree_cte(fs_node: FsNode, owner: User) -> CTE:
     """Recursive CTE selecting ``fs_node`` and all its descendants."""
     return CTE.recursive(
         lambda cte: FsNode.objects.filter(pk=fs_node.pk, owner=owner)
@@ -502,7 +502,7 @@ def empty_trash(user: User) -> list[FsNodeDeletionJob]:
     return jobs
 
 
-def enqueue_expired_trash_purges(current_time=None) -> int:
+def enqueue_expired_trash_purges(current_time: datetime | None = None) -> int:
     """
     Create purge jobs for trash entries whose TTL has expired.
 

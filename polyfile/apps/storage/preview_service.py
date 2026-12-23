@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 from django import http
 from django.conf import settings
@@ -372,7 +373,7 @@ def _generate(fs_node: FsNode, variant: str, dest: Path) -> bool:
     return False
 
 
-def _resize_image(source, dest: Path, edge: int) -> bool:
+def _resize_image(source: BinaryIO, dest: Path, edge: int) -> bool:
     """Decode ``source``, downscale to ``edge`` and save as WebP."""
     try:
         with Image.open(source) as img:
@@ -533,7 +534,7 @@ def purge_expired_previews(
     ttl: timedelta | None = None,
     max_bytes: int | None = None,
     dry_run: bool = False,
-    now=None,
+    now: datetime.datetime | None = None,
 ) -> PurgeStats:
     """Delete previews unused longer than ``ttl``, then enforce the byte cap.
 

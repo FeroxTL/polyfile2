@@ -14,7 +14,7 @@ from polyfile.apps.storage.models import FsNode
 from polyfile.core.exceptions import NotFound, PermissionDenied
 
 
-def has_download_access(user, fs_node: FsNode) -> bool:
+def has_download_access(user: User, fs_node: FsNode) -> bool:
     """
     Check if user may download the node.
 

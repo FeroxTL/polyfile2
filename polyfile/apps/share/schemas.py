@@ -79,14 +79,14 @@ class ShareListItemSchema(Schema):
     last_downloaded_at = fields.DateTime(dump_only=True, allow_none=True)
 
     @staticmethod
-    def get_url(obj) -> str | None:
+    def get_url(obj: SharedNode) -> str | None:
         """Expose a public URL only while the share is usable."""
         if not obj.is_active:
             return None
         return get_public_share_url(ShareListRequestContext.get(), obj.token)
 
     @staticmethod
-    def get_status(obj) -> str:
+    def get_status(obj: SharedNode) -> str:
         """Resolve the share lifecycle status, with revocation taking priority."""
         return get_share_status(obj)
 

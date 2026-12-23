@@ -1,4 +1,5 @@
 from io import StringIO
+from typing import Any
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -249,7 +250,9 @@ class ArchiveSnapshotTests(TestCase):
         real_bulk_create = FsNodeArchiveItem.objects.bulk_create
         calls = []
 
-        def flaky_bulk_create(objs, *args, **kwargs):
+        def flaky_bulk_create(
+            objs: list[FsNodeArchiveItem], *args, **kwargs,
+        ) -> Any:
             calls.append(1)
             if len(calls) == 1:
                 raise IntegrityError("simulated concurrent deletion")

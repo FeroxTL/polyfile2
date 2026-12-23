@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -33,27 +34,27 @@ from polyfile.apps.storage.models import (
 
 
 class BadgeLogicTests(SimpleTestCase):
-    def test_failed_jobs_levels(self):
+    def test_failed_jobs_levels(self) -> None:
         self.assertEqual(_failed_jobs_level(0), OK)
         self.assertEqual(_failed_jobs_level(1), WARN)
         self.assertEqual(_failed_jobs_level(4), WARN)
         self.assertEqual(_failed_jobs_level(5), BAD)
 
-    def test_backlog_levels(self):
+    def test_backlog_levels(self) -> None:
         self.assertEqual(_backlog_level(10, False), OK)
         self.assertEqual(_backlog_level(11, False), WARN)
         self.assertEqual(_backlog_level(25, False), WARN)
         self.assertEqual(_backlog_level(26, False), BAD)
         self.assertEqual(_backlog_level(0, True), BAD)
 
-    def test_trash_levels(self):
+    def test_trash_levels(self) -> None:
         self.assertEqual(_trash_level(0, 0), OK)
         self.assertEqual(_trash_level(0, 1), WARN)
         self.assertEqual(_trash_level(1, 0), WARN)
         self.assertEqual(_trash_level(4, 0), WARN)
         self.assertEqual(_trash_level(5, 0), BAD)
 
-    def test_hint_collapses_whitespace_and_truncates(self):
+    def test_hint_collapses_whitespace_and_truncates(self) -> None:
         self.assertEqual(_hint("a\n\nb"), "a b")
         long = _hint("x" * 300)
         self.assertTrue(long.endswith("…"))
@@ -61,23 +62,23 @@ class BadgeLogicTests(SimpleTestCase):
 
 
 class ServerStatusAccessTests(TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.regular = UserFactory()
         self.staff = UserFactory(username="staff", is_staff=True, is_superuser=True)
 
-    def test_anonymous_redirects_to_admin_login(self):
+    def test_anonymous_redirects_to_admin_login(self) -> None:
         response = self.client.get("/admin/status/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/login/", response.headers["Location"])
 
-    def test_non_staff_redirects_to_admin_login(self):
+    def test_non_staff_redirects_to_admin_login(self) -> None:
         self.client.force_login(self.regular)
         response = self.client.get("/admin/status/")
         # user_passes_test behind staff_member_required redirects, not 403.
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/login/", response.headers["Location"])
 
-    def test_staff_sees_page_inside_admin_chrome(self):
+    def test_staff_sees_page_inside_admin_chrome(self) -> None:
         self.client.force_login(self.staff)
         response = self.client.get("/admin/status/")
         self.assertEqual(response.status_code, 200)
@@ -88,20 +89,20 @@ class ServerStatusAccessTests(TestCase):
 
 
 class AdminSiteEntryTests(TestCase):
-    def test_entry_on_admin_index(self):
+    def test_entry_on_admin_index(self) -> None:
         self.client.force_login(UserFactory(username="staff", is_staff=True, is_superuser=True))
         html = self.client.get("/admin/").content.decode()
         self.assertIn("Server status", html)
         self.assertIn('href="/admin/status/"', html)
 
-    def test_entry_in_nav_sidebar_of_other_admin_pages(self):
+    def test_entry_in_nav_sidebar_of_other_admin_pages(self) -> None:
         self.client.force_login(UserFactory(username="staff", is_staff=True, is_superuser=True))
         html = self.client.get(reverse("admin:accounts_user_changelist")).content.decode()
         self.assertIn('href="/admin/status/"', html)
 
 
 class ServerStatusContentTests(TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         now = timezone.now()
         self.client.force_login(UserFactory(username="staff", is_staff=True, is_superuser=True))
         owner = UserFactory()
@@ -140,27 +141,29 @@ class ServerStatusContentTests(TestCase):
             locked_out=True,
         )
 
-    def page(self):
+    def page(self) -> str:
         return self.client.get("/admin/status/").content.decode()
 
-    def test_failed_job_hint_names_root_node(self):
+    def test_failed_job_hint_names_root_node(self) -> None:
         self.assertIn("secret-folder", self.page())
 
-    def test_backend_type_shown_without_options(self):
+    def test_backend_type_shown_without_options(self) -> None:
         html = self.page()
         self.assertIn("FileSystemBackend", html)
         self.assertNotIn("POLYFILE_DATA_DIR", html)
 
-    def test_stuck_objects_and_uploads_flagged(self):
+    def test_stuck_objects_and_uploads_flagged(self) -> None:
         html = self.page()
         self.assertIn("failed 5+ times", html)
         self.assertIn("running too long", html)
 
-    def test_axes_locked_out_hint(self):
+    def test_axes_locked_out_hint(self) -> None:
         self.assertIn("locked out", self.page())
 
     @patch("polyfile.apps.monitoring.views.run_checks")
-    def test_check_items_rendered(self, mock_run_checks):
+    def test_check_items_rendered(
+        self, mock_run_checks: Callable[..., list[SimpleNamespace]],
+    ) -> None:
         mock_run_checks.return_value = [
             SimpleNamespace(level=ERROR, msg="misconfigured secret key", id="polyfile.core.E001"),
         ]
@@ -178,7 +181,7 @@ class StorageBackendSecretTests(TestCase):
             },
         },
     )
-    def test_only_backend_type_shown(self):
+    def test_only_backend_type_shown(self) -> None:
         self.client.force_login(UserFactory(username="staff", is_staff=True, is_superuser=True))
         response = self.client.get("/admin/status/")
         html = response.content.decode()
@@ -188,7 +191,7 @@ class StorageBackendSecretTests(TestCase):
 
 class AxesDisabledTests(TestCase):
     @override_settings(AXES_ENABLED=False)
-    def test_block_hidden(self):
+    def test_block_hidden(self) -> None:
         self.client.force_login(UserFactory(username="staff", is_staff=True, is_superuser=True))
         html = self.client.get("/admin/status/").content.decode()
         self.assertNotIn("Brute-force protection", html)

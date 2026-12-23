@@ -1,5 +1,7 @@
 from django import forms
 from django.contrib import admin, messages
+from django.db.models import QuerySet
+from django.http import HttpRequest
 from django.utils.translation import gettext_lazy as _
 
 from polyfile.apps.quota.models import (
@@ -44,7 +46,7 @@ class QuotaPolicyAdmin(admin.ModelAdmin):
     list_filter = ("is_default",)
     search_fields = ("name",)
 
-    def save_model(self, request, obj: QuotaPolicy, form, change: bool) -> None:
+    def save_model(self, request: HttpRequest, obj: QuotaPolicy, form: forms.ModelForm, change: bool) -> None:
         super().save_model(request, obj, form, change)
         # Warn, but do not block: a per-file limit above the total limit is
         # redundant, yet not an error (fixed decision 7 in plans/quotas.md).
@@ -81,11 +83,11 @@ class QuotaUsageAdmin(admin.ModelAdmin):
     readonly_fields = ("used_bytes", "used_nodes", "reserved_bytes", "updated_at")
     actions = ("recalculate",)
 
-    def has_add_permission(self, request) -> bool:
+    def has_add_permission(self, request: HttpRequest) -> bool:
         return False
 
     @admin.action(description=_("Recalculate usage counters"))
-    def recalculate(self, request, queryset) -> None:
+    def recalculate(self, request: HttpRequest, queryset: QuerySet) -> None:
         """Recompute counters from the actual FsNode rows."""
         from polyfile.apps.quota.services import recalculate_usage
 

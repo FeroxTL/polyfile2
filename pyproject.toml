@@ -79,9 +79,13 @@ exclude = ["migrations"]
 line-length = 120
 lint.extend-select = [
     "E501",  # line-too-long, checked against the standard above
+    "ANN",   # complete type annotations on function signatures
 ]
 lint.ignore = [
     "RUF012",  # mutable-class-default
+    "ANN002",  # missing-type-*args — variadic args carry no typing value
+    "ANN003",  # missing-type-**kwargs
+    "ANN401",  # disallow Any — explicit Any stays in Django wrappers and helpers
 ]
 
 # Versions are pinned by uv.lock; do not pin here unless a tool needs it.

@@ -3,15 +3,18 @@
 import io
 import json
 import tempfile
+import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.management import call_command
+from django.http import HttpResponse
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils.timezone import now as tz_now
 
 from polyfile.apps.accounts.factories import UserFactory
+from polyfile.apps.accounts.models import User
 from polyfile.apps.quota import services
 from polyfile.apps.quota.factories import QuotaPolicyFactory
 from polyfile.apps.quota.models import QuotaUsage
@@ -36,7 +39,7 @@ from polyfile.core import exceptions
 QUOTA_ON = override_settings(POLYFILE_QUOTA_ENABLED=True)
 
 
-def _usage(user) -> QuotaUsage:
+def _usage(user: User) -> QuotaUsage:
     usage = QuotaUsage.objects.filter(user=user).first()
     if usage is None:
         return QuotaUsage(user=user, used_bytes=0, used_nodes=0)
@@ -55,14 +58,14 @@ class EnforcementTestCase(TestCase):
         self.user = UserFactory()
         self.client.force_login(self.user)
 
-    def mkdir(self, name: str, parent_id=None):
+    def mkdir(self, name: str, parent_id: uuid.UUID | None = None) -> HttpResponse:
         return self.client.post(
             reverse("fs_node_mkdir"),
             data=json.dumps({"parent_id": parent_id, "name": name}),
             content_type="application/json",
         )
 
-    def touch(self, name: str, parent_id=None, replace: bool = False):
+    def touch(self, name: str, parent_id: uuid.UUID | None = None, replace: bool = False) -> HttpResponse:
         return self.client.post(
             reverse("fs_node_touch"),
             data=json.dumps({
@@ -73,7 +76,7 @@ class EnforcementTestCase(TestCase):
             content_type="application/json",
         )
 
-    def upload_body(self, node: FsNode, body: bytes):
+    def upload_body(self, node: FsNode, body: bytes) -> None:
         request = RequestFactory().post(
             "/",
             data=body,
@@ -167,7 +170,7 @@ class UploadEnforcementTests(EnforcementTestCase):
         super().setUp()
         QuotaPolicyFactory(name="p", is_default=True, max_bytes=100)
 
-    def _new_file_node(self, name="data.bin"):
+    def _new_file_node(self, name: str = "data.bin") -> FsNode:
         response = self.touch(name)
         self.assertEqual(response.status_code, 200, response.content)
         return FsNode.active.get(name=name, owner=self.user)
@@ -295,7 +298,7 @@ class UploadViewEnforcementTests(EnforcementTestCase):
             name="p", is_default=True, max_bytes=100, max_file_size=50,
         )
 
-    def _open_session(self, name="via-token.bin"):
+    def _open_session(self, name: str = "via-token.bin") -> TempUpload:
         response = self.touch(name)
         self.assertEqual(response.status_code, 200, response.content)
         return TempUpload.objects.get(fs_node__name=name, fs_node__owner=self.user)

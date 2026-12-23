@@ -7,6 +7,7 @@ caller owns it (or that a public share is still valid).
 """
 
 import uuid
+from datetime import datetime
 from urllib.parse import quote
 
 from django.conf import settings
@@ -16,6 +17,7 @@ from django.utils.http import content_disposition_header
 from django.utils.timezone import now
 
 from polyfile.apps.accounts.models import User
+from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.archive_backend import get_archive_backend
 from polyfile.apps.storage.models import FsNode, FsNodeArchiveJob
 from polyfile.apps.storage.services import has_download_access
@@ -82,7 +84,7 @@ def get_archive_job_for_owner(
 
 
 def get_archive_job_for_share(
-    share,
+    share: SharedNode,
     job_id: uuid.UUID,
 ) -> tuple[FsNodeArchiveJob, FsNode]:
     """Load a job through an active public share of its root."""
@@ -151,7 +153,7 @@ def archive_download_filename(job: FsNodeArchiveJob) -> str:
     return f"{name[:250]}.zip"
 
 
-def _isoformat(value) -> str | None:
+def _isoformat(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 

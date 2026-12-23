@@ -38,7 +38,7 @@ class FileSystemBackend(StorageBackend):
     def open(self, name: str, mode: str = "rb") -> BinaryIO:
         return self._path(name).open(mode)
 
-    def save(self, name: str, content) -> None:
+    def save(self, name: str, content: BinaryIO) -> None:
         """Atomically publish ``content`` under ``name``.
 
         Writes to a ``.part`` file, fsyncs it, then replaces the target.

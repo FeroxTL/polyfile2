@@ -1,7 +1,10 @@
 import contextlib
 import pathlib
+from collections.abc import Iterator
+from typing import BinaryIO
 
 import factory
+from django.db import models
 from django.test import override_settings
 
 from polyfile.apps.accounts.factories import UserFactory
@@ -38,7 +41,7 @@ def use_storage(
     location: str | pathlib.Path,
     upload_to: str = "",
     backend: str | None = None,
-):
+) -> Iterator[str]:
     """Temporarily make ``TEST_STORAGE_KEY`` a backend rooted at ``location``.
 
     Yields the key so callers can use it for ``User.storage_key`` and assertions.
@@ -54,26 +57,26 @@ class TestFsBackend(StorageBackend):
 
     name = "Test storage"
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs) -> None:
         self.options = kwargs
         self.upload_to = kwargs.get("upload_to", "")
 
-    def open(self, name: str, mode: str = "rb"):
+    def open(self, name: str, mode: str = "rb") -> BinaryIO:
         raise NotImplementedError
 
-    def save(self, name: str, content):
+    def save(self, name: str, content: BinaryIO) -> None:
         pass
 
-    def delete(self, name: str):
+    def delete(self, name: str) -> None:
         pass
 
-    def exists(self, name: str):
+    def exists(self, name: str) -> bool:
         return False
 
-    def size(self, name: str):
+    def size(self, name: str) -> int:
         return 0
 
-    def download_url(self, instance) -> str:
+    def download_url(self, instance: models.Model) -> str:
         return "/test/url/"
 
 

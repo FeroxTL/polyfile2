@@ -12,7 +12,7 @@ from polyfile.core.tests.utils import JsonApiTestCase
 class SharingFolderRedirectTests(JsonApiTestCase):
     """Legacy /sharing/folders/<uuid> links resolve into the /files tree."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.recipient = UserFactory()
@@ -20,7 +20,7 @@ class SharingFolderRedirectTests(JsonApiTestCase):
             name="shared-root", owner=self.owner,
         )
 
-    def _offer_and_accept(self):
+    def _offer_and_accept(self) -> NodeAccessGrant:
         self.client.force_login(self.owner)
         response = self.client.post(
             reverse("node_access_grants_by_node", kwargs={"node_id": self.target.pk}),
@@ -37,7 +37,7 @@ class SharingFolderRedirectTests(JsonApiTestCase):
         self.assertEqual(accept.status_code, 200, accept.content)
         return NodeAccessGrant.objects.get(pk=grant_id)
 
-    def test_redirects_to_the_alias_path(self):
+    def test_redirects_to_the_alias_path(self) -> None:
         grant = self._offer_and_accept()
         alias = FsNode.objects.get(pk=grant.link_node_id)
 
@@ -49,7 +49,7 @@ class SharingFolderRedirectTests(JsonApiTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], f"/files/{alias.name}")
 
-    def test_redirects_to_the_folders_list_without_an_alias(self):
+    def test_redirects_to_the_folders_list_without_an_alias(self) -> None:
         other_dir = FsNodeDirectoryFactory(
             name="unshared", owner=self.owner,
         )
@@ -61,7 +61,7 @@ class SharingFolderRedirectTests(JsonApiTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], reverse("sharing_dashboard_folders"))
 
-    def test_requires_login(self):
+    def test_requires_login(self) -> None:
         response = self.client.get(
             reverse("sharing_dashboard_folder", kwargs={"node_id": self.target.pk}),
         )

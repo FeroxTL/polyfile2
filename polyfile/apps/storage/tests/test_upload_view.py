@@ -8,6 +8,7 @@ pass over the node (double quota charge, shared object writes).
 import re
 from unittest.mock import patch
 
+from django.http import HttpResponse
 from django.test import TestCase
 from django.urls import reverse
 
@@ -20,7 +21,7 @@ class UploadTokenGateTests(TestCase):
         self.user = UserFactory()
         self.file = FsNodeFileFactory(name="report.txt", owner=self.user)
 
-    def _post(self, temp_upload, body=b"content"):
+    def _post(self, temp_upload: TempUpload, body: bytes = b"content") -> HttpResponse:
         return self.client.post(
             reverse("upload_file", kwargs={"token": str(temp_upload.token)}),
             data=body,
@@ -33,7 +34,7 @@ class UploadTokenGateTests(TestCase):
         temp_upload = TempUpload.objects.create(fs_node=self.file)
         captured_status = []
 
-        def _inspect_state(**_kwargs):
+        def _inspect_state(**_kwargs) -> None:
             captured_status.append(
                 TempUpload.objects.get(pk=temp_upload.pk).status,
             )

@@ -4,11 +4,16 @@ Favourites are user-specific: the same ``FsNode`` can be favourited by many
 users. The service keeps the API views free of queryset and ownership logic.
 """
 
+import uuid
+
+from django.db.models import QuerySet
+
+from polyfile.apps.accounts.models import User
 from polyfile.apps.storage.models import FsNode, UserFsNodeFavorite
 from polyfile.core import exceptions
 
 
-def list_favorites(user):
+def list_favorites(user: User) -> QuerySet[UserFsNodeFavorite]:
     """Return the user's favourites among active, owned nodes."""
     return (
         UserFsNodeFavorite.objects.filter(
@@ -19,7 +24,10 @@ def list_favorites(user):
     )
 
 
-def toggle_favorite(user, node_id):
+def toggle_favorite(
+    user: User,
+    node_id: uuid.UUID,
+) -> tuple[bool, UserFsNodeFavorite | None]:
     """Add or remove a favourite; return ``(favorited, favorite)``.
 
     Only active nodes owned by ``user`` can be favourited. Trashed and deleted

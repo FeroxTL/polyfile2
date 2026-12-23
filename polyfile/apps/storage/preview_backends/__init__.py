@@ -4,6 +4,8 @@ Built-in backends are referenced by dotted paths and imported on demand, so
 the optional ``s3`` backend (and ``boto3``) is never loaded unless used.
 """
 
+from __future__ import annotations
+
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 
@@ -58,7 +60,7 @@ def backend_identifier(backend: PreviewBackend) -> str:
     return dotted
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> type[PreviewBackend]:
     if name == "S3PreviewBackend":
         from polyfile.apps.storage.preview_backends.s3 import S3PreviewBackend
 

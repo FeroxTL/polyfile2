@@ -62,7 +62,7 @@ def _get_s3_client(
     return client
 
 
-def _is_not_found(exc) -> bool:
+def _is_not_found(exc: ClientError) -> bool:
     error = exc.response.get("Error", {})
     code = str(error.get("Code", ""))
     status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")

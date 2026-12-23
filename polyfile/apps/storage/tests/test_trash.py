@@ -8,11 +8,13 @@ from unittest import mock
 
 from django.core.management import call_command
 from django.db import IntegrityError
+from django.db.models import QuerySet
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
+from polyfile.apps.accounts.models import User
 from polyfile.apps.quota.factories import QuotaUsageFactory
 from polyfile.apps.quota.models import QuotaUsage
 from polyfile.apps.share.factories import SharedNodeFactory
@@ -199,7 +201,9 @@ class RestoreTests(TrashTestCase):
         real_lookup = trash_service._active_sibling_conflict_error
         calls = {"n": 0}
 
-        def _stale_then_real(*args, **kwargs):
+        def _stale_then_real(
+            *args, **kwargs,
+        ) -> exceptions.FsNodeExistsError | None:
             calls["n"] += 1
             if calls["n"] == 1:
                 return None  # racer not yet visible at lookup time
@@ -731,7 +735,7 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
         # snapshot and its own purge.
         original_get_roots = trash_service.get_trash_roots
 
-        def racing_roots(user=None):
+        def racing_roots(user: User | None = None) -> QuerySet:
             queryset = original_get_roots(user)
             return queryset
 
@@ -783,7 +787,9 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
         entry = trash_fs_node(self.user, self.file1.pk)
         real_get_trash_entry = trash_service._get_trash_entry
 
-        def racing_get(user, entry_id, **kwargs):
+        def racing_get(
+            user: User, entry_id: uuid.UUID, **kwargs,
+        ) -> FsNode:
             result = real_get_trash_entry(user, entry_id, **kwargs)
             # A concurrent purge commits before the restore takes its row lock.
             mark_subtree_for_deletion(self.user, result, deletion_mode=DeletionMode.PURGE)
@@ -804,7 +810,9 @@ class TrashServiceEdgeCaseTests(TrashTestCase):
         entry = trash_fs_node(self.user, self.file1.pk)
         real_get_trash_entry = trash_service._get_trash_entry
 
-        def racing_get(user, entry_id, **kwargs):
+        def racing_get(
+            user: User, entry_id: uuid.UUID, **kwargs,
+        ) -> FsNode:
             result = real_get_trash_entry(user, entry_id, **kwargs)
             # A concurrent restore commits the whole batch before purge locks it.
             FsNode.objects.filter(owner=self.user, trash_batch_id=result.trash_batch_id).update(

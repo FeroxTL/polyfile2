@@ -22,7 +22,7 @@ class AnonymousApiView(View):
     """Base view for anonymous users."""
 
     @method_decorator(csrf_exempt)
-    def dispatch(self, *args, **kwargs):
+    def dispatch(self, *args, **kwargs) -> http.HttpResponseBase:
         """Handles HttpException and returns appropriate http.JsonResponse."""
         try:
             return super().dispatch(*args, **kwargs)

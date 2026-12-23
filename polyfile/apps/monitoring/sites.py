@@ -7,7 +7,7 @@ from django.urls import reverse
 class StatusAdminSite(admin.AdminSite):
     """Default admin site with a 'Server status' entry in the app list."""
 
-    def get_app_list(self, request: HttpRequest, app_label: str | None = None):
+    def get_app_list(self, request: HttpRequest, app_label: str | None = None) -> list[dict]:
         apps = super().get_app_list(request)
         if self.has_permission(request):
             url = reverse("status")

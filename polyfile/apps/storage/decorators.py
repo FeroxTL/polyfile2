@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from functools import wraps
 
-from django.http import Http404, HttpRequest
+from django.http import Http404, HttpRequest, HttpResponse
 
 from polyfile.core.exceptions import HttpException, NotFound
 from polyfile.core.http import (
@@ -19,9 +19,9 @@ def _get_request(args: tuple, kwargs: dict) -> HttpRequest | None:
     return request if isinstance(request, HttpRequest) else None
 
 
-def catch_storage_exceptions(func: Callable):
+def catch_storage_exceptions(func: Callable) -> Callable:
     @wraps(func)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args, **kwargs) -> HttpResponse:
         request = _get_request(args, kwargs)
         try:
             return func(*args, **kwargs)

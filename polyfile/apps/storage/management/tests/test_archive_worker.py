@@ -23,6 +23,7 @@ from polyfile.apps.storage.management.commands.run_archive_worker import (
     ArchiveWorker,
 )
 from polyfile.apps.storage.models import (
+    FsNode,
     FsNodeArchiveJob,
 )
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
@@ -126,7 +127,7 @@ class ArchiveWorkerTests(TestCase):
         self.file1 = self._create_file("a.txt", b"aaa", parent=self.root)
         self.file2 = self._create_file("b.txt", b"bbbb", parent=self.subdir)
 
-    def _create_file(self, name: str, content: bytes, parent) -> object:
+    def _create_file(self, name: str, content: bytes, parent: FsNode) -> object:
         Path(self.source_dir.name, name).write_bytes(content)
         return FsNodeFileFactory(
             name=name,
@@ -432,7 +433,7 @@ class ArchiveWorkerTests(TestCase):
         calls = {}
         real_zip_file = zipfile.ZipFile
 
-        def fake_zip_file(*args, **kwargs):
+        def fake_zip_file(*args, **kwargs) -> zipfile.ZipFile:
             calls.update(kwargs)
             return real_zip_file(*args, **kwargs)
 
@@ -510,7 +511,7 @@ class ArchiveWorkerLeaseHeartbeatTests(TestCase):
         recorded = []
 
         # Instance method: patched without staticmethod, Python binds (self, job).
-        def fake_renew(worker, worker_job):
+        def fake_renew(worker: ArchiveWorker, worker_job: FsNodeArchiveJob) -> None:
             original_renew(worker, worker_job)
             recorded.append(worker_job.locked_until)
 

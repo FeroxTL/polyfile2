@@ -4,6 +4,7 @@ import io
 from datetime import timedelta
 
 from django.core.management import call_command
+from django.db import models
 from django.test import TestCase, override_settings
 from django.utils.timezone import now as tz_now
 
@@ -20,7 +21,7 @@ QUOTA_ON = override_settings(POLYFILE_QUOTA_ENABLED=True)
 STALE_AGE = timedelta(hours=2)
 
 
-def _age(instance):
+def _age(instance: models.Model) -> None:
     """Backdate ``created_at`` so the command treats the row as stale."""
     instance.__class__.objects.filter(pk=instance.pk).update(
         created_at=tz_now() - STALE_AGE,
@@ -37,7 +38,7 @@ class PurgeStaleUploadTests(TestCase):
         call_command("purge_stale_uploads", stdout=stdout, stderr=io.StringIO(), **options)
         return stdout.getvalue()
 
-    def _placeholder_file(self):
+    def _placeholder_file(self) -> FsNode:
         """A file node created by touch whose upload never started."""
         return FsNodeFileFactory(owner=self.user, size=0, object_key="")
 

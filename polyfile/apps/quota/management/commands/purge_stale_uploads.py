@@ -11,6 +11,7 @@
   removed and their node slots are returned to the quota counter.
 """
 
+from argparse import ArgumentParser
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand
@@ -23,7 +24,7 @@ from polyfile.apps.storage.models import FsNode, TempUpload
 class Command(BaseCommand):
     help = "Purge abandoned upload sessions and empty placeholder file nodes"
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("--dry-run", action="store_true", help="Report without writing")
         parser.add_argument(
             "--ttl",

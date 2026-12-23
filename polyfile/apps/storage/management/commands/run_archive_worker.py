@@ -10,17 +10,18 @@ in `management/worker_base.py` and `management/strategies.py`; this module only
 contains the archive-building domain logic.
 """
 
+import argparse
 import hashlib
 import logging
 import shutil
 import zipfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, models, transaction
 from django.utils.timezone import now
 
-from polyfile.apps.storage.archive_backend import get_archive_backend
+from polyfile.apps.storage.archive_backend import ArchiveBackend, get_archive_backend
 from polyfile.apps.storage.management.worker_base import WorkerBase
 from polyfile.apps.storage.models import FsNodeArchiveItem, FsNodeArchiveJob
 
@@ -68,7 +69,7 @@ class ArchiveWorker(WorkerBase):
         self.progress_interval = max(1, progress_interval)
         self.cancel_check_interval = max(1, cancel_check_interval)
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         """Add command-line arguments to the parser."""
         super().add_arguments(parser)
         parser.add_argument("--progress-interval", type=int, default=self.progress_interval,
@@ -76,7 +77,7 @@ class ArchiveWorker(WorkerBase):
         parser.add_argument("--cancel-check-interval", type=int, default=self.cancel_check_interval,
                             help="Entries between cancellation checks")
 
-    def _parse_options(self, options) -> None:
+    def _parse_options(self, options: dict) -> None:
         """Read worker-specific command-line options."""
         super()._parse_options(options)
         self.progress_interval = max(1, options["progress_interval"])
@@ -90,7 +91,7 @@ class ArchiveWorker(WorkerBase):
         logger.exception("Unexpected archive worker error for job %s", job.pk)
         self._fail_job(job, exc, retry=False)
 
-    def _fail_stale_jobs(self, failed_pks: list, current_time) -> None:
+    def _fail_stale_jobs(self, failed_pks: list, current_time: datetime) -> None:
         """Fail stale jobs that exhausted max attempts and drop their manifest rows."""
         with transaction.atomic():
             FsNodeArchiveJob.objects.filter(pk__in=failed_pks).update(
@@ -113,7 +114,7 @@ class ArchiveWorker(WorkerBase):
             )
         )
 
-    def _requeue_stale_jobs(self, stale_qs):
+    def _requeue_stale_jobs(self, stale_qs: models.QuerySet) -> int:
         """Return stale jobs to the pending queue with logging."""
         requeued = super()._requeue_stale_jobs(stale_qs)
         if requeued:
@@ -121,6 +122,7 @@ class ArchiveWorker(WorkerBase):
             self.stdout.write(
                 self.style.WARNING(f"Requeued {requeued} stale archive job(s)")
             )
+        return requeued
 
     def _renew_lease(self, job: FsNodeArchiveJob) -> None:
         """Renew the lease before long I/O so a slow build is never stolen.
@@ -447,7 +449,7 @@ class ArchiveWorker(WorkerBase):
         return f"archives/{job_id[:2]}/{job_id}.zip"
 
     @staticmethod
-    def _md5(backend, key: str) -> str:
+    def _md5(backend: ArchiveBackend, key: str) -> str:
         digest = hashlib.md5()
         with backend.open(key) as fileobj:
             for chunk in iter(lambda: fileobj.read(1024 * 1024), b""):
@@ -455,7 +457,7 @@ class ArchiveWorker(WorkerBase):
         return digest.hexdigest()
 
     @staticmethod
-    def _delete_archive_safely(backend, key: str) -> None:
+    def _delete_archive_safely(backend: ArchiveBackend, key: str) -> None:
         try:
             backend.delete(key)
         except OSError:

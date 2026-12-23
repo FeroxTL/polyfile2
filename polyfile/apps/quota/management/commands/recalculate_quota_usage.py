@@ -4,6 +4,9 @@ Run it by cron/systemd and manually after incidents (crashed workers, manual DB
 edits). ``--dry-run`` prints the drift without writing anything.
 """
 
+from argparse import ArgumentParser
+from collections.abc import Iterator
+
 from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db.models import QuerySet
@@ -16,7 +19,7 @@ from polyfile.apps.quota.services import calculate_usage
 class Command(BaseCommand):
     help = "Recalculate quota usage counters from FsNode rows"
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("--user", type=int, default=None, help="Recalculate a single user ID")
         parser.add_argument("--dry-run", action="store_true", help="Report drift without writing")
 
@@ -59,7 +62,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"{prefix} {changed} of {checked} user(s)"))
 
     @staticmethod
-    def _batched(queryset: QuerySet, size: int):
+    def _batched(queryset: QuerySet, size: int) -> Iterator[User]:
         """Yield users in primary-key batches to keep memory flat."""
         last_pk = 0
         while True:

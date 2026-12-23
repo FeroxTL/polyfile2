@@ -39,7 +39,7 @@ class BuildObjectKeyTests(TestCase):
             owner=self.user,
         )
 
-    def _create_file(self, name: str, parent=None):
+    def _create_file(self, name: str, parent: FsNode | None = None) -> FsNode:
         return FsNodeFileFactory(
             name=name,
             object_key="",

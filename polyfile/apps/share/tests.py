@@ -73,7 +73,7 @@ class ShareCreationTests(ShareBaseTest):
         super().setUp()
         self.other_user = UserFactory(username="other_user")
 
-    def _create_by_id(self, node_id) -> object:
+    def _create_by_id(self, node_id: uuid.UUID) -> object:
         return self.client.post(
             reverse("share-list"),
             data=json.dumps({"node_id": str(node_id)}),

@@ -5,6 +5,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.db import IntegrityError
+from django.http import HttpResponse
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -298,7 +299,7 @@ class MoveFsNodeApiTests(TestCase):
     def _url(node_id: uuid.UUID) -> str:
         return reverse("fs_node_by_id", kwargs={"node_id": node_id})
 
-    def _patch(self, node_id: uuid.UUID, body: dict | str):
+    def _patch(self, node_id: uuid.UUID, body: dict | str) -> HttpResponse:
         data = body if isinstance(body, str) else json.dumps(body)
         return self.client.patch(
             self._url(node_id),

@@ -12,7 +12,7 @@ from polyfile.apps.storage.models import FsNode, NodeAccessGrant
 
 
 class MaterializeAccessGrantsCommandTests(TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.recipient = UserFactory()
@@ -20,7 +20,10 @@ class MaterializeAccessGrantsCommandTests(TestCase):
             name="shared-root", owner=self.owner,
         )
 
-    def _grant(self, *, state, with_alias=False, link_target=None):
+    def _grant(
+        self, *, state: NodeAccessGrant.State, with_alias: bool = False,
+        link_target: FsNode | None = None,
+    ) -> NodeAccessGrant:
         grant = NodeAccessGrant.objects.create(
             node=link_target or self.target,
             user=self.recipient,
@@ -39,7 +42,7 @@ class MaterializeAccessGrantsCommandTests(TestCase):
             grant.save(update_fields=("link_node",))
         return grant
 
-    def test_creates_alias_for_accepted_grant(self):
+    def test_creates_alias_for_accepted_grant(self) -> None:
         grant = self._grant(state=NodeAccessGrant.State.ACCEPTED)
         stdout = io.StringIO()
 
@@ -53,7 +56,7 @@ class MaterializeAccessGrantsCommandTests(TestCase):
         self.assertEqual(alias.mime_type, FsNode.SYMLINK_MIME_TYPE)
         self.assertIn("Done: 1 alias(es) created", stdout.getvalue())
 
-    def test_is_idempotent(self):
+    def test_is_idempotent(self) -> None:
         grant = self._grant(state=NodeAccessGrant.State.ACCEPTED, with_alias=True)
         alias_id = grant.link_node_id
         stdout = io.StringIO()
@@ -68,7 +71,7 @@ class MaterializeAccessGrantsCommandTests(TestCase):
         )
         self.assertIn("Done: 0 alias(es) created", stdout.getvalue())
 
-    def test_skips_pending_and_unavailable_targets(self):
+    def test_skips_pending_and_unavailable_targets(self) -> None:
         pending = self._grant(state=NodeAccessGrant.State.PENDING)
         trashed_target = FsNodeDirectoryFactory(
             name="gone", owner=self.owner,

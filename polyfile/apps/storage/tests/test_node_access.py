@@ -2,6 +2,7 @@ import uuid
 from datetime import timedelta
 from unittest import mock
 
+from django.http import HttpResponse
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -25,7 +26,7 @@ from polyfile.apps.storage.node_access import (
 
 
 class NodeAccessGrantsApiTests(TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.recipient = UserFactory()
@@ -39,7 +40,9 @@ class NodeAccessGrantsApiTests(TestCase):
             parent=self.root,
         )
 
-    def _create_grant(self, *, user_id=None, role="viewer", accept=True):
+    def _create_grant(
+        self, *, user_id: int | None = None, role: str = "viewer", accept: bool = True,
+    ) -> tuple[HttpResponse, dict]:
         url = reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk})
         payload = {
             key: value
@@ -62,7 +65,7 @@ class NodeAccessGrantsApiTests(TestCase):
             self.client.force_login(self.owner)
         return response, payload
 
-    def test_owner_lists_and_creates_grants(self):
+    def test_owner_lists_and_creates_grants(self) -> None:
         self.client.force_login(self.owner)
         response, _ = self._create_grant(user_id=self.recipient.pk)
         self.assertEqual(response.status_code, 201, response.content)
@@ -78,7 +81,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(grant.role, NodeAccessGrant.Role.VIEWER)
         self.assertIsNone(grant.revoked_at)
 
-    def test_owner_can_patch_grant(self):
+    def test_owner_can_patch_grant(self) -> None:
         self.client.force_login(self.owner)
         response, _ = self._create_grant(user_id=self.recipient.pk)
         grant_id = response.json()["id"] if response.json().get("id") is not None else NodeAccessGrant.objects.get().pk
@@ -91,7 +94,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(patch_response.status_code, 200, patch_response.content)
         self.assertEqual(NodeAccessGrant.objects.get().role, NodeAccessGrant.Role.EDITOR)
 
-    def test_recipient_cannot_manage_grant_api(self):
+    def test_recipient_cannot_manage_grant_api(self) -> None:
         self.client.force_login(self.owner)
         response, _ = self._create_grant(user_id=self.recipient.pk)
         grant_id = (
@@ -107,7 +110,7 @@ class NodeAccessGrantsApiTests(TestCase):
         )
         self.assertEqual(self.client.delete(url).status_code, 404)
 
-    def test_group_id_is_rejected(self):
+    def test_group_id_is_rejected(self) -> None:
         self.client.force_login(self.owner)
         url = reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk})
         response = self.client.post(
@@ -118,7 +121,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(NodeAccessGrant.objects.exists())
 
-    def test_recipient_has_inherited_read_access(self):
+    def test_recipient_has_inherited_read_access(self) -> None:
         self.client.force_login(self.owner)
         response, _ = self._create_grant(user_id=self.recipient.pk)
         self.assertEqual(response.status_code, 201, response.content)
@@ -140,14 +143,14 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(child_response.json()["ancestors"], [{"id": str(self.root.pk), "name": "shared-root"}])
         self.assertTrue(is_read_access(self.recipient, self.subdir))
 
-    def test_foreign_node_is_not_found(self):
+    def test_foreign_node_is_not_found(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.get(
             reverse("fs_node_by_id", kwargs={"node_id": self.root.pk}),
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_expires_at_is_no_longer_accepted(self):
+    def test_expires_at_is_no_longer_accepted(self) -> None:
         self.client.force_login(self.owner)
         url = reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk})
         response = self.client.post(
@@ -158,7 +161,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(NodeAccessGrant.objects.exists())
 
-    def test_owner_can_share_by_username(self):
+    def test_owner_can_share_by_username(self) -> None:
         self.client.force_login(self.owner)
         url = reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk})
         response = self.client.post(
@@ -169,7 +172,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(NodeAccessGrant.objects.get().user, self.recipient)
 
-    def test_unknown_username_is_rejected(self):
+    def test_unknown_username_is_rejected(self) -> None:
         self.client.force_login(self.owner)
         url = reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk})
         response = self.client.post(
@@ -180,7 +183,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(NodeAccessGrant.objects.exists())
 
-    def test_outgoing_grants_include_node_and_owner(self):
+    def test_outgoing_grants_include_node_and_owner(self) -> None:
         self.client.force_login(self.owner)
         self._create_grant(user_id=self.recipient.pk)
         response = self.client.get(reverse("node_access_grants_outgoing"))
@@ -191,7 +194,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(items[0]["owner"], self.owner.full_name)
         self.assertEqual(items[0]["recipient_user"], self.recipient.full_name)
 
-    def test_incoming_grants_include_node_and_owner(self):
+    def test_incoming_grants_include_node_and_owner(self) -> None:
         self.client.force_login(self.owner)
         self._create_grant(user_id=self.recipient.pk)
         self.client.force_login(self.recipient)
@@ -203,7 +206,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(items[0]["owner"], self.owner.full_name)
 
 
-    def test_revoke_all_tears_down_everyone(self):
+    def test_revoke_all_tears_down_everyone(self) -> None:
         self.client.force_login(self.owner)
         editor_response, _ = self._create_grant(user_id=self.recipient.pk, role="editor")
         self.assertEqual(editor_response.status_code, 201, editor_response.content)
@@ -241,7 +244,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertTrue(NodeAccessGrant.objects.filter(state=NodeAccessGrant.State.DECLINED).exists())
         self.assertFalse(FsNode.active.filter(pk=self.root.pk, type=FsNode.TypeChoices.SYMLINK).exists())
 
-    def test_revoke_all_on_foreign_node_removes_nothing(self):
+    def test_revoke_all_on_foreign_node_removes_nothing(self) -> None:
         self.client.force_login(self.recipient)
         response = self.client.delete(
             reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk}),
@@ -249,7 +252,7 @@ class NodeAccessGrantsApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["removed"], 0)
 
-    def test_node_grants_listing_shows_only_active(self):
+    def test_node_grants_listing_shows_only_active(self) -> None:
         self.client.force_login(self.owner)
         self._create_grant(user_id=self.recipient.pk)  # accepted
         pending_user = UserFactory()
@@ -293,7 +296,7 @@ class NodeAccessGrantsApiTests(TestCase):
         )
 
     @override_settings(POLYFILE_SHARING_OFFER_TTL_DAYS=0)
-    def test_expired_offer_hidden_from_node_grants_listing(self):
+    def test_expired_offer_hidden_from_node_grants_listing(self) -> None:
         self.client.force_login(self.owner)
         response, _ = self._create_grant(user_id=self.recipient.pk, accept=False)
         self.assertEqual(response.status_code, 201, response.content)
@@ -305,7 +308,7 @@ class NodeAccessGrantsApiTests(TestCase):
 
 
 class NodeAccessUnitTests(TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.other = UserFactory()
@@ -314,11 +317,11 @@ class NodeAccessUnitTests(TestCase):
             name="child", owner=self.owner, parent=self.root,
         )
 
-    def test_owner_access(self):
+    def test_owner_access(self) -> None:
         access = get_node_access(self.owner, self.root.pk)
         self.assertEqual(access.role, "owner")
 
-    def test_topmost_root_boundary(self):
+    def test_topmost_root_boundary(self) -> None:
         grant = NodeAccessGrant.objects.create(
             node=self.child,
             user=self.other,
@@ -336,7 +339,7 @@ class NodeAccessUnitTests(TestCase):
 class NodeAccessConsentApiTests(TestCase):
     """Consent flow: pending offers, accept/decline/leave, revoke and offer TTL."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.recipient = UserFactory()
@@ -344,7 +347,7 @@ class NodeAccessConsentApiTests(TestCase):
             name="shared-root", owner=self.owner,
         )
 
-    def _offer(self, *, accept=False):
+    def _offer(self, *, accept: bool = False) -> str:
         self.client.force_login(self.owner)
         response = self.client.post(
             reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk}),
@@ -357,28 +360,28 @@ class NodeAccessConsentApiTests(TestCase):
             self._act(grant_id, "accept")
         return grant_id
 
-    def _act(self, grant_id, action):
+    def _act(self, grant_id: str, action: str) -> HttpResponse:
         self.client.force_login(self.recipient)
         return self.client.post(reverse(
             "node_access_grant_action",
             kwargs={"grant_id": grant_id, "action": action},
         ))
 
-    def _incoming(self, **params):
+    def _incoming(self, **params) -> HttpResponse:
         self.client.force_login(self.recipient)
         return self.client.get(reverse("node_access_grants"), params)
 
-    def _outgoing(self, **params):
+    def _outgoing(self, **params) -> HttpResponse:
         self.client.force_login(self.owner)
         return self.client.get(reverse("node_access_grants"), params)
 
-    def _node_response(self):
+    def _node_response(self) -> HttpResponse:
         self.client.force_login(self.recipient)
         return self.client.get(
             reverse("fs_node_by_id", kwargs={"node_id": self.root.pk}),
         )
 
-    def test_pending_offer_does_not_grant_access(self):
+    def test_pending_offer_does_not_grant_access(self) -> None:
         grant_id = self._offer()
         self.assertEqual(NodeAccessGrant.objects.get(pk=grant_id).state, "pending")
 
@@ -388,7 +391,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["status"], "pending")
 
-    def test_accept_gives_access_and_updates_state(self):
+    def test_accept_gives_access_and_updates_state(self) -> None:
         grant_id = self._offer()
         response = self._act(grant_id, "accept")
         self.assertEqual(response.status_code, 200, response.content)
@@ -396,7 +399,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertTrue(NodeAccessGrant.objects.get(pk=grant_id).is_active)
         self.assertEqual(self._node_response().status_code, 200)
 
-    def test_accept_rolls_back_when_alias_creation_fails(self):
+    def test_accept_rolls_back_when_alias_creation_fails(self) -> None:
         """A failed alias creation must not leave an accepted offer without its alias."""
 
         grant_id = self._offer()
@@ -411,7 +414,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(grant.state, NodeAccessGrant.State.PENDING)
         self.assertIsNone(grant.link_node_id)
 
-    def test_revoke_rolls_back_when_alias_deletion_fails(self):
+    def test_revoke_rolls_back_when_alias_deletion_fails(self) -> None:
         """A failed alias deletion must not leave the offer revoked with its alias around."""
 
         grant_id = self._offer(accept=True)
@@ -428,7 +431,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertIsNone(grant.revoked_at)
         self.assertIsNotNone(grant.link_node_id)
 
-    def test_leave_rolls_back_when_alias_deletion_fails(self):
+    def test_leave_rolls_back_when_alias_deletion_fails(self) -> None:
         """A failed alias deletion must not leave the offer marked left with its alias around."""
 
         grant_id = self._offer(accept=True)
@@ -443,7 +446,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(grant.state, NodeAccessGrant.State.ACCEPTED)
         self.assertIsNotNone(grant.link_node_id)
 
-    def test_decline_keeps_access_absent_and_owner_sees_declined(self):
+    def test_decline_keeps_access_absent_and_owner_sees_declined(self) -> None:
         grant_id = self._offer()
         self.assertEqual(self._act(grant_id, "decline").status_code, 200)
         self.assertEqual(self._node_response().status_code, 404)
@@ -451,7 +454,7 @@ class NodeAccessConsentApiTests(TestCase):
         outgoing = self._outgoing(direction="outgoing")
         self.assertEqual(outgoing.json()["items"][0]["status"], "declined")
 
-    def test_reoffer_after_decline_returns_pending(self):
+    def test_reoffer_after_decline_returns_pending(self) -> None:
         grant_id = self._offer()
         self._act(grant_id, "decline")
         grant = NodeAccessGrant.objects.get(pk=grant_id)
@@ -467,7 +470,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(grant.state, "pending")
         self.assertIsNone(grant.revoked_at)
 
-    def test_reoffer_after_left_returns_pending_and_recreates_alias(self):
+    def test_reoffer_after_left_returns_pending_and_recreates_alias(self) -> None:
         grant_id = self._offer(accept=True)
         alias_id = NodeAccessGrant.objects.get(pk=grant_id).link_node_id
         self.assertIsNotNone(alias_id)
@@ -495,7 +498,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertTrue(FsNode.objects.filter(pk=grant.link_node_id).exists())
 
     @override_settings(POLYFILE_SHARING_OFFER_TTL_DAYS=1)
-    def test_reoffer_refreshes_the_offer_ttl(self):
+    def test_reoffer_refreshes_the_offer_ttl(self) -> None:
         """Re-sending an old offer must not produce an already-expired one."""
 
         grant_id = self._offer()
@@ -517,7 +520,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual([item["id"] for item in offers], [grant_id])
 
     @override_settings(POLYFILE_SHARING_OFFER_TTL_DAYS=1)
-    def test_accepting_an_expired_offer_is_rejected(self):
+    def test_accepting_an_expired_offer_is_rejected(self) -> None:
         grant_id = self._offer()
         NodeAccessGrant.objects.filter(pk=grant_id).update(
             created_at=timezone.now() - timedelta(days=2),
@@ -530,7 +533,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(grant.state, "pending")
         self.assertIsNone(grant.link_node_id)
 
-    def test_leave_marks_grant_left(self):
+    def test_leave_marks_grant_left(self) -> None:
         grant_id = self._offer(accept=True)
         self.assertEqual(self._node_response().status_code, 200)
 
@@ -542,7 +545,7 @@ class NodeAccessConsentApiTests(TestCase):
         outgoing = self._outgoing(direction="outgoing", status="left")
         self.assertEqual(outgoing.json()["items"][0]["status"], "left")
 
-    def test_revoke_removes_access_and_is_visible_to_owner(self):
+    def test_revoke_removes_access_and_is_visible_to_owner(self) -> None:
         grant_id = self._offer(accept=True)
 
         self.client.force_login(self.owner)
@@ -560,7 +563,7 @@ class NodeAccessConsentApiTests(TestCase):
         incoming = self._incoming(direction="incoming", status="revoked")
         self.assertEqual(incoming.json()["items"], [])
 
-    def test_reoffer_after_revoke_returns_pending(self):
+    def test_reoffer_after_revoke_returns_pending(self) -> None:
         grant_id = self._offer(accept=True)
         self.client.force_login(self.owner)
         self.client.delete(f"/api/v1/fs-node/{self.root.pk}/access-grants/{grant_id}/")
@@ -575,7 +578,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(grant.state, "pending")
         self.assertIsNone(grant.revoked_at)
 
-    def test_patch_pending_offer_updates_role(self):
+    def test_patch_pending_offer_updates_role(self) -> None:
         grant_id = self._offer()
         self.client.force_login(self.owner)
         response = self.client.patch(
@@ -589,7 +592,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(grant.state, NodeAccessGrant.State.PENDING)
         self.assertFalse(grant.is_active)
 
-    def test_patch_revoked_grant_is_rejected(self):
+    def test_patch_revoked_grant_is_rejected(self) -> None:
         grant_id = self._offer(accept=True)
         self.client.force_login(self.owner)
         self.client.delete(
@@ -606,7 +609,7 @@ class NodeAccessConsentApiTests(TestCase):
             NodeAccessGrant.Role.VIEWER,
         )
 
-    def test_delete_pending_cancels_offer(self):
+    def test_delete_pending_cancels_offer(self) -> None:
         grant_id = self._offer()
         self.client.force_login(self.owner)
         response = self.client.delete(
@@ -618,7 +621,7 @@ class NodeAccessConsentApiTests(TestCase):
         pending = self._incoming(direction="incoming", status="pending")
         self.assertEqual(pending.json()["items"], [])
 
-    def test_grant_on_file_is_rejected(self):
+    def test_grant_on_file_is_rejected(self) -> None:
         file_node = FsNodeFileFactory(
             name="report.txt", owner=self.owner,
         )
@@ -631,7 +634,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(NodeAccessGrant.objects.exists())
 
-    def test_trashed_folder_hides_offer_and_access_until_restore(self):
+    def test_trashed_folder_hides_offer_and_access_until_restore(self) -> None:
         grant_id = self._offer(accept=True)
         trash_service.trash_fs_node(self.owner, self.root.pk)
 
@@ -656,7 +659,7 @@ class NodeAccessConsentApiTests(TestCase):
         self.assertIsNotNone(grant.link_node_id)
         self.assertTrue(FsNode.objects.filter(pk=grant.link_node_id).exists())
 
-    def test_owner_is_visible_in_current(self):
+    def test_owner_is_visible_in_current(self) -> None:
         self._offer(accept=True)
         payload = self._node_response().json()
         self.assertEqual(payload["current"]["owner"], self.owner.full_name)
@@ -671,13 +674,13 @@ class NodeAccessConsentApiTests(TestCase):
 class NodeAccessLimitsTests(TestCase):
     """Server-side offer ceilings: per pair, per recipient and per day."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.recipient = UserFactory()
         self.other_recipient = UserFactory()
 
-    def _offer_to(self, recipient, *, node=None):
+    def _offer_to(self, recipient: User, *, node: FsNode | None = None) -> HttpResponse:
         node = node or FsNodeDirectoryFactory(
             name=f"dir-{uuid.uuid4().hex}",
             owner=self.owner,
@@ -690,7 +693,7 @@ class NodeAccessLimitsTests(TestCase):
         return response
 
     @override_settings(POLYFILE_SHARING_MAX_PENDING_PER_PAIR=2)
-    def test_pair_limit(self):
+    def test_pair_limit(self) -> None:
         self.client.force_login(self.owner)
         self.assertEqual(self._offer_to(self.recipient).status_code, 201)
         self.assertEqual(self._offer_to(self.recipient).status_code, 201)
@@ -698,7 +701,7 @@ class NodeAccessLimitsTests(TestCase):
         self.assertEqual(fourth.status_code, 400, fourth.content)
 
     @override_settings(POLYFILE_SHARING_MAX_PENDING_PER_RECIPIENT=2)
-    def test_recipient_limit(self):
+    def test_recipient_limit(self) -> None:
         self.client.force_login(self.owner)
         self.assertEqual(self._offer_to(self.recipient).status_code, 201)
         self.assertEqual(self._offer_to(self.recipient).status_code, 201)
@@ -706,7 +709,7 @@ class NodeAccessLimitsTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
 
     @override_settings(POLYFILE_SHARING_MAX_PENDING_PER_DAY=1)
-    def test_daily_limit(self):
+    def test_daily_limit(self) -> None:
         self.client.force_login(self.owner)
         self.assertEqual(self._offer_to(self.recipient).status_code, 201)
         response = self._offer_to(self.other_recipient)
@@ -714,7 +717,7 @@ class NodeAccessLimitsTests(TestCase):
         self.assertIn("daily limit", response.json()["detail"])
 
     @override_settings(POLYFILE_SHARING_MAX_PENDING_PER_DAY=1)
-    def test_reoffer_counts_against_the_daily_limit(self):
+    def test_reoffer_counts_against_the_daily_limit(self) -> None:
         """A decline/re-offer loop must not bypass the daily ceiling."""
 
         self.client.force_login(self.owner)
@@ -739,7 +742,7 @@ class NodeAccessLimitsTests(TestCase):
         self.assertIn("daily limit", again.json()["detail"])
 
     @override_settings(POLYFILE_SHARING_OFFER_TTL_DAYS=0)
-    def test_expired_offer_is_hidden_and_visible_to_owner(self):
+    def test_expired_offer_is_hidden_and_visible_to_owner(self) -> None:
         self.client.force_login(self.owner)
         response = self._offer_to(self.recipient)
         self.assertEqual(response.status_code, 201, response.content)
@@ -769,7 +772,7 @@ class NodeAccessRestrictionsTests(TestCase):
 
     NEUTRAL_DETAIL = "This user can not receive sharing offers"
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.recipient = UserFactory()
@@ -777,7 +780,7 @@ class NodeAccessRestrictionsTests(TestCase):
             name="shared-root", owner=self.owner,
         )
 
-    def _offer(self):
+    def _offer(self) -> HttpResponse:
         self.client.force_login(self.owner)
         return self.client.post(
             reverse("node_access_grants_by_node", kwargs={"node_id": self.root.pk}),
@@ -785,14 +788,14 @@ class NodeAccessRestrictionsTests(TestCase):
             content_type="application/json",
         )
 
-    def _accept(self, grant_id):
+    def _accept(self, grant_id: str) -> HttpResponse:
         self.client.force_login(self.recipient)
         return self.client.post(reverse(
             "node_access_grant_action",
             kwargs={"grant_id": grant_id, "action": "accept"},
         ))
 
-    def _block(self, blocker, blocked_user):
+    def _block(self, blocker: User, blocked_user: User) -> HttpResponse:
         self.client.force_login(blocker)
         return self.client.post(
             reverse("me_blocks"),
@@ -800,7 +803,7 @@ class NodeAccessRestrictionsTests(TestCase):
             content_type="application/json",
         )
 
-    def _who_can_share(self, user, value):
+    def _who_can_share(self, user: User, value: str) -> HttpResponse:
         self.client.force_login(user)
         return self.client.patch(
             reverse("me_settings_privacy"),
@@ -808,7 +811,7 @@ class NodeAccessRestrictionsTests(TestCase):
             content_type="application/json",
         )
 
-    def test_who_can_share_nobody_rejects_offers(self):
+    def test_who_can_share_nobody_rejects_offers(self) -> None:
         self.assertEqual(
             self._who_can_share(self.recipient, "nobody").status_code, 200,
         )
@@ -816,13 +819,13 @@ class NodeAccessRestrictionsTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertEqual(response.json()["detail"], self.NEUTRAL_DETAIL)
 
-    def test_blocked_sender_receives_neutral_answer(self):
+    def test_blocked_sender_receives_neutral_answer(self) -> None:
         self.assertEqual(self._block(self.recipient, self.owner).status_code, 201)
         response = self._offer()
         self.assertEqual(response.status_code, 400, response.content)
         self.assertEqual(response.json()["detail"], self.NEUTRAL_DETAIL)
 
-    def test_block_tears_down_access_in_both_directions(self):
+    def test_block_tears_down_access_in_both_directions(self) -> None:
         # Owner -> recipient: one accepted grant, one pending offer.
         offer_response = self._offer()
         self.assertEqual(self._accept(offer_response.json()["id"]).status_code, 200)
@@ -870,7 +873,7 @@ class NodeAccessRestrictionsTests(TestCase):
             content_type="application/json",
         ).status_code, 400)
 
-    def test_block_rolls_back_when_the_teardown_fails(self):
+    def test_block_rolls_back_when_the_teardown_fails(self) -> None:
         """A failed teardown must not leave a block that skips it on retry."""
 
         with mock.patch(
@@ -885,7 +888,7 @@ class NodeAccessRestrictionsTests(TestCase):
             ).exists(),
         )
 
-    def test_unblock_does_not_restore_access(self):
+    def test_unblock_does_not_restore_access(self) -> None:
         grant_id = self._offer().json()["id"]
         self.assertEqual(self._accept(grant_id).status_code, 200)
         self.assertEqual(self._block(self.owner, self.recipient).status_code, 201)
@@ -910,14 +913,14 @@ class NodeAccessRestrictionsTests(TestCase):
 class SharingDisabledTests(TestCase):
     """The feature flag hides the sharing API behind 404."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.storage = TEST_STORAGE_KEY
         self.owner = UserFactory()
         self.root = FsNodeDirectoryFactory(
             name="shared-root", owner=self.owner,
         )
 
-    def test_endpoints_answer_404(self):
+    def test_endpoints_answer_404(self) -> None:
         self.client.force_login(self.owner)
         self.assertEqual(
             self.client.get(reverse("node_access_grants")).status_code, 404,
@@ -931,7 +934,7 @@ class SharingDisabledTests(TestCase):
             404,
         )
 
-    def test_recipient_actions_answer_404(self):
+    def test_recipient_actions_answer_404(self) -> None:
         """A stale offer must not be acceptable while the feature is off."""
 
         recipient = UserFactory()

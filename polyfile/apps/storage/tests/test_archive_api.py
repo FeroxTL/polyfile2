@@ -21,7 +21,7 @@ from polyfile.apps.storage.factories import (
     FsNodeFileFactory,
     use_storage,
 )
-from polyfile.apps.storage.models import FsNodeArchiveJob
+from polyfile.apps.storage.models import FsNode, FsNodeArchiveJob
 from polyfile.apps.storage.utils import remove_fs_node
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
@@ -71,9 +71,9 @@ class ArchiveApiTestBase(TestCase):
         self,
         name: str,
         content: bytes,
-        parent,
+        parent: FsNode,
         relative_path: str | None = None,
-    ):
+    ) -> FsNode:
         relative_path = relative_path or name
         path = Path(self.source_dir.name, relative_path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,7 +98,7 @@ class ArchiveApiTestBase(TestCase):
     def _archive_path(self, job: FsNodeArchiveJob) -> Path:
         return Path(self.archive_dir.name, job.archive_key)
 
-    def _zip_content(self, response) -> bytes:
+    def _zip_content(self, response: FileResponse) -> bytes:
         return b"".join(response.streaming_content)
 
 

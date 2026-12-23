@@ -11,7 +11,7 @@ class CustomLoginView(LoginView):
     title = _('Log in')
     action_title = _('Log in')
 
-    def get_context_data(self, **kwargs):
+    def get_context_data(self, **kwargs) -> dict:
         """Extra context data for login form."""
         if self.request.user.is_authenticated:
             kwargs['username'] = self.request.user.username

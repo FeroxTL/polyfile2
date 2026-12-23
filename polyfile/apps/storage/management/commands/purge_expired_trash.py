@@ -9,6 +9,8 @@ This command only *marks* expired entries for deletion (creates
 ``run_deletion_worker``.
 """
 
+import argparse
+
 from django.core.management.base import BaseCommand
 
 from polyfile.apps.storage.trash_service import (
@@ -20,14 +22,14 @@ from polyfile.apps.storage.trash_service import (
 class Command(BaseCommand):
     help = "Create deletion jobs for trash entries past their TTL and clean up scaffolding"
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.add_argument(
             "--no-reap",
             action="store_true",
             help="Do not remove childless retained scaffolding directories",
         )
 
-    def handle(self, *args, **options):
+    def handle(self, *args, **options) -> None:
         created = enqueue_expired_trash_purges()
         self.stdout.write(f"Enqueued {created} trash purge job(s)")
 

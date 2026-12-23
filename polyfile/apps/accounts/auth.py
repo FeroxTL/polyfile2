@@ -133,10 +133,13 @@ class ApiKeyCsrfExemptionMiddleware:
     Must be listed before ``django.middleware.csrf.CsrfViewMiddleware``.
     """
 
-    def __init__(self, get_response):
+    def __init__(
+        self,
+        get_response: Callable[[HttpRequest], HttpResponseBase],
+    ) -> None:
         self.get_response = get_response
 
-    def __call__(self, request):
+    def __call__(self, request: HttpRequest) -> HttpResponseBase:
         if _extract_token(request) is not None:
             request._dont_enforce_csrf_checks = True
         return self.get_response(request)

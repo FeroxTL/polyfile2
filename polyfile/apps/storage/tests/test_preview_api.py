@@ -80,7 +80,7 @@ class FsNodePreviewApiTests(TestCase):
         )
 
     @staticmethod
-    def _url(node_id, variant: str = "thumb") -> str:
+    def _url(node_id: uuid.UUID, variant: str = "thumb") -> str:
         return reverse("fs_node_preview", kwargs={"node_id": node_id, "variant": variant})
 
     def test_anonymous_is_unauthorized(self) -> None:

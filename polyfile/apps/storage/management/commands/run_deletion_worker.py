@@ -28,6 +28,7 @@ in `management/worker_base.py` and `management/strategies.py`; this module only
 contains the deletion domain logic.
 """
 
+import argparse
 import time
 from collections import defaultdict
 from datetime import timedelta
@@ -87,7 +88,7 @@ class DeletionWorker(WorkerBase):
         self.trash_sweep_interval: int = 300
         self._last_trash_sweep: float = 0.0
 
-    def add_arguments(self, parser) -> None:
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         """Add command-line arguments to the parser."""
         super().add_arguments(parser)
         parser.add_argument("--batch-size", type=int, default=100, help="Number of nodes to process per batch")
@@ -104,7 +105,7 @@ class DeletionWorker(WorkerBase):
             help="Seconds between expired-trash sweeps (0 disables the sweep)",
         )
 
-    def _parse_options(self, options) -> None:
+    def _parse_options(self, options: dict) -> None:
         """Read worker-specific command-line options."""
         super()._parse_options(options)
         self.batch_size = options["batch_size"]

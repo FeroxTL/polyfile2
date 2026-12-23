@@ -1,5 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
+from django.db.models import QuerySet
+from django.http import HttpRequest
 from django.utils.timezone import now
 from django.utils.translation import gettext as _
 
@@ -72,7 +74,7 @@ class ApiKeyAdmin(admin.ModelAdmin):
     actions = ("revoke",)
 
     @admin.action(description="Revoke selected API keys")
-    def revoke(self, request, queryset) -> None:
+    def revoke(self, request: HttpRequest, queryset: QuerySet) -> None:
         """Mark selected keys as revoked."""
         updated = queryset.filter(revoked_at__isnull=True).update(
             revoked_at=now(),

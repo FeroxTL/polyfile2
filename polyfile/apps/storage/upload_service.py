@@ -10,6 +10,7 @@ import tempfile
 import uuid
 from datetime import datetime
 from pathlib import PurePosixPath
+from typing import BinaryIO
 
 from django.core.files.utils import validate_file_name
 from django.db import transaction
@@ -49,7 +50,7 @@ def _build_object_key(fs_node: FsNode, suffix: str | None = None) -> str:
     return str(validate_file_name(str(filename), allow_relative_path=True))
 
 
-def _compute_metadata(fileobj) -> tuple[int, str, str]:
+def _compute_metadata(fileobj: BinaryIO) -> tuple[int, str, str]:
     """Return (size, md5_hex, mime_type) for a seekable file object."""
     fileobj.seek(0)
     digest = hashlib.md5()
