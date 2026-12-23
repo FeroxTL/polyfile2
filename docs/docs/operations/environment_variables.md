@@ -70,18 +70,30 @@ the user-storage backends so they keep a separate lifecycle and access policy.
 
 ## Previews
 
-Preview thumbnails are lazily generated into a local cache and served from
-preview endpoints; busy generations answer `423 Locked` with `Retry-After`.
+Preview thumbnails are lazily generated and served from preview endpoints;
+busy generations answer `423 Locked` with `Retry-After`. Generated files are
+stored by the active `PreviewBackend` (local disk by default, S3-compatible
+bucket optionally, or a custom class).
 
-| Variable                             | Type   | Default                        | Description                                                                                                                                        |
-|--------------------------------------|--------|--------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
-| `POLYFILE_PREVIEW_ENABLED`           | `bool` | `True`                         | Master switch for preview generation and endpoints.                                                                                                |
-| `POLYFILE_PREVIEW_DIR`               | `path` | `<POLYFILE_DATA_DIR>/previews` | Local cache directory for generated WebP previews (node-local, never a user storage backend).                                                      |
-| `POLYFILE_PREVIEW_TTL`               | `str`  | `10d`                          | Previews unused for longer than this are removed by `purge_expired_previews`.                                                                      |
-| `POLYFILE_PREVIEW_CACHE_MAX_BYTES`   | `str`  | `0`                            | Total cache cap in binary units (`1GB`); `0` disables eviction.                                                                                    |
-| `POLYFILE_PREVIEW_MAX_CONCURRENT`    | `int`  | `10`                           | Maximum simultaneous preview generations per host; extra requests get `423` instead of starting another ffmpeg/Pillow job. `0` disables the limit. |
-| `POLYFILE_PREVIEW_VIDEO_ENABLED`     | `bool` | `False`                        | Enable video thumbnails (requires `ffmpeg` in `PATH`).                                                                                             |
-| `POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH` | `str`  | `ffmpeg`                       | Name or path of the ffmpeg binary used for video thumbnails.                                                                                       |
+| Variable                                | Type   | Default                        | Description                                                                                                                                        |
+|-----------------------------------------|--------|--------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `POLYFILE_PREVIEW_ENABLED`              | `bool` | `True`                         | Master switch for preview generation and endpoints.                                                                                                |
+| `POLYFILE_PREVIEW_DIR`                  | `path` | `<POLYFILE_DATA_DIR>/previews` | Local cache directory for the `local` backend (and host-local lock slots/temp files; never a user storage backend).                                |
+| `POLYFILE_PREVIEW_BACKEND`              | `str`  | `local`                        | Active backend: `local`, `s3`, or a dotted path to a custom `PreviewBackend` subclass.                                                             |
+| `POLYFILE_PREVIEW_TTL`                  | `str`  | `10d`                          | Previews unused for longer than this are removed by `purge_expired_previews`.                                                                      |
+| `POLYFILE_PREVIEW_CACHE_MAX_BYTES`      | `str`  | `0`                            | Total cache cap in binary units (`1GB`); `0` disables eviction.                                                                                    |
+| `POLYFILE_PREVIEW_MAX_CONCURRENT`       | `int`  | `10`                           | Maximum simultaneous preview generations per host; extra requests get `423` instead of starting another ffmpeg/Pillow job. `0` disables the limit. |
+| `POLYFILE_PREVIEW_VIDEO_ENABLED`        | `bool` | `False`                        | Enable video thumbnails (requires `ffmpeg` in `PATH`).                                                                                             |
+| `POLYFILE_PREVIEW_VIDEO_FFMPEG_PATH`    | `str`  | `ffmpeg`                       | Name or path of the ffmpeg binary used for video thumbnails.                                                                                       |
+| `POLYFILE_PREVIEW_S3_BUCKET`            | `str`  | empty                          | Required for the built-in `s3` backend (`polyfile[s3]` extra).                                                                                     |
+| `POLYFILE_PREVIEW_S3_PREFIX`            | `str`  | `previews/`                    | Key prefix inside the bucket (`<prefix><variant>/<content_key>.webp`).                                                                             |
+| `POLYFILE_PREVIEW_S3_REGION`            | `str`  | empty                          | Region; empty uses the boto3 default chain.                                                                                                        |
+| `POLYFILE_PREVIEW_S3_ENDPOINT_URL`      | `str`  | empty                          | Custom S3 endpoint (MinIO, Ceph RGW, etc.); empty uses AWS.                                                                                        |
+| `POLYFILE_PREVIEW_S3_ACCESS_KEY_ID`     | `str`  | empty                          | Static access key; empty uses the boto3 default chain (env/IAM profile).                                                                           |
+| `POLYFILE_PREVIEW_S3_SECRET_ACCESS_KEY` | `str`  | empty                          | Static secret key paired with `POLYFILE_PREVIEW_S3_ACCESS_KEY_ID`.                                                                                 |
+| `POLYFILE_PREVIEW_S3_ADDRESSING_STYLE`  | `str`  | `auto`                         | `auto`, `path` (usually needed for MinIO), or `virtual`.                                                                                           |
+| `POLYFILE_PREVIEW_S3_REDIRECT`          | `bool` | `False`                        | `False` streams bytes through Django; `True` answers with a presigned GET redirect.                                                                |
+| `POLYFILE_PREVIEW_S3_URL_TTL`           | `str`  | `1h`                           | Lifetime of presigned GET URLs when `POLYFILE_PREVIEW_S3_REDIRECT=true`.                                                                           |
 
 ## Trash
 

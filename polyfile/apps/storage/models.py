@@ -112,7 +112,7 @@ class PreviewEntry(models.Model, StandardModelType["PreviewEntry"]):
     size = models.PositiveBigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     last_accessed_at = models.DateTimeField(default=now, db_index=True)
-    backend = models.CharField(max_length=32, default="local", db_index=True)
+    backend = models.CharField(max_length=255, default="local", db_index=True)
 
     class Meta:
         verbose_name = "Preview entry"
@@ -126,6 +126,28 @@ class PreviewEntry(models.Model, StandardModelType["PreviewEntry"]):
 
     def __str__(self) -> str:
         return f"Preview {self.variant}:{self.content_key} ({self.backend})"
+
+
+class PreviewGenerationLease(models.Model, StandardModelType["PreviewGenerationLease"]):
+    """Cross-host single-flight lease for one preview key/variant pair."""
+
+    content_key = models.CharField(max_length=64)
+    variant = models.CharField(max_length=16)
+    token = models.UUIDField(default=uuid.uuid4)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        verbose_name = "Preview generation lease"
+        verbose_name_plural = "Preview generation leases"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["content_key", "variant"],
+                name="uniq_preview_generation_lease",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"PreviewLease {self.variant}:{self.content_key}"
 
 
 class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):

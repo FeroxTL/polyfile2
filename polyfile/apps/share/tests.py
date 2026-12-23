@@ -26,7 +26,7 @@ from polyfile.apps.storage.factories import (
     use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode
+from polyfile.apps.storage.models import FsNode, PreviewGenerationLease
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
 
@@ -692,9 +692,12 @@ class SharePreviewTests(ShareBaseTest):
 
     def test_share_preview_while_generating_returns_locked(self) -> None:
         self.client.logout()
-        lock_path = self.preview_dir / "thumb" / f"{'p' * 32}.webp.lock"
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path.write_text("busy")
+        lease = PreviewGenerationLease.objects.create(
+            content_key="p" * 32,
+            variant="thumb",
+            token=uuid.uuid4(),
+            expires_at=now() + timedelta(minutes=5),
+        )
 
         response = self.client.get(self._preview_url())
 
@@ -705,7 +708,7 @@ class SharePreviewTests(ShareBaseTest):
         )
         self.assertEqual(response["Cache-Control"], "no-store")
 
-        lock_path.unlink()
+        lease.delete()
         retry = self.client.get(self._preview_url())
         self.assertEqual(retry.status_code, 200)
         retry.close()

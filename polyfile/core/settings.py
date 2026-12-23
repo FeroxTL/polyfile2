@@ -362,6 +362,21 @@ DIRECTORY_ARCHIVE_RETRY_AFTER = env.int('DIRECTORY_ARCHIVE_RETRY_AFTER', 2)
 # cleaned by the ``purge_expired_previews`` management command.
 POLYFILE_PREVIEW_ENABLED = env.bool('POLYFILE_PREVIEW_ENABLED', True)
 POLYFILE_PREVIEW_DIR = Path(env.str('POLYFILE_PREVIEW_DIR', str(DATA_DIR / 'previews')))
+# Active preview storage: built-in alias (``local``, ``s3``) or a dotted path
+# to a ``PreviewBackend`` subclass.
+POLYFILE_PREVIEW_BACKEND = env.str('POLYFILE_PREVIEW_BACKEND', 'local')
+# Built-in S3 backend (boto3, optional ``polyfile[s3]`` extra). Used only when
+# ``POLYFILE_PREVIEW_BACKEND=s3``; old entries with ``backend="local"`` still
+# purge through the built-in local backend.
+POLYFILE_PREVIEW_S3_BUCKET = env.str('POLYFILE_PREVIEW_S3_BUCKET', '')
+POLYFILE_PREVIEW_S3_PREFIX = env.str('POLYFILE_PREVIEW_S3_PREFIX', 'previews/')
+POLYFILE_PREVIEW_S3_REGION = env.str('POLYFILE_PREVIEW_S3_REGION', '')
+POLYFILE_PREVIEW_S3_ENDPOINT_URL = env.str('POLYFILE_PREVIEW_S3_ENDPOINT_URL', '')
+POLYFILE_PREVIEW_S3_ACCESS_KEY_ID = env.str('POLYFILE_PREVIEW_S3_ACCESS_KEY_ID', '')
+POLYFILE_PREVIEW_S3_SECRET_ACCESS_KEY = env.str('POLYFILE_PREVIEW_S3_SECRET_ACCESS_KEY', '')
+POLYFILE_PREVIEW_S3_ADDRESSING_STYLE = env.str('POLYFILE_PREVIEW_S3_ADDRESSING_STYLE', 'auto')
+POLYFILE_PREVIEW_S3_REDIRECT = env.bool('POLYFILE_PREVIEW_S3_REDIRECT', False)
+POLYFILE_PREVIEW_S3_URL_TTL = parse_duration(env.str('POLYFILE_PREVIEW_S3_URL_TTL', '1h'))
 # Entries not used for longer than the TTL are deleted by the purge command.
 POLYFILE_PREVIEW_TTL = parse_duration(env.str('POLYFILE_PREVIEW_TTL', '10d'))
 # Total cache cap in bytes (binary units, e.g. "1GB"); 0 disables the cap.

@@ -2,6 +2,7 @@
 
 import tempfile
 import uuid
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 from unittest import mock
@@ -19,7 +20,7 @@ from polyfile.apps.storage.factories import (
     use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode
+from polyfile.apps.storage.models import FsNode, PreviewGenerationLease
 from polyfile.apps.storage.preview_backends import PreviewRedirect
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
@@ -155,9 +156,12 @@ class FsNodePreviewApiTests(TestCase):
         self.assertEqual(self.client.get(self._url(self.image_node.pk)).status_code, 404)
 
     def test_busy_preview_returns_locked_with_retry_after(self) -> None:
-        lock_path = self.preview_dir / "thumb" / f"{'a' * 32}.webp.lock"
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path.write_text("busy")
+        lease = PreviewGenerationLease.objects.create(
+            content_key="a" * 32,
+            variant="thumb",
+            token=uuid.uuid4(),
+            expires_at=now() + timedelta(minutes=5),
+        )
 
         response = self.client.get(self._url(self.image_node.pk))
 
@@ -169,7 +173,7 @@ class FsNodePreviewApiTests(TestCase):
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response.json()["error_id"], "PreviewNotReady")
 
-        lock_path.unlink()
+        lease.delete()
         retry = self.client.get(self._url(self.image_node.pk))
         self.assertEqual(retry.status_code, 200)
         retry.close()

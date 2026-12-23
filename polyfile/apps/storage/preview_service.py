@@ -14,24 +14,28 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
 
 from django import http
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+from django.db import DatabaseError, IntegrityError, transaction
 from django.http import HttpRequest
 from django.http.response import HttpResponseBase
 from django.utils import timezone
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from polyfile.apps.storage.models import FsNode, PreviewEntry
+from polyfile.apps.storage.models import FsNode, PreviewEntry, PreviewGenerationLease
 from polyfile.apps.storage.preview_backends import (
-    LocalPreviewBackend,
     PreviewBackend,
     PreviewRedirect,
     PreviewResource,
     PreviewStream,
+    backend_identifier,
+    resolve_preview_backend_class,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,8 +57,9 @@ Image.MAX_IMAGE_PIXELS = 100_000_000
 
 WEBP_QUALITY = 85
 
-# Single-flight generation: per-preview lock file (``O_EXCL``); a second
-# request returns ``PreviewNotReady`` immediately instead of polling.
+# Single-flight generation: a per-key DB lease is held during generation. A
+# second request returns ``PreviewNotReady`` immediately instead of polling;
+# leases older than this are taken over (crashed workers).
 LOCK_STALE_SECONDS = 600.0
 
 # Host-local concurrency cap uses numbered slot lock files in this directory.
@@ -79,15 +84,19 @@ class PreviewNotReady(Exception):
 
 
 def preview_root() -> Path:
-    """Local directory that holds host-local preview state (locks, slots)."""
+    """Local directory that holds host-local preview state (slots, temp)."""
     return Path(settings.POLYFILE_PREVIEW_DIR)
 
 
-def get_preview_backend(name: str = LocalPreviewBackend.name) -> PreviewBackend:
-    """Return the preview storage backend registered under ``name``."""
-    if name == LocalPreviewBackend.name:
-        return LocalPreviewBackend()
-    raise ValueError(f"Unknown preview backend: {name!r}")
+def get_preview_backend(name: str | None = None) -> PreviewBackend:
+    """Return the active preview backend or the one identified by ``name``.
+
+    ``name`` is a built-in alias (``local``, ``s3``) or a dotted path to a
+    ``PreviewBackend`` subclass; ``PreviewEntry.backend`` uses the same
+    identifiers.
+    """
+    identifier = name or settings.POLYFILE_PREVIEW_BACKEND
+    return resolve_preview_backend_class(identifier)()
 
 
 def content_key(fs_node: FsNode) -> str:
@@ -95,11 +104,6 @@ def content_key(fs_node: FsNode) -> str:
     if fs_node.md5:
         return fs_node.md5
     return f"{fs_node.pk}_{int(fs_node.modified_at.timestamp())}"
-
-
-def preview_lock_path(content_key: str, variant: str) -> Path:
-    """Host-local single-flight lock file for one content key/variant pair."""
-    return preview_root() / variant / f"{content_key}.webp.lock"
 
 
 def is_previewable(fs_node: FsNode) -> bool:
@@ -216,7 +220,7 @@ def _get_cached(backend: PreviewBackend, key: str, variant: str) -> PreviewResou
         size = backend.size(name)
     except OSError:
         return None
-    _index_entry(key, variant, backend.name, size)
+    _index_entry(key, variant, backend_identifier(backend), size)
     resource = backend.get(name)
     if resource is None:
         PreviewEntry.objects.filter(content_key=key, variant=variant).delete()
@@ -261,28 +265,64 @@ def _acquire_slot() -> Path | None:
     raise PreviewNotReady("All preview generation slots are busy.")
 
 
+def _acquire_lease(key: str, variant: str) -> str | None:
+    """Acquire a cross-host generation lease.
+
+    Returns the owner token on success, an empty string when the database is
+    unavailable (fail-open), or ``None`` when another worker holds the lease.
+    """
+    now = timezone.now()
+    token = str(uuid.uuid4())
+    expires_at = now + timedelta(seconds=LOCK_STALE_SECONDS)
+    try:
+        with transaction.atomic():
+            PreviewGenerationLease.objects.create(
+                content_key=key,
+                variant=variant,
+                token=token,
+                expires_at=expires_at,
+            )
+        return token
+    except IntegrityError:
+        updated = PreviewGenerationLease.objects.filter(
+            content_key=key,
+            variant=variant,
+            expires_at__lte=now,
+        ).update(token=token, expires_at=expires_at)
+        return token if updated else None
+    except DatabaseError:
+        logger.warning("Preview lease unavailable; generating without it", exc_info=True)
+        return ""
+
+
+def _release_lease(key: str, variant: str, token: str) -> None:
+    if not token:
+        return
+    try:
+        PreviewGenerationLease.objects.filter(
+            content_key=key,
+            variant=variant,
+            token=token,
+        ).delete()
+    except DatabaseError:
+        logger.warning("Could not release preview lease", exc_info=True)
+
+
 def _generate_with_lock(
     fs_node: FsNode,
     variant: str,
     key: str,
     backend: PreviewBackend,
 ) -> PreviewResource | None:
-    """Generate one preview once, even under concurrent requests."""
+    """Generate one preview once, across hosts (lease) and locally (slots)."""
     name = backend.object_name(key, variant)
-    lock_file = preview_lock_path(key, variant)
-    lock_file.parent.mkdir(parents=True, exist_ok=True)
-    if not _try_acquire(lock_file):
-        if _lock_is_stale(lock_file):
-            lock_file.unlink(missing_ok=True)
-            acquired = _try_acquire(lock_file)
-        else:
-            acquired = False
-        if not acquired:
-            cached = _get_cached(backend, key, variant)
-            if cached is not None:
-                # Another process just finished generating it.
-                return cached
-            raise PreviewNotReady("Preview is being generated.")
+    lease = _acquire_lease(key, variant)
+    if lease is None:
+        cached = _get_cached(backend, key, variant)
+        if cached is not None:
+            # Another worker just finished generating it.
+            return cached
+        raise PreviewNotReady("Preview is being generated.")
 
     slot = None
     try:
@@ -300,12 +340,12 @@ def _generate_with_lock(
             except OSError:
                 logger.warning("Could not store preview %s", name, exc_info=True)
                 return None
-        _index_entry(key, variant, backend.name, size)
+        _index_entry(key, variant, backend_identifier(backend), size)
         return backend.get(name)
     finally:
         if slot is not None:
             slot.unlink(missing_ok=True)
-        lock_file.unlink(missing_ok=True)
+        _release_lease(key, variant, lease)
 
 
 def _generate(fs_node: FsNode, variant: str, dest: Path) -> bool:
@@ -464,7 +504,7 @@ def _delete_entry(entry: PreviewEntry, dry_run: bool) -> bool:
     """Delete the object and the index row; ``False`` keeps the row for retry."""
     try:
         backend = get_preview_backend(entry.backend)
-    except ValueError:
+    except ImproperlyConfigured:
         logger.warning(
             "Preview entry %s references unknown backend %r",
             entry.pk,
@@ -527,10 +567,12 @@ def purge_expired_previews(
         kept = remaining
 
     backend = get_preview_backend()
+    active_identifier = backend_identifier(backend)
     indexed_source = entries if dry_run else kept
     indexed_names = {
         backend.object_name(entry.content_key, entry.variant)
         for entry in indexed_source
+        if entry.backend == active_identifier
     }
     stray_removed, stray_bytes = backend.remove_stray_files(
         variants=set(PREVIEW_VARIANTS),

@@ -9,7 +9,9 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from unittest import mock
 
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
+from django.db import DatabaseError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
@@ -22,11 +24,18 @@ from polyfile.apps.storage.factories import (
     use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode, PreviewEntry
+from polyfile.apps.storage.models import (
+    FsNode,
+    PreviewEntry,
+    PreviewGenerationLease,
+)
 from polyfile.apps.storage.preview_backends import (
+    LocalPreviewBackend,
     PreviewBackend,
     PreviewRedirect,
     PreviewStream,
+    backend_identifier,
+    resolve_preview_backend_class,
 )
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
@@ -68,6 +77,9 @@ class FakePreviewBackend(PreviewBackend):
 
     def size(self, name: str) -> int:
         return len(self.objects[name])
+
+
+FAKE_BACKEND_ID = f"{FakePreviewBackend.__module__}.{FakePreviewBackend.__qualname__}"
 
 
 class PreviewServiceTests(TestCase):
@@ -311,7 +323,7 @@ class PreviewServiceTests(TestCase):
             self.assertEqual(fake.objects[name], data)
             self.assertFalse(self._preview_file("7" * 32).exists())
             entry = PreviewEntry.objects.get(content_key="7" * 32, variant="thumb")
-            self.assertEqual(entry.backend, "fake")
+            self.assertEqual(entry.backend, FAKE_BACKEND_ID)
             self.assertEqual(entry.size, len(data))
 
             PreviewEntry.objects.filter(pk=entry.pk).update(
@@ -333,11 +345,14 @@ class PreviewServiceTests(TestCase):
         self.assertIsInstance(resource, PreviewRedirect)
         self.assertEqual(resource.url, f"https://preview.test/thumb/{'6' * 32}.webp")
 
-    def test_busy_key_lock_raises_not_ready_without_waiting(self) -> None:
+    def test_busy_lease_raises_not_ready_without_waiting(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
-        lock_path = preview_service.preview_lock_path("a" * 32, "thumb")
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path.write_text("busy")
+        PreviewGenerationLease.objects.create(
+            content_key="a" * 32,
+            variant="thumb",
+            token=uuid.uuid4(),
+            expires_at=timezone.now() + timedelta(minutes=5),
+        )
 
         with (
             mock.patch.object(preview_service, "_generate") as generate,
@@ -349,18 +364,70 @@ class PreviewServiceTests(TestCase):
         generate.assert_not_called()
         sleep.assert_not_called()
 
-    def test_stale_key_lock_is_replaced(self) -> None:
+    def test_stale_lease_is_taken_over_and_released(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
-        lock_path = preview_service.preview_lock_path("a" * 32, "thumb")
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path.write_text("stale")
-        old = time.time() - preview_service.LOCK_STALE_SECONDS - 10
-        os.utime(lock_path, (old, old))
+        PreviewGenerationLease.objects.create(
+            content_key="a" * 32,
+            variant="thumb",
+            token=uuid.uuid4(),
+            expires_at=timezone.now() - timedelta(seconds=1),
+        )
 
         stream = self._open_preview(node, "thumb")
         stream.close()
 
-        self.assertFalse(lock_path.exists())
+        self.assertFalse(PreviewGenerationLease.objects.exists())
+
+    def test_release_lease_ignores_foreign_token(self) -> None:
+        token = uuid.uuid4()
+        PreviewGenerationLease.objects.create(
+            content_key="a" * 32,
+            variant="thumb",
+            token=token,
+            expires_at=timezone.now() + timedelta(minutes=5),
+        )
+
+        preview_service._release_lease("a" * 32, "thumb", str(uuid.uuid4()))
+        self.assertTrue(PreviewGenerationLease.objects.filter(token=token).exists())
+
+        preview_service._release_lease("a" * 32, "thumb", str(token))
+        self.assertFalse(PreviewGenerationLease.objects.exists())
+
+    def test_lease_failure_fails_open(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
+
+        with (
+            mock.patch.object(
+                PreviewGenerationLease.objects,
+                "create",
+                side_effect=DatabaseError("locked"),
+            ),
+            self.assertLogs(preview_service.logger, level="WARNING") as logs,
+        ):
+            stream = self._open_preview(node, "thumb")
+            with stream:
+                self.assertTrue(stream.read().startswith(b"RIFF"))
+
+        self.assertIn("Preview lease unavailable", "\n".join(logs.output))
+        self.assertFalse(PreviewGenerationLease.objects.exists())
+
+    def test_external_backend_resolution_and_identifier(self) -> None:
+        self.assertEqual(backend_identifier(LocalPreviewBackend()), "local")
+        self.assertEqual(backend_identifier(FakePreviewBackend()), FAKE_BACKEND_ID)
+        self.assertIs(resolve_preview_backend_class(FAKE_BACKEND_ID), FakePreviewBackend)
+        with override_settings(POLYFILE_PREVIEW_BACKEND=FAKE_BACKEND_ID):
+            self.assertIsInstance(
+                preview_service.get_preview_backend(),
+                FakePreviewBackend,
+            )
+
+    def test_unknown_or_invalid_backend_is_rejected(self) -> None:
+        for identifier in ("missing", "no.such.Backend", "builtins.dict"):
+            with (
+                self.subTest(identifier=identifier),
+                self.assertRaises(ImproperlyConfigured),
+            ):
+                resolve_preview_backend_class(identifier)
 
     def test_generation_slots_bound_concurrency(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
@@ -372,8 +439,7 @@ class PreviewServiceTests(TestCase):
         with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=1):
             with self.assertRaises(preview_service.PreviewNotReady):
                 preview_service.get_preview(node, "thumb")
-            key_lock = preview_service.preview_lock_path("a" * 32, "thumb")
-            self.assertFalse(key_lock.exists())
+            self.assertFalse(PreviewGenerationLease.objects.exists())
             slot.unlink()
             stream = self._open_preview(node, "thumb")
             stream.close()

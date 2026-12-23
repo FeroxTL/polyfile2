@@ -12,6 +12,7 @@ requires-python = ">=3.11"
 # uv.lock (see `make lock-check`). Do not use `==` here unless the upstream
 # package is unmaintained and has no usable newer release.
 dependencies = [
+    "boto3-stubs~=1.45.7",
     "django<=5.2.20,<6.0",
     # [ipware] extra — axes resolves the client IP via django-ipware, even with
     # AXES_BEHIND_PROXY=False (see AXES_IPWARE_* in core/settings.py).
@@ -36,6 +37,7 @@ classifiers = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4"]
+s3 = ["boto3>=1.35,<2"]
 
 [project.scripts]
 polyfile = "polyfile.__main__:main"
@@ -81,6 +83,7 @@ lint.ignore = [
 # Versions are pinned by uv.lock; do not pin here unless a tool needs it.
 [dependency-groups]
 dev = [
+    "boto3>=1.35,<2",
     "build",
     "coverage",
     "django-debug-toolbar",
