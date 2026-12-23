@@ -4,6 +4,7 @@ import tempfile
 import uuid
 from io import BytesIO
 from pathlib import Path
+from unittest import mock
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -19,6 +20,7 @@ from polyfile.apps.storage.factories import (
 )
 from polyfile.apps.storage.handler import fs_storages
 from polyfile.apps.storage.models import FsNode
+from polyfile.apps.storage.preview_backends import PreviewRedirect
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
 
@@ -101,6 +103,16 @@ class FsNodePreviewApiTests(TestCase):
         response = self.client.get(self._url(self.image_node.pk))
         response.close()
         self.assertTrue((self.preview_dir / "thumb" / f"{'a' * 32}.webp").is_file())
+
+    def test_redirect_resource_returns_redirect(self) -> None:
+        url = f"https://preview.test/thumb/{'a' * 32}.webp"
+        with mock.patch.object(
+            preview_service, "get_preview", return_value=PreviewRedirect(url),
+        ):
+            response = self.client.get(self._url(self.image_node.pk))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], url)
 
     def test_etag_match_returns_not_modified(self) -> None:
         first = self.client.get(self._url(self.image_node.pk))

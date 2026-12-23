@@ -276,7 +276,7 @@ def public_share_preview(
         return _error("This share is not active anymore.")
 
     try:
-        path = preview_service.get_preview(node, variant)
+        response = preview_service.preview_response(request, node, variant)
     except preview_service.PreviewNotReady:
         response = http.HttpResponse(
             "Preview is being generated.",
@@ -286,20 +286,8 @@ def public_share_preview(
         response["Retry-After"] = str(preview_service.PREVIEW_RETRY_AFTER_SECONDS)
         response["Cache-Control"] = "no-store"
         return response
-    if path is None:
+    if response is None:
         return _error("Preview is not available.")
-
-    etag = f'"{preview_service.content_key(node)}"'
-    headers = {
-        "Cache-Control": "private, max-age=86400",
-        "ETag": etag,
-    }
-    if request.headers.get("If-None-Match") == etag:
-        return http.HttpResponseNotModified(headers=headers)
-
-    response = http.FileResponse(path.open("rb"), content_type="image/webp")
-    for name, value in headers.items():
-        response[name] = value
     return response
 
 

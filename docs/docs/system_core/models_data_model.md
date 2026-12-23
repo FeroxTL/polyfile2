@@ -40,6 +40,9 @@ A replacement (`replace: true` on touch) reuses the existing `FsNode` and refres
 ### PendingObjectDeletion
 `PendingObjectDeletion` is a durable outbox for physical objects whose database rows are already gone or no longer referenced. The [deletion worker](recursive_deletion_background_jobs.md) drains it in batches and records failures in `attempts` and `last_error` for retries. Entries are created when recursive deletion removes file nodes and when a replaced file switches to a fresh object key.
 
+### PreviewEntry
+`PreviewEntry` is the sidecar index of generated preview files (`content_key`, `variant`, `size`, `created_at`, `last_accessed_at`, `backend`, unique on `content_key` + `variant`). Previews are content-addressed, regenerable derived data stored through a `PreviewBackend` (`LocalPreviewBackend` by default); the table is not a foreign-key link to `FsNode` because several nodes with identical content share one cached preview. `purge_expired_previews` uses `last_accessed_at` and `size` for TTL/LRU cleanup and removes the object through the backend named in the row.
+
 ### NodeAccessGrant
 `NodeAccessGrant` implements user-to-user sharing of directories (distinct from the public, token-based sharing in `apps/share`). The recipient of an accepted grant gets a navigation-only `FsNode` symlink ("alias") in their own tree; the grant remains the single source of authorization.
 

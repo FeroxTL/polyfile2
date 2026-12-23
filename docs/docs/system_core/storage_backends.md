@@ -82,7 +82,7 @@ Consequences worth remembering:
 
 ### Node-local data: previews and archives
 
-Previews (`POLYFILE_PREVIEW_DIR`) and built archives (`ARCHIVE_ROOT`) live on the local disk of the machine that produced them. Both are derived data: previews are regenerated on demand, archives are rebuilt by the archive worker.
+Previews (`POLYFILE_PREVIEW_DIR`) and built archives (`ARCHIVE_ROOT`) live on the local disk of the machine that produced them. Both are derived data: previews are regenerated on demand, archives are rebuilt by the archive worker. Preview files are written through a `PreviewBackend` (`polyfile/apps/storage/preview_backends.py`; `LocalPreviewBackend` stores `<variant>/<content_key>.webp` under `POLYFILE_PREVIEW_DIR`). A `PreviewEntry` row per object (content key, variant, size, `last_accessed_at`, backend) drives `purge_expired_previews`; cache hits update `last_accessed_at` (throttled), and the local backend additionally cleans unindexed stray files (`*.part`, `*.lock`, legacy files without index rows).
 
 On a single application node this is invisible. With several app nodes:
 

@@ -99,6 +99,35 @@ class PendingObjectDeletion(models.Model, StandardModelType["PendingObjectDeleti
         return StorageObjectRef(self.storage_key, self.object_key)
 
 
+class PreviewEntry(models.Model, StandardModelType["PreviewEntry"]):
+    """Index of generated preview files stored in a preview backend.
+
+    Previews are content-addressed and regenerable: the row is only a cache
+    index used for cleanup (TTL/LRU) and for locating the object in the
+    backend that produced it.
+    """
+
+    content_key = models.CharField(max_length=64)
+    variant = models.CharField(max_length=16)
+    size = models.PositiveBigIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_accessed_at = models.DateTimeField(default=now, db_index=True)
+    backend = models.CharField(max_length=32, default="local", db_index=True)
+
+    class Meta:
+        verbose_name = "Preview entry"
+        verbose_name_plural = "Preview entries"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["content_key", "variant"],
+                name="uniq_preview_entry",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Preview {self.variant}:{self.content_key} ({self.backend})"
+
+
 class AbstractFsNode(models.Model, StandardModelType['AbstractFsNode']):
     """Base fields for ancestors."""
     # Real DB column that stores the object key inside the selected storage.

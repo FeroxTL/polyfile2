@@ -22,7 +22,12 @@ from polyfile.apps.storage.factories import (
     use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode
+from polyfile.apps.storage.models import FsNode, PreviewEntry
+from polyfile.apps.storage.preview_backends import (
+    PreviewBackend,
+    PreviewRedirect,
+    PreviewStream,
+)
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
 
@@ -31,6 +36,38 @@ def jpeg_bytes(width: int = 2000, height: int = 1500, color: str = "red") -> byt
     buffer = BytesIO()
     Image.new("RGB", (width, height), color).save(buffer, "JPEG")
     return buffer.getvalue()
+
+
+class FakePreviewBackend(PreviewBackend):
+    """In-memory backend proving the service does not depend on local disk."""
+
+    name = "fake"
+
+    def __init__(self, url_prefix: str | None = None) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.url_prefix = url_prefix
+
+    def get(self, name: str):
+        data = self.objects.get(name)
+        if data is None:
+            return None
+        if self.url_prefix is not None:
+            return PreviewRedirect(f"{self.url_prefix}/{name}")
+        return PreviewStream(BytesIO(data))
+
+    def save(self, name: str, content) -> int:
+        data = content.read()
+        self.objects[name] = data
+        return len(data)
+
+    def delete(self, name: str) -> None:
+        self.objects.pop(name, None)
+
+    def exists(self, name: str) -> bool:
+        return name in self.objects
+
+    def size(self, name: str) -> int:
+        return len(self.objects[name])
 
 
 class PreviewServiceTests(TestCase):
@@ -74,58 +111,85 @@ class PreviewServiceTests(TestCase):
             md5=md5,
         )
 
+    def _preview_file(self, key: str, variant: str = "thumb") -> Path:
+        return self.preview_dir / variant / f"{key}.webp"
+
+    def _open_preview(self, fs_node: FsNode, variant: str = "thumb"):
+        resource = preview_service.get_preview(fs_node, variant)
+        self.assertIsInstance(resource, PreviewStream)
+        return resource.stream
+
     def test_thumb_is_downscaled_webp(self) -> None:
         node = self._make_file(content=jpeg_bytes(2000, 1500), md5="a" * 32)
 
-        path = preview_service.get_preview(node, "thumb")
+        stream = self._open_preview(node, "thumb")
 
-        self.assertIsNotNone(path)
-        with Image.open(path) as img:
+        with stream, Image.open(stream) as img:
             self.assertEqual(img.format, "WEBP")
             self.assertLessEqual(max(img.size), 256)
 
     def test_medium_keeps_aspect_ratio(self) -> None:
         node = self._make_file(content=jpeg_bytes(4000, 1000), md5="b" * 32)
 
-        path = preview_service.get_preview(node, "medium")
+        stream = self._open_preview(node, "medium")
 
-        with Image.open(path) as img:
+        with stream, Image.open(stream) as img:
             self.assertEqual(img.size, (1920, 480))
 
     def test_small_image_is_not_upscaled(self) -> None:
         node = self._make_file(content=jpeg_bytes(100, 80), md5="c" * 32)
 
-        path = preview_service.get_preview(node, "thumb")
+        stream = self._open_preview(node, "thumb")
 
-        with Image.open(path) as img:
+        with stream, Image.open(stream) as img:
             self.assertEqual(img.size, (100, 80))
 
     def test_cache_hit_does_not_regenerate(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="d" * 32)
-        first = preview_service.get_preview(node, "thumb")
+        with self._open_preview(node, "thumb"):
+            pass
 
         with mock.patch.object(preview_service, "_generate", wraps=preview_service._generate) as generate:
-            second = preview_service.get_preview(node, "thumb")
+            stream = self._open_preview(node, "thumb")
+            with stream:
+                self.assertTrue(stream.read().startswith(b"RIFF"))
 
-        self.assertEqual(first, second)
         generate.assert_not_called()
 
-    def test_cache_hit_bumps_mtime(self) -> None:
+    def test_cache_hit_updates_last_accessed_at(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="e" * 32)
-        path = preview_service.get_preview(node, "thumb")
-        old_mtime = path.stat().st_mtime
-        os.utime(path, (old_mtime - 1000, old_mtime - 1000))
+        with self._open_preview(node, "thumb"):
+            pass
+        old = timezone.now() - timedelta(hours=1)
+        PreviewEntry.objects.filter(content_key="e" * 32, variant="thumb").update(
+            last_accessed_at=old,
+        )
 
-        preview_service.get_preview(node, "thumb")
+        with self._open_preview(node, "thumb"):
+            pass
 
-        self.assertGreater(path.stat().st_mtime, old_mtime - 1000)
+        entry = PreviewEntry.objects.get(content_key="e" * 32, variant="thumb")
+        self.assertGreater(entry.last_accessed_at, old)
+
+    def test_cache_hit_touch_is_throttled(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="e" * 32)
+        with self._open_preview(node, "thumb"):
+            pass
+        entry = PreviewEntry.objects.get(content_key="e" * 32, variant="thumb")
+        stamp = entry.last_accessed_at
+
+        with self._open_preview(node, "thumb"):
+            pass
+
+        entry.refresh_from_db()
+        self.assertEqual(entry.last_accessed_at, stamp)
 
     def test_content_key_prefers_md5(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="f" * 32)
         self.assertEqual(preview_service.content_key(node), "f" * 32)
         self.assertEqual(
-            preview_service.preview_path(node, "thumb"),
-            self.preview_dir / "thumb" / f"{'f' * 32}.webp",
+            preview_service.get_preview_backend().object_name("f" * 32, "thumb"),
+            f"thumb/{'f' * 32}.webp",
         )
 
     def test_content_key_falls_back_to_node_and_timestamp(self) -> None:
@@ -135,14 +199,20 @@ class PreviewServiceTests(TestCase):
 
     def test_replaced_content_gets_new_key(self) -> None:
         node = self._make_file(content=jpeg_bytes(2000, 1500, "red"), md5="1" * 32)
-        preview_service.get_preview(node, "thumb")
+        with self._open_preview(node, "thumb"):
+            pass
         node.md5 = "2" * 32
         node.save(update_fields=["md5"])
 
-        path = preview_service.get_preview(node, "thumb")
+        with self._open_preview(node, "thumb"):
+            pass
 
-        self.assertEqual(path.name, f"{'2' * 32}.webp")
-        self.assertTrue((self.preview_dir / "thumb" / f"{'1' * 32}.webp").exists())
+        self.assertTrue(self._preview_file("1" * 32).is_file())
+        self.assertTrue(self._preview_file("2" * 32).is_file())
+        self.assertEqual(
+            set(PreviewEntry.objects.values_list("content_key", flat=True)),
+            {"1" * 32, "2" * 32},
+        )
 
     def test_non_image_is_not_previewable(self) -> None:
         node = self._make_file(name="notes.txt", content=b"hello", mime_type="text/plain")
@@ -167,6 +237,7 @@ class PreviewServiceTests(TestCase):
         node = self._make_file(content=b"not an image", mime_type="image/jpeg")
         self.assertIsNone(preview_service.get_preview(node, "thumb"))
         self.assertFalse(list(self.preview_dir.glob("thumb/*")))
+        self.assertFalse(PreviewEntry.objects.exists())
 
     def test_oversized_source_is_skipped(self) -> None:
         node = self._make_file(content=jpeg_bytes(100, 100), md5="a" * 32)
@@ -183,9 +254,9 @@ class PreviewServiceTests(TestCase):
         Image.new("RGBA", (500, 500), (255, 0, 0, 128)).save(buffer, "PNG")
         node = self._make_file(name="icon.png", content=buffer.getvalue(), mime_type="image/png")
 
-        path = preview_service.get_preview(node, "thumb")
+        stream = self._open_preview(node, "thumb")
 
-        with Image.open(path) as img:
+        with stream, Image.open(stream) as img:
             self.assertEqual(img.mode, "RGBA")
 
     def test_variants_include_all_sizes(self) -> None:
@@ -195,11 +266,77 @@ class PreviewServiceTests(TestCase):
             ("thumb", "small", "medium", "large"),
         )
 
+    def test_legacy_file_is_indexed_on_cache_hit(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="9" * 32)
+        path = self._preview_file("9" * 32)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"legacy")
+
+        with mock.patch.object(preview_service, "_generate") as generate:
+            stream = self._open_preview(node, "thumb")
+            with stream:
+                self.assertEqual(stream.read(), b"legacy")
+
+        generate.assert_not_called()
+        entry = PreviewEntry.objects.get(content_key="9" * 32, variant="thumb")
+        self.assertEqual(entry.size, 6)
+        self.assertEqual(entry.backend, "local")
+
+    def test_missing_object_with_index_entry_regenerates(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="8" * 32)
+        PreviewEntry.objects.create(
+            content_key="8" * 32,
+            variant="thumb",
+            size=999,
+            backend="local",
+        )
+
+        stream = self._open_preview(node, "thumb")
+
+        with stream:
+            self.assertTrue(stream.read().startswith(b"RIFF"))
+        entry = PreviewEntry.objects.get(content_key="8" * 32, variant="thumb")
+        self.assertEqual(entry.size, self._preview_file("8" * 32).stat().st_size)
+        self.assertNotEqual(entry.size, 999)
+
+    def test_service_uses_preview_backend(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="7" * 32)
+        fake = FakePreviewBackend()
+        name = fake.object_name("7" * 32, "thumb")
+
+        with mock.patch.object(preview_service, "get_preview_backend", return_value=fake):
+            stream = self._open_preview(node, "thumb")
+            with stream:
+                data = stream.read()
+            self.assertEqual(fake.objects[name], data)
+            self.assertFalse(self._preview_file("7" * 32).exists())
+            entry = PreviewEntry.objects.get(content_key="7" * 32, variant="thumb")
+            self.assertEqual(entry.backend, "fake")
+            self.assertEqual(entry.size, len(data))
+
+            PreviewEntry.objects.filter(pk=entry.pk).update(
+                last_accessed_at=timezone.now() - timedelta(days=30),
+            )
+            stats = preview_service.purge_expired_previews()
+
+        self.assertEqual(stats.ttl_removed, 1)
+        self.assertNotIn(name, fake.objects)
+        self.assertFalse(PreviewEntry.objects.filter(pk=entry.pk).exists())
+
+    def test_backend_get_can_return_redirect(self) -> None:
+        node = self._make_file(content=jpeg_bytes(), md5="6" * 32)
+        fake = FakePreviewBackend(url_prefix="https://preview.test")
+
+        with mock.patch.object(preview_service, "get_preview_backend", return_value=fake):
+            resource = preview_service.get_preview(node, "thumb")
+
+        self.assertIsInstance(resource, PreviewRedirect)
+        self.assertEqual(resource.url, f"https://preview.test/thumb/{'6' * 32}.webp")
+
     def test_busy_key_lock_raises_not_ready_without_waiting(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
-        path = preview_service.preview_path(node, "thumb")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path = path.with_name(path.name + ".lock")
+        lock_path = preview_service.preview_lock_path("a" * 32, "thumb")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path.write_text("busy")
 
         with (
@@ -214,16 +351,15 @@ class PreviewServiceTests(TestCase):
 
     def test_stale_key_lock_is_replaced(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
-        path = preview_service.preview_path(node, "thumb")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        lock_path = path.with_name(path.name + ".lock")
+        lock_path = preview_service.preview_lock_path("a" * 32, "thumb")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path.write_text("stale")
         old = time.time() - preview_service.LOCK_STALE_SECONDS - 10
         os.utime(lock_path, (old, old))
 
-        result = preview_service.get_preview(node, "thumb")
+        stream = self._open_preview(node, "thumb")
+        stream.close()
 
-        self.assertIsNotNone(result)
         self.assertFalse(lock_path.exists())
 
     def test_generation_slots_bound_concurrency(self) -> None:
@@ -236,12 +372,11 @@ class PreviewServiceTests(TestCase):
         with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=1):
             with self.assertRaises(preview_service.PreviewNotReady):
                 preview_service.get_preview(node, "thumb")
-            key_lock = preview_service.preview_path(node, "thumb")
-            self.assertFalse(key_lock.with_name(key_lock.name + ".lock").exists())
+            key_lock = preview_service.preview_lock_path("a" * 32, "thumb")
+            self.assertFalse(key_lock.exists())
             slot.unlink()
-            result = preview_service.get_preview(node, "thumb")
-
-        self.assertIsNotNone(result)
+            stream = self._open_preview(node, "thumb")
+            stream.close()
 
     def test_slot_is_held_during_generation_and_released(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
@@ -255,9 +390,9 @@ class PreviewServiceTests(TestCase):
 
         with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=1), \
                 mock.patch.object(preview_service, "_generate", side_effect=generate):
-            result = preview_service.get_preview(node, "thumb")
+            stream = self._open_preview(node, "thumb")
+            stream.close()
 
-        self.assertIsNotNone(result)
         self.assertEqual(seen, [["slot-0.lock"]])
         self.assertFalse((slots_dir / "slot-0.lock").exists())
 
@@ -268,9 +403,8 @@ class PreviewServiceTests(TestCase):
         (slots_dir / "slot-0.lock").write_text("busy")
 
         with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=0):
-            result = preview_service.get_preview(node, "thumb")
-
-        self.assertIsNotNone(result)
+            stream = self._open_preview(node, "thumb")
+            stream.close()
 
     def test_stale_slot_is_replaced(self) -> None:
         node = self._make_file(content=jpeg_bytes(), md5="a" * 32)
@@ -282,9 +416,9 @@ class PreviewServiceTests(TestCase):
         os.utime(slot, (old, old))
 
         with override_settings(POLYFILE_PREVIEW_MAX_CONCURRENT=1):
-            result = preview_service.get_preview(node, "thumb")
+            stream = self._open_preview(node, "thumb")
+            stream.close()
 
-        self.assertIsNotNone(result)
         self.assertFalse(slot.exists())
 
 
@@ -344,10 +478,10 @@ class VideoPreviewTests(TestCase):
         with mock.patch.object(preview_service.shutil, "which", return_value="/usr/bin/ffmpeg"), \
                 mock.patch.object(preview_service, "_extract_frame", side_effect=fake_extract), \
                 mock.patch.object(preview_service, "_probe_offset_seconds", return_value=5.0):
-            path = preview_service.get_preview(self.node, "thumb")
+            resource = preview_service.get_preview(self.node, "thumb")
 
-        self.assertIsNotNone(path)
-        with Image.open(path) as img:
+        self.assertIsInstance(resource, PreviewStream)
+        with resource.stream, Image.open(resource.stream) as img:
             self.assertEqual(img.format, "WEBP")
             self.assertLessEqual(max(img.size), 256)
 
@@ -381,7 +515,7 @@ class VideoPreviewTests(TestCase):
 
 @override_settings(POLYFILE_PREVIEW_TTL=timedelta(days=10), POLYFILE_PREVIEW_CACHE_MAX_BYTES=0)
 class PurgePreviewsTests(TestCase):
-    """Tests for purge_expired_previews (TTL sweep, LRU cap, stray files)."""
+    """Tests for purge_expired_previews (TTL/LRU via index, stray files)."""
 
     def setUp(self) -> None:
         self.preview_dir = Path(self.enterContext(tempfile.TemporaryDirectory())) / "previews"
@@ -390,11 +524,36 @@ class PurgePreviewsTests(TestCase):
         self.addCleanup(override.disable)
         (self.preview_dir / "thumb").mkdir(parents=True)
 
-    def _add(self, name: str, size: int = 100, age: timedelta = timedelta(0)) -> Path:
-        path = self.preview_dir / "thumb" / name
+    def _raw_file(
+        self,
+        name: str,
+        size: int = 100,
+        age: timedelta = timedelta(0),
+        variant: str = "thumb",
+    ) -> Path:
+        path = self.preview_dir / variant / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"x" * size)
         mtime = (timezone.now() - age).timestamp()
         os.utime(path, (mtime, mtime))
+        return path
+
+    def _add(
+        self,
+        key: str,
+        size: int = 100,
+        age: timedelta = timedelta(0),
+        variant: str = "thumb",
+    ) -> Path:
+        """Create an indexed preview (file + PreviewEntry row)."""
+        path = self._raw_file(f"{key}.webp", size=size, age=age, variant=variant)
+        PreviewEntry.objects.create(
+            content_key=key,
+            variant=variant,
+            size=size,
+            backend="local",
+            last_accessed_at=timezone.now() - age,
+        )
         return path
 
     def test_nothing_to_purge(self) -> None:
@@ -404,8 +563,8 @@ class PurgePreviewsTests(TestCase):
         self.assertEqual(stats.bytes_freed, 0)
 
     def test_expired_entries_are_removed(self) -> None:
-        expired = self._add("old.webp", size=100, age=timedelta(days=11))
-        fresh = self._add("new.webp", size=200, age=timedelta(days=1))
+        expired = self._add("old", size=100, age=timedelta(days=11))
+        fresh = self._add("new", size=200, age=timedelta(days=1))
 
         stats = preview_service.purge_expired_previews()
 
@@ -413,18 +572,22 @@ class PurgePreviewsTests(TestCase):
         self.assertEqual(stats.bytes_freed, 100)
         self.assertFalse(expired.exists())
         self.assertTrue(fresh.exists())
+        self.assertEqual(
+            list(PreviewEntry.objects.values_list("content_key", flat=True)),
+            ["new"],
+        )
 
     def test_custom_ttl(self) -> None:
-        self._add("one-day-old.webp", age=timedelta(days=1))
+        self._add("one-day-old", age=timedelta(days=1))
 
         stats = preview_service.purge_expired_previews(ttl=timedelta(hours=12))
 
         self.assertEqual(stats.ttl_removed, 1)
 
     def test_lru_cap_evicts_oldest_first(self) -> None:
-        oldest = self._add("oldest.webp", size=100, age=timedelta(hours=3))
-        middle = self._add("middle.webp", size=100, age=timedelta(hours=2))
-        newest = self._add("newest.webp", size=100, age=timedelta(hours=1))
+        oldest = self._add("oldest", size=100, age=timedelta(hours=3))
+        middle = self._add("middle", size=100, age=timedelta(hours=2))
+        newest = self._add("newest", size=100, age=timedelta(hours=1))
 
         stats = preview_service.purge_expired_previews(max_bytes=250)
 
@@ -432,15 +595,16 @@ class PurgePreviewsTests(TestCase):
         self.assertFalse(oldest.exists())
         self.assertTrue(middle.exists())
         self.assertTrue(newest.exists())
+        self.assertEqual(PreviewEntry.objects.count(), 2)
 
     def test_lru_cap_zero_disables_eviction(self) -> None:
-        self._add("a.webp", size=5000)
+        self._add("a", size=5000)
         stats = preview_service.purge_expired_previews(max_bytes=0)
         self.assertEqual(stats.lru_removed, 0)
 
     def test_stray_part_files_are_cleaned(self) -> None:
-        stale = self._add("dead.webp.part", age=timedelta(hours=2))
-        active = self._add("live.webp.part", age=timedelta(minutes=1))
+        stale = self._raw_file("dead.webp.part", age=timedelta(hours=2))
+        active = self._raw_file("live.webp.part", age=timedelta(minutes=1))
 
         stats = preview_service.purge_expired_previews()
 
@@ -448,24 +612,45 @@ class PurgePreviewsTests(TestCase):
         self.assertFalse(stale.exists())
         self.assertTrue(active.exists())
 
+    def test_unindexed_preview_files_are_removed_as_stray(self) -> None:
+        orphan = self._raw_file("orphan.webp", size=100, age=timedelta(hours=2))
+        fresh = self._raw_file("fresh.webp", size=100, age=timedelta(minutes=1))
+
+        stats = preview_service.purge_expired_previews()
+
+        self.assertEqual(stats.stray_removed, 1)
+        self.assertEqual(stats.bytes_freed, 100)
+        self.assertFalse(orphan.exists())
+        self.assertTrue(fresh.exists())
+
     def test_dry_run_reports_without_deleting(self) -> None:
-        expired = self._add("old.webp", size=100, age=timedelta(days=30))
+        expired = self._add("old", size=100, age=timedelta(days=30))
 
         stats = preview_service.purge_expired_previews(dry_run=True)
 
         self.assertEqual(stats.ttl_removed, 1)
         self.assertEqual(stats.bytes_freed, 100)
         self.assertTrue(expired.exists())
+        self.assertTrue(PreviewEntry.objects.filter(content_key="old").exists())
+
+    def test_dry_run_keeps_stray_files(self) -> None:
+        orphan = self._raw_file("orphan.webp", size=100, age=timedelta(hours=2))
+
+        stats = preview_service.purge_expired_previews(dry_run=True)
+
+        self.assertEqual(stats.stray_removed, 1)
+        self.assertTrue(orphan.exists())
 
     def test_command_output(self) -> None:
-        self._add("old.webp", size=100, age=timedelta(days=30))
+        self._add("old", size=100, age=timedelta(days=30))
         out = StringIO()
         call_command("purge_expired_previews", stdout=out)
         self.assertIn("Removed 1 expired preview(s)", out.getvalue())
         self.assertFalse((self.preview_dir / "thumb" / "old.webp").exists())
+        self.assertFalse(PreviewEntry.objects.exists())
 
     def test_command_dry_run(self) -> None:
-        path = self._add("old.webp", size=100, age=timedelta(days=30))
+        path = self._add("old", size=100, age=timedelta(days=30))
         out = StringIO()
         call_command("purge_expired_previews", "--dry-run", stdout=out)
         self.assertIn("[dry-run]", out.getvalue())

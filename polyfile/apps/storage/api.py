@@ -226,7 +226,7 @@ class FsNodePreviewApiView(BaseApiView):
 
         fs_node = access.node
         try:
-            path = preview_service.get_preview(fs_node, variant)
+            response = preview_service.preview_response(request, fs_node, variant)
         except preview_service.PreviewNotReady:
             response = http.JsonResponse({
                 "error_id": "PreviewNotReady",
@@ -236,19 +236,8 @@ class FsNodePreviewApiView(BaseApiView):
             response["Retry-After"] = str(preview_service.PREVIEW_RETRY_AFTER_SECONDS)
             response["Cache-Control"] = "no-store"
             return response
-        if path is None:
+        if response is None:
             raise exceptions.NotFound('Preview not found.')
-
-        etag = f'"{preview_service.content_key(fs_node)}"'
-        headers = {
-            'Cache-Control': 'private, max-age=86400',
-            'ETag': etag,
-        }
-        if request.headers.get('If-None-Match') == etag:
-            return http.HttpResponseNotModified(headers=headers)
-        response = http.FileResponse(path.open('rb'), content_type='image/webp')
-        for name, value in headers.items():
-            response[name] = value
         return response
 
 

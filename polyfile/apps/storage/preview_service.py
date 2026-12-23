@@ -1,10 +1,11 @@
-"""Lazy generation and local caching of FsNode preview images.
+"""Lazy generation and caching of FsNode preview images.
 
-Previews are derived, ephemeral data. They live in a local cache directory
-(``POLYFILE_PREVIEW_DIR``) — never in user storage backends — keyed by a
-content fingerprint (``FsNode.md5`` with a node/timestamp fallback), so
-renames and moves keep URLs stable while replacements invalidate implicitly.
-Stale entries are removed by the ``purge_expired_previews`` command.
+Previews are derived, ephemeral data — never stored in user storage backends —
+keyed by a content fingerprint (``FsNode.md5`` with a node/timestamp
+fallback), so renames and moves keep URLs stable while replacements invalidate
+implicitly. Files are stored through a ``PreviewBackend`` (``local`` by
+default) and indexed in ``PreviewEntry`` for cleanup; stale entries are removed
+by the ``purge_expired_previews`` command.
 """
 import datetime
 import logging
@@ -17,11 +18,21 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
 
+from django import http
 from django.conf import settings
+from django.http import HttpRequest
+from django.http.response import HttpResponseBase
 from django.utils import timezone
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from polyfile.apps.storage.models import FsNode
+from polyfile.apps.storage.models import FsNode, PreviewEntry
+from polyfile.apps.storage.preview_backends import (
+    LocalPreviewBackend,
+    PreviewBackend,
+    PreviewRedirect,
+    PreviewResource,
+    PreviewStream,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +63,12 @@ SLOTS_DIR_NAME = ".slots"
 # Retry-After (seconds) sent when generation is busy.
 PREVIEW_RETRY_AFTER_SECONDS = 2
 
-# Leftover ``*.part``/``*.lock`` files from crashed generations are deleted
-# once older than this.
+# Cache hits update ``last_accessed_at`` at most once per interval, so viewing
+# a gallery does not issue a DB write for every image.
+ACCESS_TOUCH_INTERVAL = timedelta(minutes=5)
+
+# Leftover ``*.part``/``*.lock`` files and unindexed legacy preview files are
+# removed once older than this.
 PART_FILE_GRACE = timedelta(hours=1)
 
 FFMPEG_TIMEOUT_SECONDS = 60
@@ -64,8 +79,15 @@ class PreviewNotReady(Exception):
 
 
 def preview_root() -> Path:
-    """Local directory that holds the preview cache."""
+    """Local directory that holds host-local preview state (locks, slots)."""
     return Path(settings.POLYFILE_PREVIEW_DIR)
+
+
+def get_preview_backend(name: str = LocalPreviewBackend.name) -> PreviewBackend:
+    """Return the preview storage backend registered under ``name``."""
+    if name == LocalPreviewBackend.name:
+        return LocalPreviewBackend()
+    raise ValueError(f"Unknown preview backend: {name!r}")
 
 
 def content_key(fs_node: FsNode) -> str:
@@ -75,9 +97,9 @@ def content_key(fs_node: FsNode) -> str:
     return f"{fs_node.pk}_{int(fs_node.modified_at.timestamp())}"
 
 
-def preview_path(fs_node: FsNode, variant: str) -> Path:
-    """Cache file for one node/variant pair."""
-    return preview_root() / variant / f"{content_key(fs_node)}.webp"
+def preview_lock_path(content_key: str, variant: str) -> Path:
+    """Host-local single-flight lock file for one content key/variant pair."""
+    return preview_root() / variant / f"{content_key}.webp.lock"
 
 
 def is_previewable(fs_node: FsNode) -> bool:
@@ -102,8 +124,8 @@ def preview_variants_for(fs_node: FsNode) -> tuple[str, ...]:
     return tuple(PREVIEW_VARIANTS)
 
 
-def get_preview(fs_node: FsNode, variant: str) -> Path | None:
-    """Return the cached preview file, generating it lazily on first request.
+def get_preview(fs_node: FsNode, variant: str) -> PreviewResource | None:
+    """Return a resource serving the cached preview, generating it lazily.
 
     Returns ``None`` when previews are disabled, the variant is unknown, the
     node is not previewable, or generation failed. Raises ``PreviewNotReady``
@@ -116,20 +138,90 @@ def get_preview(fs_node: FsNode, variant: str) -> Path | None:
     if not is_previewable(fs_node):
         return None
 
-    path = preview_path(fs_node, variant)
-    if path.is_file():
-        # Cache hit: bump mtime, which doubles as the last-used marker for
-        # TTL/LRU cleanup (atime is unreliable, especially on Windows).
-        _touch(path)
-        return path
-    return _generate_with_lock(fs_node, variant, path)
+    backend = get_preview_backend()
+    key = content_key(fs_node)
+    cached = _get_cached(backend, key, variant)
+    if cached is not None:
+        return cached
+    return _generate_with_lock(fs_node, variant, key, backend)
 
 
-def _touch(path: Path) -> None:
+def preview_response(
+    request: HttpRequest,
+    fs_node: FsNode,
+    variant: str,
+) -> HttpResponseBase | None:
+    """Build the response serving ``variant``, or ``None`` when unavailable.
+
+    Raises ``PreviewNotReady`` when generation is busy. The owner API and the
+    public share view share this path and only differ in error reporting.
+    """
+    resource = get_preview(fs_node, variant)
+    if resource is None:
+        return None
+    etag = f'"{content_key(fs_node)}"'
+    headers = {
+        "Cache-Control": "private, max-age=86400",
+        "ETag": etag,
+    }
+    if request.headers.get("If-None-Match") == etag:
+        if isinstance(resource, PreviewStream):
+            resource.stream.close()
+        return http.HttpResponseNotModified(headers=headers)
+    if isinstance(resource, PreviewRedirect):
+        return http.HttpResponseRedirect(resource.url)
+    return http.FileResponse(
+        resource.stream,
+        content_type="image/webp",
+        headers=headers,
+    )
+
+
+def _index_entry(key: str, variant: str, backend_name: str, size: int) -> PreviewEntry:
+    entry, _created = PreviewEntry.objects.update_or_create(
+        content_key=key,
+        variant=variant,
+        defaults={
+            "backend": backend_name,
+            "size": size,
+            "last_accessed_at": timezone.now(),
+        },
+    )
+    return entry
+
+
+def _touch_entry(entry: PreviewEntry, now: datetime.datetime | None = None) -> None:
+    now = now or timezone.now()
+    if entry.last_accessed_at and now - entry.last_accessed_at < ACCESS_TOUCH_INTERVAL:
+        return
+    PreviewEntry.objects.filter(pk=entry.pk).update(last_accessed_at=now)
+    entry.last_accessed_at = now
+
+
+def _get_cached(backend: PreviewBackend, key: str, variant: str) -> PreviewResource | None:
+    """Serve an indexed object, adopting legacy files that predate the index."""
+    name = backend.object_name(key, variant)
+    entry = PreviewEntry.objects.filter(content_key=key, variant=variant).first()
+    if entry is not None:
+        resource = backend.get(name)
+        if resource is None:
+            # The index row outlived the object (manual cleanup/failed write).
+            PreviewEntry.objects.filter(pk=entry.pk).delete()
+            return None
+        _touch_entry(entry)
+        return resource
+    if not backend.exists(name):
+        return None
     try:
-        os.utime(path, None)
+        size = backend.size(name)
     except OSError:
-        logger.debug("Could not touch preview file %s", path)
+        return None
+    _index_entry(key, variant, backend.name, size)
+    resource = backend.get(name)
+    if resource is None:
+        PreviewEntry.objects.filter(content_key=key, variant=variant).delete()
+        return None
+    return resource
 
 
 def _try_acquire(lock_path: Path) -> bool:
@@ -169,43 +261,51 @@ def _acquire_slot() -> Path | None:
     raise PreviewNotReady("All preview generation slots are busy.")
 
 
-def _generate_with_lock(fs_node: FsNode, variant: str, path: Path) -> Path | None:
-    """Generate ``path`` once, even under concurrent requests."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.with_name(path.name + ".lock")
-    if not _try_acquire(lock_path):
-        if _lock_is_stale(lock_path):
-            lock_path.unlink(missing_ok=True)
-            acquired = _try_acquire(lock_path)
+def _generate_with_lock(
+    fs_node: FsNode,
+    variant: str,
+    key: str,
+    backend: PreviewBackend,
+) -> PreviewResource | None:
+    """Generate one preview once, even under concurrent requests."""
+    name = backend.object_name(key, variant)
+    lock_file = preview_lock_path(key, variant)
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    if not _try_acquire(lock_file):
+        if _lock_is_stale(lock_file):
+            lock_file.unlink(missing_ok=True)
+            acquired = _try_acquire(lock_file)
         else:
             acquired = False
         if not acquired:
-            if path.is_file():
+            cached = _get_cached(backend, key, variant)
+            if cached is not None:
                 # Another process just finished generating it.
-                _touch(path)
-                return path
+                return cached
             raise PreviewNotReady("Preview is being generated.")
 
     slot = None
     try:
         slot = _acquire_slot()
-        if path.is_file():
-            _touch(path)
-            return path
-        partial = path.with_name(path.name + ".part")
-        try:
+        cached = _get_cached(backend, key, variant)
+        if cached is not None:
+            return cached
+        with tempfile.TemporaryDirectory(prefix="polyfile-preview-gen-") as tmp_dir:
+            partial = Path(tmp_dir) / f"{key}.webp"
             if not _generate(fs_node, variant, partial):
-                partial.unlink(missing_ok=True)
                 return None
-            os.replace(partial, path)
-        except BaseException:
-            partial.unlink(missing_ok=True)
-            raise
+            try:
+                with partial.open("rb") as source:
+                    size = backend.save(name, source)
+            except OSError:
+                logger.warning("Could not store preview %s", name, exc_info=True)
+                return None
+        _index_entry(key, variant, backend.name, size)
+        return backend.get(name)
     finally:
         if slot is not None:
             slot.unlink(missing_ok=True)
-        lock_path.unlink(missing_ok=True)
-    return path
+        lock_file.unlink(missing_ok=True)
 
 
 def _generate(fs_node: FsNode, variant: str, dest: Path) -> bool:
@@ -360,10 +460,27 @@ class PurgeStats:
     bytes_freed: int = 0
 
 
-def remove(stats: PurgeStats, size: int, entry: Path, dry_run: bool) -> None:
-    stats.bytes_freed += size
-    if not dry_run:
-        entry.unlink(missing_ok=True)
+def _delete_entry(entry: PreviewEntry, dry_run: bool) -> bool:
+    """Delete the object and the index row; ``False`` keeps the row for retry."""
+    try:
+        backend = get_preview_backend(entry.backend)
+    except ValueError:
+        logger.warning(
+            "Preview entry %s references unknown backend %r",
+            entry.pk,
+            entry.backend,
+        )
+        return False
+    if dry_run:
+        return True
+    name = backend.object_name(entry.content_key, entry.variant)
+    try:
+        backend.delete(name)
+    except OSError:
+        logger.warning("Could not delete preview object %s", name, exc_info=True)
+        return False
+    entry.delete()
+    return True
 
 
 def purge_expired_previews(
@@ -374,56 +491,53 @@ def purge_expired_previews(
 ) -> PurgeStats:
     """Delete previews unused longer than ``ttl``, then enforce the byte cap.
 
-    A single ``os.scandir`` pass collects ``(mtime, size, path)`` for every
-    cache entry; mtime doubles as the last-used marker (hits are touched by
-    :func:`get_preview`). Leftover ``*.part``/``*.lock`` files from crashed
-    generations older than :data:`PART_FILE_GRACE` are removed unconditionally.
+    TTL/LRU decisions come from the ``PreviewEntry`` index. The active backend
+    also removes unindexed leftovers (``*.part``/``*.lock`` and legacy preview
+    files without an index row) older than :data:`PART_FILE_GRACE`.
     """
     ttl = settings.POLYFILE_PREVIEW_TTL if ttl is None else ttl
     max_bytes = settings.POLYFILE_PREVIEW_CACHE_MAX_BYTES if max_bytes is None else max_bytes
     stats = PurgeStats()
-    root = preview_root()
-    if not root.is_dir():
-        return stats
-
     now: datetime.datetime = now or timezone.now()
-    ttl_cutoff = (now - ttl).timestamp()
-    stray_cutoff = (now - PART_FILE_GRACE).timestamp()
+    ttl_cutoff = now - ttl
 
-    entries: list[tuple[float, int, Path]] = []
-    for variant_dir in root.iterdir():
-        if not variant_dir.is_dir() or variant_dir.name not in PREVIEW_VARIANTS:
-            continue
-        for entry in variant_dir.iterdir():
-            try:
-                stat = entry.stat()
-            except OSError:
-                continue
-            entries.append((stat.st_mtime, stat.st_size, entry))
-
-    kept: list[tuple[float, int, Path]] = []
-    for mtime, size, entry in entries:
-        if entry.name.endswith((".part", ".lock")):
-            if mtime < stray_cutoff:
-                stats.stray_removed += 1
-                remove(stats, size, entry, dry_run)
-            else:
-                # Still counts toward the cap so a crash loop cannot fill the disk.
-                kept.append((mtime, size, entry))
-            continue
-        if mtime < ttl_cutoff:
+    entries = list(PreviewEntry.objects.order_by("last_accessed_at", "pk"))
+    kept: list[PreviewEntry] = []
+    for entry in entries:
+        expired = entry.last_accessed_at < ttl_cutoff
+        if expired and _delete_entry(entry, dry_run=dry_run):
             stats.ttl_removed += 1
-            remove(stats, size, entry, dry_run)
-        else:
-            kept.append((mtime, size, entry))
+            stats.bytes_freed += entry.size
+            continue
+        kept.append(entry)
 
     if max_bytes > 0:
-        total = sum(size for _, size, _ in kept)
-        for mtime, size, entry in sorted(kept):
+        total = sum(entry.size for entry in kept)
+        remaining: list[PreviewEntry] = []
+        for entry in kept:
             if total <= max_bytes:
-                break
-            stats.lru_removed += 1
-            total -= size
-            remove(stats, size, entry, dry_run)
+                remaining.append(entry)
+                continue
+            if _delete_entry(entry, dry_run=dry_run):
+                stats.lru_removed += 1
+                total -= entry.size
+                stats.bytes_freed += entry.size
+            else:
+                remaining.append(entry)
+        kept = remaining
 
+    backend = get_preview_backend()
+    indexed_source = entries if dry_run else kept
+    indexed_names = {
+        backend.object_name(entry.content_key, entry.variant)
+        for entry in indexed_source
+    }
+    stray_removed, stray_bytes = backend.remove_stray_files(
+        variants=set(PREVIEW_VARIANTS),
+        indexed_names=indexed_names,
+        cutoff=(now - PART_FILE_GRACE).timestamp(),
+        dry_run=dry_run,
+    )
+    stats.stray_removed += stray_removed
+    stats.bytes_freed += stray_bytes
     return stats

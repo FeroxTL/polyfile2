@@ -30,6 +30,6 @@ class Command(BaseCommand):
         self.stdout.write(
             f"{prefix}Removed {stats.ttl_removed} expired preview(s), "
             f"evicted {stats.lru_removed} preview(s) over the cache cap, "
-            f"cleaned {stats.stray_removed} stray partial file(s), "
+            f"cleaned {stats.stray_removed} stray file(s), "
             f"freed {stats.bytes_freed} byte(s)"
         )
