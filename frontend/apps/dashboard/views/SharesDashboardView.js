@@ -157,7 +157,8 @@ const SharesDashboardView = {
     const type = getNodeType(share);
     const iconClass = type === "directory" ? "fa-folder" : "fa-file";
 
-    return m("li[role=button].list-group-item list-group-item-action list-group-item-light py-2 d-flex align-items-center flex-nowrap", {
+    return m("li[role=button].list-group-item list-group-item-action " +
+      "list-group-item-light py-2 d-flex align-items-center flex-nowrap", {
       key: share.id,
       ondblclick: (e) => {
         e.preventDefault();

@@ -129,7 +129,9 @@ describe("sendCreateDirectoryRequest()", () => {
     sendCreateDirectoryRequest(vnode);
     expect(vnode.state.loading).toBe(true);
 
-    deferred.resolve({ id: "22222222-2222-2222-2222-222222222222", parent_id: null, name: "New directory", type: "directory" });
+    deferred.resolve({
+      id: "22222222-2222-2222-2222-222222222222", parent_id: null, name: "New directory", type: "directory"
+    });
     await vi.waitFor(() => { expect(vnode.state.loading).toBe(false); });
     expect(closeModal).toHaveBeenCalledWith(vnode.attrs.modalId);
   });

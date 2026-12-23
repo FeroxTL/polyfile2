@@ -71,7 +71,8 @@ class LocalPreviewBackendTests(SimpleTestCase):
         self.assertIsInstance(resource, PreviewStream)
         with resource.stream:
             self.assertEqual(resource.stream.read(), b"second")
-        self.assertEqual(list((self.preview_dir / "small").iterdir()), [self.preview_dir / "small" / f"{'b' * 32}.webp"])
+        self.assertEqual(
+            list((self.preview_dir / "small").iterdir()), [self.preview_dir / "small" / f"{'b' * 32}.webp"])
 
     def test_path_traversal_is_rejected(self) -> None:
         for bad_name in ("../escape.webp", "/abs.webp", "thumb/../../escape.webp"):

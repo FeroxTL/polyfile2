@@ -39,7 +39,8 @@ describe("readUrlParams()", () => {
   });
 
   it("reads every supported parameter", () => {
-    mockLocation("?q=hello&type=file&mime_group=images&modified=7d&modified_after=2026-01-01&modified_before=2026-01-31&sort=modified_at&order=desc");
+    mockLocation("?q=hello&type=file&mime_group=images&modified=7d&modified_after=2026-01-01" +
+      "&modified_before=2026-01-31&sort=modified_at&order=desc");
 
     const params = readUrlParams();
 

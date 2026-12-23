@@ -71,8 +71,10 @@ class ArchiveWorker(WorkerBase):
     def add_arguments(self, parser) -> None:
         """Add command-line arguments to the parser."""
         super().add_arguments(parser)
-        parser.add_argument("--progress-interval", type=int, default=self.progress_interval, help="Entries between progress updates")
-        parser.add_argument("--cancel-check-interval", type=int, default=self.cancel_check_interval, help="Entries between cancellation checks")
+        parser.add_argument("--progress-interval", type=int, default=self.progress_interval,
+                            help="Entries between progress updates")
+        parser.add_argument("--cancel-check-interval", type=int, default=self.cancel_check_interval,
+                            help="Entries between cancellation checks")
 
     def _parse_options(self, options) -> None:
         """Read worker-specific command-line options."""

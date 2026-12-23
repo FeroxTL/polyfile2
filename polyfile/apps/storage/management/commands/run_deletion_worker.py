@@ -285,7 +285,8 @@ class DeletionWorker(WorkerBase):
         # Entries at the retry cap are parked for manual triage; skipping them
         # here also keeps newer, healthy entries from starving behind a dead one.
         rows = list(
-            PendingObjectDeletion.objects.filter(attempts__lt=self.outbox_max_attempts).order_by("created_at", "pk")[:batch_size]
+            PendingObjectDeletion.objects.filter(attempts__lt=self.outbox_max_attempts)
+            .order_by("created_at", "pk")[:batch_size]
         )
         if not rows:
             return
@@ -382,7 +383,10 @@ class DeletionWorker(WorkerBase):
             self.stdout.write(self.style.WARNING(f"Job {job.pk} will be retried due to database error: {exc}"))
             return
 
-        job.status = FsNodeDeletionJob.Status.TIMEOUT if isinstance(exc, DatabaseError) else FsNodeDeletionJob.Status.FAILED
+        job.status = (
+            FsNodeDeletionJob.Status.TIMEOUT if isinstance(exc, DatabaseError)
+            else FsNodeDeletionJob.Status.FAILED
+        )
         job.finished_at = now()
         job.save(update_fields=("status", "finished_at", "last_error", "locked_until", "locked_by"))
         self.stdout.write(self.style.ERROR(f"Job {job.pk} failed: {exc}"))

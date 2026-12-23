@@ -31,7 +31,8 @@ export class NodeQueueManager {
    *   used by {@link NodeQueueManager#getMessage} to pick user-facing phrases.
    * @param {Function} options.createJob - Builds the job payload of a node.
    */
-  constructor({ jobPrefix, activeStatus, kind, createJob, errorStatuses = [STATUS_ERROR], activeStatuses = [activeStatus] }) {
+  constructor({ jobPrefix, activeStatus, kind, createJob, errorStatuses = [STATUS_ERROR],
+    activeStatuses = [activeStatus] }) {
     this.jobPrefix = jobPrefix;
     this.activeStatus = activeStatus;
     this.kind = kind;

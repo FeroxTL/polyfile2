@@ -83,8 +83,10 @@ const RemoveFsNodeModalComponent = {
               m(".modal-body", [
                 vnode.state.error && m(".alert alert-danger", getApiErrorDetail(vnode.state.error)),
                 permanent
-                  ? m("p", `${count === 1 ? "This item" : "These items"} will be deleted immediately and forever. Items already in the Trash will stay in the Trash. This cannot be undone.`)
-                  : m("p", `${count === 1 ? "This item" : "These items"} will be moved to the Trash and kept for 30 days. You can restore them later.`),
+                  ? m("p", `${count === 1 ? "This item" : "These items"} will be deleted immediately and forever. ` +
+                      "Items already in the Trash will stay in the Trash. This cannot be undone.")
+                  : m("p", `${count === 1 ? "This item" : "These items"} will be moved to the Trash ` +
+                      "and kept for 30 days. You can restore them later."),
                 m(".form-check", [
                   m("input.form-check-input[type=checkbox][id=permanent-delete]", {
                     checked: permanent,
@@ -96,7 +98,8 @@ const RemoveFsNodeModalComponent = {
               m(".modal-footer", [
                 // Focus Cancel for the pre-checked permanent case so a stray
                 // Enter cannot confirm the irreversible action.
-                m(Button, { type: "button", class: "btn-secondary", autofocus: permanent, onclick: () => {closeModal(vnode.attrs.modalId)}}, "Cancel"),
+                m(Button, { type: "button", class: "btn-secondary", autofocus: permanent,
+                  onclick: () => {closeModal(vnode.attrs.modalId)}}, "Cancel"),
                 m(Button,
                   {
                     type: "submit",

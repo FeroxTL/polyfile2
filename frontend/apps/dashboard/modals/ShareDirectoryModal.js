@@ -513,7 +513,8 @@ const ShareDirectoryModal = {
     if (status === STATUS_REVOKED) {
       return m(".alert.alert-secondary", [
         m("p.mb-1", "This public link has been revoked and can no longer be opened."),
-        m("p.mb-0", "Choose an expiration below (or \"Never expires\") to create a new link. Changes are applied automatically."),
+        m("p.mb-0", "Choose an expiration below (or \"Never expires\") to create a new link. " +
+          "Changes are applied automatically."),
       ]);
     }
 

@@ -5,11 +5,17 @@ import m from "mithril";
 const rootResponse = {
   current: {id: "22222222-2222-2222-2222-222222222222", parent_id: null, name: "shared", type: "directory"},
   ancestors: [],
-  children: [{id: "33333333-3333-3333-3333-333333333333", parent_id: "22222222-2222-2222-2222-222222222222", name: "child", type: "directory"}],
+  children: [
+    {id: "33333333-3333-3333-3333-333333333333", parent_id: "22222222-2222-2222-2222-222222222222",
+     name: "child", type: "directory"},
+  ],
 };
 
 const childResponse = {
-  current: {id: "33333333-3333-3333-3333-333333333333", parent_id: "22222222-2222-2222-2222-222222222222", name: "child", type: "directory"},
+  current: {
+    id: "33333333-3333-3333-3333-333333333333", parent_id: "22222222-2222-2222-2222-222222222222",
+    name: "child", type: "directory"
+  },
   ancestors: [{id: "22222222-2222-2222-2222-222222222222", name: "shared"}],
   children: [],
 };

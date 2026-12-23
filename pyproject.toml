@@ -76,6 +76,10 @@ include = [
 
 [tool.ruff]
 exclude = ["migrations"]
+line-length = 120
+lint.extend-select = [
+    "E501",  # line-too-long, checked against the standard above
+]
 lint.ignore = [
     "RUF012",  # mutable-class-default
 ]

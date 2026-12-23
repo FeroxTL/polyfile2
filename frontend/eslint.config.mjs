@@ -51,6 +51,7 @@ export default defineConfig([
       ],
       "no-unused-vars": "warn",
       "max-params": "off",
+      "max-len": ["error", { "code": 120 }],
     }
   },
   {

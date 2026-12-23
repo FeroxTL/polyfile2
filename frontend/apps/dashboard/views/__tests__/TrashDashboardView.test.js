@@ -24,8 +24,12 @@ import { showRestoreMonitorModal } from "../../modals/RestoreMonitorModal";
 import { TrashList } from "../../services/TrashList";
 import { TrashDashboardView } from "../TrashDashboardView";
 
-const ENTRY_A = { id: "11111111-1111-1111-1111-111111111111", name: "a.txt", type: "file", trashed_at: "2026-01-01T00:00:00Z" };
-const ENTRY_B = { id: "22222222-2222-2222-2222-222222222222", name: "docs", type: "directory", trashed_at: "2026-01-02T00:00:00Z" };
+const ENTRY_A = {
+  id: "11111111-1111-1111-1111-111111111111", name: "a.txt", type: "file", trashed_at: "2026-01-01T00:00:00Z"
+};
+const ENTRY_B = {
+  id: "22222222-2222-2222-2222-222222222222", name: "docs", type: "directory", trashed_at: "2026-01-02T00:00:00Z"
+};
 
 /** Render the view and return the resulting vnode tree. */
 const render = (vnode) => TrashDashboardView.view(vnode);

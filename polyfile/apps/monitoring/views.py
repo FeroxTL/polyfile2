@@ -159,7 +159,10 @@ def server_status_view(request):
                 ),
                 _row(
                     "Pending / running backlog", backlog, _backlog_level(backlog, stuck_pending > 0),
-                    hint="Some jobs have been pending for over an hour — is run_deletion_worker running?" if stuck_pending else "",
+                    hint=(
+                        "Some jobs have been pending for over an hour — is run_deletion_worker running?"
+                        if stuck_pending else ""
+                    ),
                     link=deletion_changelist,
                 ),
             ],
@@ -190,7 +193,11 @@ def server_status_view(request):
             "rows": [
                 _row(
                     "Trashed entries", trashed_qs.count(), _trash_level(expired_trash, expiring_soon_trash),
-                    hint=f"{expired_trash} past retention, {expiring_soon_trash} expiring within 24 h — run purge_expired_trash if the cron is missing" if expired_trash or expiring_soon_trash else "",
+                    hint=(
+                        f"{expired_trash} past retention, {expiring_soon_trash} expiring within 24 h — "
+                        "run purge_expired_trash if the cron is missing"
+                        if expired_trash or expiring_soon_trash else ""
+                    ),
                 ),
             ],
         },
@@ -212,7 +219,10 @@ def server_status_view(request):
                 _row(
                     "Stale pending grants", stale_grants,
                     BAD if stale_grants >= STALE_GRANTS_BAD_COUNT else (WARN if stale_grants else OK),
-                    hint=f"offers older than {settings.POLYFILE_SHARING_OFFER_TTL_DAYS} days may have been ignored by recipients",
+                    hint=(
+                        f"offers older than {settings.POLYFILE_SHARING_OFFER_TTL_DAYS} days "
+                        "may have been ignored by recipients"
+                    ),
                     link=reverse("admin:storage_nodeaccessgrant_changelist") + "?state=pending",
                 ),
                 _row(

@@ -66,7 +66,8 @@ const TrashConfirmModal = {
                 : "Permanently delete this entry from the Trash?"
             )),
             m("p.text-danger", "This cannot be undone. Trash entries inside selected folders will stay in the Trash."),
-            withFolders && m("p.text-muted.small", "Folders will be hidden and their non-trashed content deleted forever."),
+            withFolders && m("p.text-muted.small",
+              "Folders will be hidden and their non-trashed content deleted forever."),
           ]),
           m(".modal-footer", [
             m(Button, {

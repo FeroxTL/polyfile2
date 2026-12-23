@@ -94,7 +94,11 @@ class NodeAccessGrantsApiTests(TestCase):
     def test_recipient_cannot_manage_grant_api(self):
         self.client.force_login(self.owner)
         response, _ = self._create_grant(user_id=self.recipient.pk)
-        grant_id = response.json().get("id") if response.json().get("id") is not None else NodeAccessGrant.objects.get().pk
+        grant_id = (
+            response.json().get("id")
+            if response.json().get("id") is not None
+            else NodeAccessGrant.objects.get().pk
+        )
         url = f"/api/v1/fs-node/{self.root.pk}/access-grants/{grant_id}/"
         self.client.force_login(self.recipient)
         self.assertEqual(

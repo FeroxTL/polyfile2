@@ -397,11 +397,13 @@ const ImageViewerModal = {
                       currentScale: vnode.state.currentScale,
                     }))
                   )),
-                  m(ImageViewerButton, {slide: () => this.slide(vnode, false), isSliding: vnode.state.isSliding, class: "carousel-control-prev"}, [
+                  m(ImageViewerButton, {slide: () => this.slide(vnode, false),
+                    isSliding: vnode.state.isSliding, class: "carousel-control-prev"}, [
                     m("span.carousel-control-prev-icon[aria-hidden=true]"),
                     m("span.visually-hidden", "Previous"),
                   ]),
-                  m(ImageViewerButton, {slide: () => this.slide(vnode, true), isSliding: vnode.state.isSliding, class: "carousel-control-next"}, [
+                  m(ImageViewerButton, {slide: () => this.slide(vnode, true),
+                    isSliding: vnode.state.isSliding, class: "carousel-control-next"}, [
                     m("span.carousel-control-next-icon[aria-hidden=true]"),
                     m("span.visually-hidden", "Next"),
                   ]),
