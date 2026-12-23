@@ -1,8 +1,12 @@
 """HTTP helpers shared by HTML pages and API endpoints."""
 
-from django.http import HttpRequest, HttpResponse
+import typing
+
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils.cache import patch_vary_headers
+
+from polyfile.core.exceptions import HttpException
 
 _JSON_FORMAT = "json"
 _HTML_FORMAT = "html"
@@ -41,6 +45,45 @@ def vary_on_accept(response: HttpResponse) -> HttpResponse:
     """
     patch_vary_headers(response, ("Accept",))
     return response
+
+
+def error_payload(
+    *,
+    error_id: str,
+    description: str,
+    detail: typing.Any,
+    detail_key: str = "detail",
+    extra: dict[str, typing.Any] | None = None,
+) -> dict[str, typing.Any]:
+    """Build the standard API JSON error body.
+
+    ``detail_key`` exists for legacy endpoints that still emit ``message``.
+    """
+    return {
+        "error_id": error_id,
+        "description": description,
+        detail_key: detail,
+        **(extra or {}),
+    }
+
+
+def json_error_response(
+    exception: HttpException,
+    *,
+    detail: typing.Any = None,
+    detail_key: str = "detail",
+) -> JsonResponse:
+    """Render an ``HttpException`` as a JSON response with its status."""
+    return JsonResponse(
+        error_payload(
+            error_id=exception.error_code,
+            description=exception.description,
+            detail=exception.detail if detail is None else detail,
+            detail_key=detail_key,
+            extra=exception.extra,
+        ),
+        status=exception.status_code,
+    )
 
 
 def render_error_page(

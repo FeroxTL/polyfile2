@@ -26,6 +26,7 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.http import HttpRequest
 from django.http.response import HttpResponseBase
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from polyfile.apps.storage.models import FsNode, PreviewEntry, PreviewGenerationLease
@@ -37,6 +38,7 @@ from polyfile.apps.storage.preview_backends import (
     backend_identifier,
     resolve_preview_backend_class,
 )
+from polyfile.core.exceptions import HttpException
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +81,12 @@ PART_FILE_GRACE = timedelta(hours=1)
 FFMPEG_TIMEOUT_SECONDS = 60
 
 
-class PreviewNotReady(Exception):
+class PreviewNotReady(HttpException):
     """Preview generation is busy; the client should retry later."""
+
+    status_code = 423
+    error_code = "PreviewNotReady"
+    description = _("Preview is being generated.")
 
 
 def preview_root() -> Path:

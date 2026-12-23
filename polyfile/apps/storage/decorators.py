@@ -1,10 +1,15 @@
 from collections.abc import Callable
 from functools import wraps
 
-from django.http import Http404, HttpRequest, JsonResponse
+from django.http import Http404, HttpRequest
 
 from polyfile.core.exceptions import HttpException, NotFound
-from polyfile.core.http import render_error_page, vary_on_accept, wants_html
+from polyfile.core.http import (
+    json_error_response,
+    render_error_page,
+    vary_on_accept,
+    wants_html,
+)
 
 
 def _get_request(args: tuple, kwargs: dict) -> HttpRequest | None:
@@ -28,12 +33,7 @@ def catch_storage_exceptions(func: Callable):
                     message=e.detail,
                 )
             # TODO: BaseHttpErrorSchema
-            return vary_on_accept(JsonResponse(status=e.status_code, data={
-                'error_id': e.error_code,
-                'description': e.description,
-                'message': e.detail,
-                **e.extra,
-            }))
+            return vary_on_accept(json_error_response(e, detail_key="message"))
         except Http404 as e:
             if request is not None and wants_html(request):
                 return render_error_page(
@@ -41,9 +41,7 @@ def catch_storage_exceptions(func: Callable):
                     status=NotFound.status_code,
                     message=str(e),
                 )
-            return vary_on_accept(JsonResponse(status=NotFound.status_code, data={
-                'error_id': NotFound.error_code,
-                'description': NotFound.description,
-                'message': str(e),
-            }))
+            return vary_on_accept(
+                json_error_response(NotFound(), detail=str(e), detail_key="message"),
+            )
     return wrapper

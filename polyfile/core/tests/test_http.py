@@ -1,7 +1,15 @@
+import json
+
 from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase
 
-from polyfile.core.http import vary_on_accept, wants_html
+from polyfile.core.exceptions import FsNodeExistsError, NotFound
+from polyfile.core.http import (
+    error_payload,
+    json_error_response,
+    vary_on_accept,
+    wants_html,
+)
 
 
 class WantsHtmlTests(SimpleTestCase):
@@ -72,3 +80,48 @@ class VaryOnAcceptTests(SimpleTestCase):
         vary_on_accept(response)
 
         self.assertEqual(response["Vary"], "Accept")
+
+
+class JsonErrorResponseTests(SimpleTestCase):
+    def test_payload_merges_extra_and_legacy_detail_key(self) -> None:
+        payload = error_payload(
+            error_id="PreviewNotReady",
+            description="Busy",
+            detail="Wait",
+            detail_key="message",
+            extra={"retry_after": 2},
+        )
+
+        self.assertEqual(
+            payload,
+            {
+                "error_id": "PreviewNotReady",
+                "description": "Busy",
+                "message": "Wait",
+                "retry_after": 2,
+            },
+        )
+
+    def test_exception_response_carries_status_detail_and_extra(self) -> None:
+        exc = FsNodeExistsError(detail="taken", extra={"existing_node_id": "id"})
+
+        response = json_error_response(exc)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            json.loads(response.content),
+            {
+                "error_id": "FsNodeExistsError",
+                "description": str(exc.description),
+                "detail": "taken",
+                "existing_node_id": "id",
+            },
+        )
+
+    def test_detail_override_and_empty_detail_are_preserved(self) -> None:
+        response = json_error_response(NotFound(), detail="", detail_key="message")
+
+        payload = json.loads(response.content)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(payload["message"], "")
+        self.assertNotIn("detail", payload)

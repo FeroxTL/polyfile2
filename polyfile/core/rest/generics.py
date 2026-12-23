@@ -15,7 +15,7 @@ from polyfile.core.exceptions import (
     HttpException,
     Unauthorized,
 )
-from polyfile.core.http import wants_html
+from polyfile.core.http import json_error_response, wants_html
 
 
 class AnonymousApiView(View):
@@ -27,18 +27,12 @@ class AnonymousApiView(View):
         try:
             return super().dispatch(*args, **kwargs)
         except ValidationError as e:
-            return http.JsonResponse({
-                "error_id": FieldValidationError.error_code,
-                "description": FieldValidationError.description,
-                "detail": e.normalized_messages(),
-            }, status=FieldValidationError.status_code)
+            return json_error_response(
+                FieldValidationError(),
+                detail=e.normalized_messages(),
+            )
         except HttpException as e:
-            return http.JsonResponse({
-                "error_id": e.error_code,
-                "description": e.description,
-                "detail": e.detail,
-                **e.extra,
-            }, status=e.status_code)
+            return json_error_response(e)
 
 
 # CSRF is enforced by CsrfViewMiddleware for session-authenticated requests;
@@ -78,11 +72,7 @@ class BaseApiView(LoginRequiredMixin, AnonymousApiView):
         if wants_html(self.request):
             return http.HttpResponseRedirect(settings.LOGIN_URL)
 
-        return http.JsonResponse({
-            "error_id": Unauthorized.error_code,
-            "description": Unauthorized.description,
-            "detail": Unauthorized.description,
-        }, status=Unauthorized.status_code)
+        return json_error_response(Unauthorized())
 
 
 class CreateApiView(BaseApiView):

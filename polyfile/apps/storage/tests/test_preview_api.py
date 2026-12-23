@@ -171,7 +171,10 @@ class FsNodePreviewApiTests(TestCase):
             str(preview_service.PREVIEW_RETRY_AFTER_SECONDS),
         )
         self.assertEqual(response["Cache-Control"], "no-store")
-        self.assertEqual(response.json()["error_id"], "PreviewNotReady")
+        payload = response.json()
+        self.assertEqual(payload["error_id"], "PreviewNotReady")
+        self.assertEqual(payload["description"], "Preview is being generated.")
+        self.assertEqual(payload["detail"], "Preview is being generated.")
 
         lease.delete()
         retry = self.client.get(self._url(self.image_node.pk))

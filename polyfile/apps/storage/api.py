@@ -34,6 +34,7 @@ from polyfile.apps.storage.utils import (
 )
 from polyfile.core import exceptions
 from polyfile.core.api import BaseApiView
+from polyfile.core.http import json_error_response
 from polyfile.core.rest.generics import CreateApiView
 
 
@@ -227,12 +228,8 @@ class FsNodePreviewApiView(BaseApiView):
         fs_node = access.node
         try:
             response = preview_service.preview_response(request, fs_node, variant)
-        except preview_service.PreviewNotReady:
-            response = http.JsonResponse({
-                "error_id": "PreviewNotReady",
-                "description": "Preview is being generated.",
-                "detail": "Preview is being generated.",
-            }, status=423)
+        except preview_service.PreviewNotReady as exc:
+            response = json_error_response(exc, detail=exc.description)
             response["Retry-After"] = str(preview_service.PREVIEW_RETRY_AFTER_SECONDS)
             response["Cache-Control"] = "no-store"
             return response

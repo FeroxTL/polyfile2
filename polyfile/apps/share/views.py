@@ -11,7 +11,6 @@ from django.http import (
     HttpRequest,
     HttpResponseBase,
     HttpResponseRedirect,
-    JsonResponse,
 )
 from django.shortcuts import render
 from django.utils import timezone
@@ -47,7 +46,7 @@ from polyfile.apps.storage.schemas import (
 from polyfile.apps.storage.services import serve_file
 from polyfile.apps.storage.utils import get_fs_node_with_children
 from polyfile.core import exceptions
-from polyfile.core.http import vary_on_accept, wants_html
+from polyfile.core.http import json_error_response, vary_on_accept, wants_html
 from polyfile.core.rest.generics import AnonymousApiView, BaseApiView
 
 
@@ -369,14 +368,7 @@ def share_archive_status_view(
         job, _root = archive_delivery.get_archive_job_for_share(share, job_id)
         archive_delivery.expire_if_needed(job)
     except exceptions.HttpException as exc:
-        return JsonResponse(
-            {
-                "error_id": exc.error_code,
-                "description": exc.description,
-                "detail": exc.detail,
-            },
-            status=exc.status_code,
-        )
+        return json_error_response(exc)
 
     status_url, file_url = _share_archive_urls(request, share, job)
     return archive_delivery.status_response(
@@ -433,14 +425,7 @@ def share_archive_file_view(
                     "error_message": exc.detail,
                 }),
             )
-        return vary_on_accept(JsonResponse(
-            {
-                "error_id": exc.error_code,
-                "description": exc.description,
-                "detail": exc.detail,
-            },
-            status=exc.status_code,
-        ))
+        return vary_on_accept(json_error_response(exc))
 
 
 class RevokeShareView(BaseApiView):

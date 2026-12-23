@@ -12,6 +12,7 @@ from django.http.response import HttpResponseBase
 
 from polyfile.apps.accounts.models import ApiKey
 from polyfile.core.exceptions import TooManyRequests, Unauthorized
+from polyfile.core.http import json_error_response
 
 logger = logging.getLogger(__name__)
 
@@ -36,30 +37,14 @@ def _extract_token(request: HttpRequest) -> str | None:
 
 def _unauthorized_response(detail: str) -> JsonResponse:
     """Build the same JSON error shape as the rest of the API."""
-    exception = Unauthorized(detail)
-    response = JsonResponse(
-        {
-            "error_id": exception.error_code,
-            "description": exception.description,
-            "detail": exception.detail,
-        },
-        status=exception.status_code,
-    )
+    response = json_error_response(Unauthorized(detail))
     response["WWW-Authenticate"] = "Bearer"
     return response
 
 
 def _too_many_requests_response(detail: str) -> JsonResponse:
     """Return a 429 JSON response when the source is axes-locked."""
-    exception = TooManyRequests(detail)
-    return JsonResponse(
-        {
-            "error_id": exception.error_code,
-            "description": exception.description,
-            "detail": exception.detail,
-        },
-        status=exception.status_code,
-    )
+    return json_error_response(TooManyRequests(detail))
 
 
 class ApiKeyAuthenticationMiddleware:

@@ -6,10 +6,15 @@ from collections.abc import Callable
 from axes.helpers import get_client_ip_address
 from django.conf import settings
 from django.core.cache import cache
-from django.http import HttpRequest, HttpResponseBase, JsonResponse
+from django.http import HttpRequest, HttpResponseBase
 
 from polyfile.core.exceptions import TooManyRequests
-from polyfile.core.http import render_error_page, vary_on_accept, wants_html
+from polyfile.core.http import (
+    json_error_response,
+    render_error_page,
+    vary_on_accept,
+    wants_html,
+)
 
 WINDOW_SECONDS = 60
 
@@ -48,15 +53,7 @@ def _throttled_response(request: HttpRequest, retry_after: int) -> HttpResponseB
             # Retry is one click: re-request the very URL that just got 429'd.
             action_url=request.get_full_path(),
         )
-    exception = TooManyRequests(message)
-    response = vary_on_accept(JsonResponse(
-        {
-            "error_id": exception.error_code,
-            "description": exception.description,
-            "detail": exception.detail,
-        },
-        status=exception.status_code,
-    ))
+    response = vary_on_accept(json_error_response(TooManyRequests(message)))
     response["Retry-After"] = str(retry_after)
     return response
 
