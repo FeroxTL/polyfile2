@@ -15,6 +15,9 @@ from polyfile.core import exceptions
 RENAME_MAX_BASE_LENGTH = 255 - len(" (1000)")
 RENAME_MAX_ATTEMPTS = 1000
 
+# Cross-platform reserved characters (Windows/NTFS compatible), see AGENTS.md.
+RESERVED_NAME_CHARACTERS = frozenset('<>:"/\\|?*')
+
 # Matches a trailing "(N)" with an optional leading space, e.g. "foo(1)" or "foo (1)".
 _TRAILING_NUMBERED = re.compile(r" ?\((\d+)\)\Z")
 
@@ -116,3 +119,26 @@ def suggest_numbered_name(
     range means the user types their own name.
     """
     return _first_free_numbered(owner, parent_id, base_name)
+
+
+def validate_fs_node_name(name: str) -> None:
+    """Raise ``InvalidFsNodeName`` when *name* violates the cross-platform rules.
+
+    Besides the NTFS deny-list, non-printable characters (control chars, tabs,
+    bidi overrides) are rejected: no filesystem accepts them as filenames, and
+    they would reach archive ZIP entry names verbatim.
+    """
+    # TODO: add OS compatibility settings (maybe user.compat_devices)
+    if not name:
+        raise exceptions.InvalidFsNodeName(detail="Directory name is empty")
+    if len(name) > 255:
+        raise exceptions.InvalidFsNodeName(detail="Name is too long (255 characters max)")
+    if name in (".", ".."):
+        raise exceptions.InvalidFsNodeName(detail='Directory name can not be "." or ".."')
+    bad = RESERVED_NAME_CHARACTERS.intersection(name) or "".join(
+        ch for ch in name if not ch.isprintable()
+    )
+    if bad:
+        raise exceptions.InvalidFsNodeName(
+            detail=f'Name contains disallowed characters: {" ".join(repr(ch) for ch in sorted(bad))}',
+        )

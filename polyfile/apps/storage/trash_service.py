@@ -29,6 +29,11 @@ from polyfile.apps.accounts.models import User
 from polyfile.apps.quota import services as quota_services
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.archive import cancel_archive_jobs_for_subtree
+from polyfile.apps.storage.constants import (
+    RESTORE_CONFLICT_CHOICES,
+    RESTORE_CONFLICT_FAIL,
+    RESTORE_CONFLICT_RENAME,
+)
 from polyfile.apps.storage.models import (
     FsNode,
     FsNodeDeletionJob,
@@ -38,11 +43,6 @@ from polyfile.apps.storage.models import (
 from polyfile.apps.storage.naming import next_free_name
 from polyfile.apps.storage.node_access import materialize_grant_alias
 from polyfile.apps.storage.resolver import ensure_can_write, resolve_node
-from polyfile.apps.storage.schemas import (
-    RESTORE_CONFLICT_CHOICES,
-    RESTORE_CONFLICT_FAIL,
-    RESTORE_CONFLICT_RENAME,
-)
 from polyfile.apps.storage.utils import DeletionMode, mark_subtree_for_deletion
 from polyfile.core import exceptions
 

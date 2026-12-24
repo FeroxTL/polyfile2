@@ -10,6 +10,7 @@ from polyfile.apps.quota.models import (
     QuotaPolicy,
     QuotaUsage,
 )
+from polyfile.apps.quota.services import recalculate_usage
 from polyfile.apps.quota.widgets import SizeInput
 
 
@@ -89,8 +90,6 @@ class QuotaUsageAdmin(admin.ModelAdmin):
     @admin.action(description=_("Recalculate usage counters"))
     def recalculate(self, request: HttpRequest, queryset: QuerySet) -> None:
         """Recompute counters from the actual FsNode rows."""
-        from polyfile.apps.quota.services import recalculate_usage
-
         count = 0
         for user_id in queryset.values_list("user_id", flat=True):
             recalculate_usage(user_id)

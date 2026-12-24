@@ -2,6 +2,12 @@
 
 from django.db.models import Q
 
+# Restore conflict modes accepted by ``trash_service.restore_fs_node`` and the
+# trash restore request schema.
+RESTORE_CONFLICT_FAIL = "fail"
+RESTORE_CONFLICT_RENAME = "rename"
+RESTORE_CONFLICT_CHOICES = (RESTORE_CONFLICT_FAIL, RESTORE_CONFLICT_RENAME)
+
 
 # Group names for the search MIME-type filter. Each group maps to either a
 # list of exact MIME types or a queryset filter built from Q objects.

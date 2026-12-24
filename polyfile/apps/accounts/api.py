@@ -11,6 +11,7 @@ from polyfile.apps.accounts.schemas import (
     PrivacySettingsSchema,
 )
 from polyfile.apps.accounts.services import update_user_settings
+from polyfile.apps.storage.node_access import apply_block_effects
 from polyfile.core import exceptions
 from polyfile.core.rest.generics import BaseApiView
 
@@ -110,10 +111,6 @@ class MeBlocksApiView(BaseApiView):
                 blocked=blocked,
             )
             if created:
-                # Safe to import here to avoid an accounts -> storage import at
-                # module load.
-                from polyfile.apps.storage.node_access import apply_block_effects
-
                 apply_block_effects(request.user, blocked)
         return http.JsonResponse(block_payload(block), status=201 if created else 200)
 

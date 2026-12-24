@@ -877,7 +877,7 @@ class NodeAccessRestrictionsTests(TestCase):
         """A failed teardown must not leave a block that skips it on retry."""
 
         with mock.patch(
-            "polyfile.apps.storage.node_access.apply_block_effects",
+            "polyfile.apps.accounts.api.apply_block_effects",
             side_effect=RuntimeError("teardown failed"),
         ), self.assertRaises(RuntimeError):
             self._block(self.owner, self.recipient)

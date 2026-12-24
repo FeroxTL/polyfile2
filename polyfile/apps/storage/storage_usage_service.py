@@ -12,7 +12,7 @@ import typing
 from django.db.models import Case, CharField, Count, Q, Sum, Value, When
 
 from polyfile.apps.accounts.models import User
-from polyfile.apps.storage import constants, pagination
+from polyfile.apps.storage import constants, pagination, trash_service
 from polyfile.apps.storage.models import FsNode
 
 # The residual bucket has no MIME_GROUP_CHOICES key; it is a stable contract
@@ -75,10 +75,6 @@ def can_purge_node(node: FsNode) -> bool:
         return False
     if node.trashed_at is None:
         return True
-    # Imported here: ``trash_service`` pulls in ``schemas``, which imports
-    # this module, so a top-level import would be circular.
-    from polyfile.apps.storage import trash_service
-
     return trash_service.is_trash_root(node.owner, node)
 
 

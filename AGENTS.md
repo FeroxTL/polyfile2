@@ -96,6 +96,13 @@ Before asserting that a feature exists or does not exist, verify it against the 
 ### Versioning Context
 - Maintain the distinction between `polyfile` and `polyfile2` for versioning/migration purposes.
 
+### Module Layering (storage app)
+- `schemas.py` is the top layer: it imports the services (`storage_usage_service`, `search_service`, `preview_service`) to build response fields. Nothing below it may import `schemas` — doing so creates import cycles.
+- Shared domain constants and pure rules live in `constants.py` / `naming.py`, never in `schemas.py`.
+- Only the HTTP entry points may import `schemas`: `api.py`, `views.py`, `node_access_api.py`, `urls.py`, `admin.py`, and `schemas.py` itself.
+- The contract is enforced by `tests/test_import_layering.py` (an AST scan that also catches function-level imports).
+- Deferred (function-level) imports are legitimate only for: `TYPE_CHECKING` blocks, optional dependencies (`boto3`, `debug_toolbar`), the request-time accounts→storage decoupling (`accounts/api.py`), and entry points — not for masking cycles.
+
 ### Signed Tokens
 - The system uses a signed token mechanism for sharing.
 - **Security**: Uses HMAC-SHA256 for signatures.

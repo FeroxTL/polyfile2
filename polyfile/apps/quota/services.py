@@ -35,6 +35,7 @@ from polyfile.apps.quota.models import (
     QuotaUsage,
     UserQuotaOverride,
 )
+from polyfile.apps.share.models import SharedNode
 from polyfile.apps.storage.models import FsNode, TempUpload
 from polyfile.core import exceptions
 
@@ -346,8 +347,6 @@ def check_concurrent_uploads(user: User, *, exclude_node_id: uuid.UUID | None = 
 
 def count_active_shares(user: User | int, *, exclude_node_id: uuid.UUID | None = None) -> int:
     """Count active public links of ``user``."""
-    from polyfile.apps.share.models import SharedNode
-
     queryset = SharedNode.active.filter(owner_id=_user_pk(user))
     if exclude_node_id is not None:
         queryset = queryset.exclude(root_fs_node_id=exclude_node_id)

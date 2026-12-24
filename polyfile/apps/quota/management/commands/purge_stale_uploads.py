@@ -19,6 +19,7 @@ from django.utils.timezone import now
 
 from polyfile.apps.quota import services
 from polyfile.apps.storage.models import FsNode, TempUpload
+from polyfile.core.utils import parse_duration
 
 
 class Command(BaseCommand):
@@ -86,6 +87,4 @@ class Command(BaseCommand):
     def _parse_ttl(value: str | None) -> timedelta:
         if value is None:
             return services.upload_session_ttl()
-        from polyfile.core.utils import parse_duration
-
         return parse_duration(value)

@@ -13,6 +13,7 @@ from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.utils import get_public_share_url
 from polyfile.apps.storage import (
     constants,
+    naming,
     pagination,
     preview_service,
     search_service,
@@ -20,6 +21,7 @@ from polyfile.apps.storage import (
 )
 from polyfile.apps.storage.models import FsNode
 from polyfile.apps.storage.resolver import is_symlink_target_valid
+from polyfile.core import exceptions
 
 # Request is required to build absolute public share URLs.
 ShareUrlRequestContext = Context[object]
@@ -286,35 +288,16 @@ class FsNodeListResponseSchema(Schema):
 # == FsNode create ==
 
 
-# Cross-platform reserved characters (Windows/NTFS compatible), see AGENTS.md.
-RESERVED_NAME_CHARACTERS = frozenset('<>:"/\\|?*')
+def get_fs_node_name_validator() -> marshmallow.types.Validator:
+    """Validate FsNode.name; the rules themselves live in ``naming``."""
 
+    def _validate(value: str) -> None:
+        try:
+            naming.validate_fs_node_name(value)
+        except exceptions.InvalidFsNodeName as e:
+            raise marshmallow.ValidationError(e.detail) from e
 
-def _validate_name_characters(value: str) -> None:
-    """Reject names with characters that are unsafe across supported platforms.
-
-    Besides the NTFS deny-list, non-printable characters (control chars, tabs,
-    bidi overrides) are rejected: no filesystem accepts them as filenames, and
-    they would reach archive ZIP entry names verbatim.
-    """
-    bad = RESERVED_NAME_CHARACTERS.intersection(value) or "".join(
-        ch for ch in value if not ch.isprintable()
-    )
-    if bad:
-        raise marshmallow.ValidationError(
-            f'Name contains disallowed characters: {" ".join(repr(ch) for ch in sorted(bad))}',
-        )
-
-
-def get_fs_node_name_validator() -> fields.validate.Validator:
-    """Validate FsNode.name."""
-    # TODO: add OS compatibility settings (maybe user.compat_devices)
-    return validate.And(
-        validate.Length(min=1, error='Directory name is empty'),
-        validate.Length(max=255, error='Name is too long (255 characters max)'),
-        validate.NoneOf(('..', '.'), error='Directory name can not be "." or ".."'),
-        _validate_name_characters,
-    )
+    return _validate
 
 
 class FsNodeCreateByNameRequestSchema(Schema):
@@ -537,10 +520,6 @@ class FavoriteListResponseSchema(Schema):
 
 # == Trash ==
 
-RESTORE_CONFLICT_FAIL = "fail"
-RESTORE_CONFLICT_RENAME = "rename"
-RESTORE_CONFLICT_CHOICES = (RESTORE_CONFLICT_FAIL, RESTORE_CONFLICT_RENAME)
-
 
 class TrashEntrySchema(Schema):
     """Trash list item: name, type (icon), the deletion date and sharing info."""
@@ -589,8 +568,8 @@ class TrashListResponseSchema(Schema):
 class TrashRestoreRequestSchema(Schema):
     """Trash restore params."""
     on_conflict = fields.Str(
-        validate=validate.OneOf(RESTORE_CONFLICT_CHOICES),
-        load_default=RESTORE_CONFLICT_FAIL,
+        validate=validate.OneOf(constants.RESTORE_CONFLICT_CHOICES),
+        load_default=constants.RESTORE_CONFLICT_FAIL,
     )
 
 

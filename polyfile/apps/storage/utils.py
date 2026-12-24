@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 import magic
-import marshmallow
 from django.core.exceptions import MultipleObjectsReturned
 from django.core.files import File
 from django.db import IntegrityError, models, transaction
@@ -35,6 +34,7 @@ from polyfile.apps.storage.models import (
 from polyfile.apps.storage.naming import (
     next_free_name,
     suggest_numbered_name,
+    validate_fs_node_name,
 )
 from polyfile.apps.storage.node_access import (
     _OWNER_ROLE,
@@ -48,7 +48,6 @@ from polyfile.apps.storage.resolver import (
     resolve_node,
     resolve_write_dir,
 )
-from polyfile.apps.storage.schemas import get_fs_node_name_validator
 from polyfile.core import exceptions
 
 logger = logging.getLogger(__name__)
@@ -457,10 +456,7 @@ def create_fs_node(
     :raises HttpException: most of the errors.
     :return: created or reused FSNode.
     """
-    try:
-        get_fs_node_name_validator()(name)
-    except marshmallow.ValidationError as e:
-        raise exceptions.InvalidFsNodeName(detail=', '.join(e.messages))
+    validate_fs_node_name(name)
 
     owner, parent_fs_node, access = resolve_write_dir(user, parent_id)
     ensure_can_write(access)
@@ -526,10 +522,7 @@ def rename_fs_node(
     :raises HttpException: most of the errors.
     :return: renamed FsNode.
     """
-    try:
-        get_fs_node_name_validator()(name)
-    except marshmallow.ValidationError as e:
-        raise exceptions.InvalidFsNodeName(detail=', '.join(e.messages))
+    validate_fs_node_name(name)
 
     fs_node, access = resolve_node(user, node_id)
     ensure_can_write(access)

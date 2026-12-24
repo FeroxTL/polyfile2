@@ -11,6 +11,7 @@ from django.views.static import was_modified_since
 
 from polyfile.apps.accounts.models import User
 from polyfile.apps.storage.models import FsNode
+from polyfile.apps.storage.node_access import is_read_access
 from polyfile.core.exceptions import NotFound, PermissionDenied
 
 
@@ -25,7 +26,6 @@ def has_download_access(user: User, fs_node: FsNode) -> bool:
     """
     if not isinstance(user, User):
         return False
-    from polyfile.apps.storage.node_access import is_read_access
 
     return is_read_access(user, fs_node)
 
