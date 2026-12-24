@@ -79,13 +79,21 @@ export class TrashDashboardListView extends FsNodeListView {
 const canPurgeSelection = (selected) => selected.every((entry) => entry.can_purge !== false);
 
 const renderSelectionBar = (service, selected) => m("div.d-flex.justify-content-between.align-items-center.w-100", [
-  m("span", selected.length === 1
+  // The name column must shrink below its content width and clip with an
+  // ellipsis, otherwise a long entry name wraps the bar over two lines.
+  m("span.flex-grow-1.text-truncate", {
+    title: selected.length === 1 ? selected[0].name : null,
+    style: "min-width: 0;",
+  }, selected.length === 1
     ? `Selected: ${selected[0].name}`
     : `Selected ${selected.length} items`),
-  m(".d-flex.gap-2", [
+  // The button group must not shrink: squeezed buttons wrap their labels
+  // and grow taller when the selected name is long.
+  m(".d-flex.gap-2.flex-shrink-0", [
     m(Button, {
       type: "button",
-      class: "btn-sm btn-outline-light",
+      class: "btn-outline-light",
+      title: "Restore",
       onclick: () => {
         showRestoreMonitorModal({
           entries: selected,
@@ -94,13 +102,18 @@ const renderSelectionBar = (service, selected) => m("div.d-flex.justify-content-
         });
         service.clearSelection();
       },
-    }, [m("span.fa.fa-trash-restore[aria-hidden=true]"), " ", "Restore"]),
+    }, [
+      m("span.fa.fa-trash-restore[aria-hidden=true]"), " ",
+      // The bar has room for labels from `lg` up; below it the buttons are
+      // icon-only and the `title` carries the meaning.
+      m("span.d-none.d-lg-inline", "Restore"),
+    ]),
     m(Button, {
       type: "button",
-      class: "btn-sm btn-outline-light",
+      class: "btn-outline-light",
       disabled: !canPurgeSelection(selected),
       title: canPurgeSelection(selected)
-        ? null
+        ? "Delete permanently"
         : "Only the owner of the folder can delete these entries permanently.",
       onclick: () => {
         showTrashConfirmModal({
@@ -110,10 +123,13 @@ const renderSelectionBar = (service, selected) => m("div.d-flex.justify-content-
           ))).then(() => service.load()),
         });
       },
-    }, [m("span.fa.fa-trash[aria-hidden=true]"), " ", "Delete permanently"]),
+    }, [
+      m("span.fa.fa-trash[aria-hidden=true]"), " ",
+      m("span.d-none.d-lg-inline", "Delete permanently"),
+    ]),
     m(Button, {
       type: "button",
-      class: "btn-sm btn-outline-light",
+      class: "btn-outline-light",
       title: "Clear selection",
       onclick: () => service.clearSelection(),
     }, m("span.fa.fa-close[aria-hidden=true]")),

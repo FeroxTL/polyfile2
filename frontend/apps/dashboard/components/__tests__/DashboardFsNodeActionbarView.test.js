@@ -16,10 +16,53 @@ const renderActionbar = (selectedList, handlers = {}) => (
   })
 );
 
-const getActions = (vnode) => vnode.children[1].children;
+// The action column renders two sets from one renderer: spaced buttons
+// (md and up) and a compact btn-group (below md). Both hold the same buttons:
+// [download, share, more-menu, remove, close].
+const getActionSets = (vnode) => vnode.children[1].children;
+const getActions = (vnode) => getActionSets(vnode)[0].children;
+const getMobileActions = (vnode) => getActionSets(vnode)[1].children;
 const getDownloadLink = (vnode) => getActions(vnode)[0];
+// Rename / Move / Copy to moved into the "more" dropdown: the menu vnode sits
+// at index 2 and carries its items as plain attrs.
+const getMoreItems = (vnode) => getActions(vnode)[2].attrs.items;
 
 describe("DashboardFsNodeActionbarView", () => {
+  it("truncates the selected name and exposes it as a tooltip", () => {
+    const name = "a-very-long-file-name.txt";
+    const [selectionCell] = renderActionbar([
+      { name, type: "file", download_url: "/download/file/" },
+    ]).children;
+
+    // The column must both truncate and be allowed to shrink below the
+    // name's width, otherwise the actions get pushed off-screen.
+    expect(selectionCell.attrs.className).toContain("text-truncate");
+    expect(selectionCell.attrs.style).toContain("min-width: 0");
+    expect(selectionCell.children[0].attrs.title).toBe(name);
+  });
+
+  it("renders spaced buttons at md and up and a button group below", () => {
+    const vnode = renderActionbar([
+      { name: "file.txt", type: "file", download_url: "/download/file/" },
+    ]);
+    const [spacedSet, groupSet] = getActionSets(vnode);
+
+    // The old per-button `me-md-2` margins collapsed below md and the rounded
+    // buttons collided; the two sets replace them with spacing and a group.
+    expect(spacedSet.attrs.className).toContain("d-none");
+    expect(spacedSet.attrs.className).toContain("d-md-flex");
+    expect(spacedSet.attrs.className).toContain("gap-2");
+    expect(groupSet.attrs.className).toContain("d-md-none");
+    expect(groupSet.attrs.className).toContain("btn-group");
+
+    // Same buttons in both sets, no leftover margins, and the column class
+    // feeds the mobile tap-target styles (fsnode-list.scss).
+    expect(getActions(vnode)).toHaveLength(5);
+    expect(getMobileActions(vnode)).toHaveLength(5);
+    expect(getActions(vnode)[0].attrs.className).not.toContain("me-md-2");
+    expect(vnode.children[1].attrs.className).toContain("fsnode-header__actions");
+  });
+
   it("disables download without a selected item", () => {
     const downloadLink = getDownloadLink(renderActionbar([]));
 
@@ -121,22 +164,22 @@ describe("DashboardFsNodeActionbarView", () => {
       download_url: "/download/file/",
     };
     const onRename = vi.fn();
-    const [, , renameLink] = getActions(renderActionbar([selectedItem], { onRename }));
+    const [renameItem] = getMoreItems(renderActionbar([selectedItem], { onRename }));
 
-    expect(renameLink.attrs.className).not.toContain("disabled");
+    expect(renameItem.disabled).not.toBe(true);
 
-    renameLink.attrs.onclick({ preventDefault: vi.fn() });
+    renameItem.onClick();
 
     expect(onRename).toHaveBeenCalledWith(selectedItem);
   });
 
   it("disables rename when several items are selected", () => {
-    const [, , renameLink] = getActions(renderActionbar([
+    const [renameItem] = getMoreItems(renderActionbar([
       { name: "a.txt", type: "file", download_url: "/download/a/" },
       { name: "b.txt", type: "file", download_url: "/download/b/" },
     ]));
 
-    expect(renameLink.attrs.className).toContain("disabled");
+    expect(renameItem.disabled).toBe(true);
   });
 
   it("opens the move modal for the selected item", () => {
@@ -146,11 +189,11 @@ describe("DashboardFsNodeActionbarView", () => {
       download_url: "/download/file/",
     };
     const onMove = vi.fn();
-    const [, , , moveLink] = getActions(renderActionbar([selectedItem], { onMove }));
+    const [, moveItem] = getMoreItems(renderActionbar([selectedItem], { onMove }));
 
-    expect(moveLink.attrs.className).not.toContain("disabled");
+    expect(moveItem.disabled).not.toBe(true);
 
-    moveLink.attrs.onclick({ preventDefault: vi.fn() });
+    moveItem.onClick();
 
     expect(onMove).toHaveBeenCalledWith([selectedItem]);
   });
@@ -161,11 +204,11 @@ describe("DashboardFsNodeActionbarView", () => {
       { name: "b.txt", type: "file", download_url: "/download/b/" },
     ];
     const onMove = vi.fn();
-    const [, , , moveLink] = getActions(renderActionbar(items, { onMove }));
+    const [, moveItem] = getMoreItems(renderActionbar(items, { onMove }));
 
-    expect(moveLink.attrs.className).not.toContain("disabled");
+    expect(moveItem.disabled).not.toBe(true);
 
-    moveLink.attrs.onclick({ preventDefault: vi.fn() });
+    moveItem.onClick();
 
     expect(onMove).toHaveBeenCalledWith(items);
   });
@@ -177,14 +220,14 @@ describe("DashboardFsNodeActionbarView", () => {
       download_url: "/download/file/",
     };
     const onCopy = vi.fn();
-    const [, , , , copyLink] = getActions(renderActionbar(
+    const [, , copyItem] = getMoreItems(renderActionbar(
       [selectedItem],
       { onCopy },
     ));
 
-    expect(copyLink.attrs.title).toBe("Copy to");
-    expect(copyLink.attrs.className).not.toContain("disabled");
-    copyLink.attrs.onclick({ preventDefault: vi.fn() });
+    expect(copyItem.title).toBe("Copy to");
+    expect(copyItem.disabled).not.toBe(true);
+    copyItem.onClick();
     expect(onCopy).toHaveBeenCalledWith([selectedItem]);
   });
 
@@ -194,17 +237,17 @@ describe("DashboardFsNodeActionbarView", () => {
       { name: "b.txt", type: "file", download_url: "/download/b/" },
     ];
     const onCopy = vi.fn();
-    const [, , , , copyLink] = getActions(renderActionbar(selected, { onCopy }));
+    const [, , copyItem] = getMoreItems(renderActionbar(selected, { onCopy }));
 
-    expect(copyLink.attrs.className).not.toContain("disabled");
-    copyLink.attrs.onclick({ preventDefault: vi.fn() });
+    expect(copyItem.disabled).not.toBe(true);
+    copyItem.onClick();
     expect(onCopy).toHaveBeenCalledWith(selected);
   });
 
   it("disables the copy action without a selection", () => {
-    const [, , , , copyLink] = getActions(renderActionbar([]));
+    const [, , copyItem] = getMoreItems(renderActionbar([]));
 
-    expect(copyLink.attrs.className).toContain("disabled");
+    expect(copyItem.disabled).toBe(true);
   });
 
   it("clears the selection from the close button", () => {
@@ -213,7 +256,7 @@ describe("DashboardFsNodeActionbarView", () => {
       { name: "file.txt", type: "file", download_url: "/download/file/" },
     ], { onClose }));
 
-    actions[6].attrs.onclick();
+    actions[4].attrs.onclick();
 
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -224,7 +267,7 @@ describe("DashboardFsNodeActionbarView", () => {
       { name: "file.txt", type: "file", download_url: "/download/file/" },
     ], { onRemove }));
 
-    actions[5].attrs.onclick();
+    actions[3].attrs.onclick();
 
     expect(onRemove).toHaveBeenCalledOnce();
   });
@@ -235,8 +278,9 @@ describe("DashboardFsNodeActionbarView read-only folder", () => {
   const renderReadOnly = (handlers = {}) => renderActionbar([SELECTED], { canWrite: false, ...handlers });
   const getMutating = (vnode) => {
     const actions = getActions(vnode);
-    // [download, share, rename, move, copy, remove]
-    return { share: actions[1], rename: actions[2], move: actions[3], copy: actions[4], remove: actions[5] };
+    // [download, share, more-menu, remove, close]; rename/move/copy are menu items.
+    const [rename, move, copy] = getMoreItems(vnode);
+    return { share: actions[1], rename, move, copy, remove: actions[3] };
   };
 
   it("disables rename, move and remove without blocking copy", () => {
@@ -248,17 +292,16 @@ describe("DashboardFsNodeActionbarView read-only folder", () => {
       onRename, onMove, onCopy, onRemove,
     }));
 
-    expect(rename.attrs.className).toContain("disabled");
-    expect(move.attrs.className).toContain("disabled");
+    // Menu items are gated by the `disabled` flag; the anchor by the class.
+    expect(rename.disabled).toBe(true);
+    expect(move.disabled).toBe(true);
     expect(remove.attrs.className).toContain("disabled");
-    expect(copy.attrs.className).not.toContain("disabled");
+    expect(copy.disabled).not.toBe(true);
 
-    // Disabled actions have no handler: clicking them is a no-op.
-    expect(rename.attrs.onclick).toBeNull();
-    expect(move.attrs.onclick).toBeNull();
+    // The disabled anchor has no handler: clicking it is a no-op.
     expect(remove.attrs.onclick).toBeNull();
 
-    copy.attrs.onclick({ preventDefault: vi.fn() });
+    copy.onClick();
     expect(onCopy).toHaveBeenCalledWith([SELECTED]);
   });
 
@@ -282,8 +325,8 @@ describe("DashboardFsNodeActionbarView read-only folder", () => {
   it("keeps every action enabled when no access payload has loaded yet", () => {
     const { rename, move, remove, share } = getMutating(renderActionbar([SELECTED]));
 
-    expect(rename.attrs.className).not.toContain("disabled");
-    expect(move.attrs.className).not.toContain("disabled");
+    expect(rename.disabled).not.toBe(true);
+    expect(move.disabled).not.toBe(true);
     expect(remove.attrs.className).not.toContain("disabled");
     expect(share.attrs.className).not.toContain("disabled");
   });

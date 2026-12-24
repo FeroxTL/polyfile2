@@ -130,6 +130,52 @@ describe("TrashDashboardView", () => {
     expect(buttons).toHaveLength(1);
   });
 
+  it("truncates a long entry name in the selection bar", () => {
+    const longName = "x".repeat(300);
+    const entry = { ...ENTRY_A, name: longName };
+    TrashList.elements = [entry];
+    rowItem(entry).attrs.onclick(entryClick());
+
+    const tree = render({ state: { service: TrashList } });
+    // Mithril wraps string children in {tag: "#"} vnodes.
+    const [nameSpan] = findAll(tree,
+      (node) => node.tag === "span"
+        && node.children?.[0]?.tag === "#"
+        && node.children[0].children === `Selected: ${longName}`);
+
+    // The name column must shrink and clip with an ellipsis instead of
+    // wrapping the bar over two lines.
+    expect(nameSpan.attrs.className).toContain("text-truncate");
+    expect(nameSpan.attrs.style).toContain("min-width: 0");
+    expect(nameSpan.attrs.title).toBe(longName);
+  });
+
+  it("uses default-size buttons with labels hidden below sm", () => {
+    // A copy: selectFsNode mutates the entry, and ENTRY_A is shared.
+    TrashList.elements = [{ ...ENTRY_A }];
+    TrashList.selectFsNode(TrashList.elements[0]);
+    const buttons = findButtons(render({ state: { service: TrashList } }));
+
+    // Unstyled with the dashboard bar: no btn-sm anywhere...
+    for (const button of buttons) {
+      expect(button.attrs.className ?? "").not.toContain("btn-sm");
+    }
+
+    // ...and the text labels collapse to icons below `sm`, where the
+    // `title` attributes carry the meaning.
+    const restoreLabel = buttons[0].children.find(
+      (child) => child.tag === "span" && child.children?.[0]?.tag === "#",
+    );
+    expect(restoreLabel.attrs.className).toBe("d-none d-lg-inline");
+
+    // The button group must not shrink: squeezed buttons wrap their labels
+    // and grow taller when the selected name is long.
+    const tree = render({ state: { service: TrashList } });
+    const [group] = findAll(tree,
+      (node) => node.tag === "div" && node.attrs?.className?.includes("gap-2"));
+    expect(group.attrs.className).toContain("flex-shrink-0");
+  });
+
   it("hides 'Empty trash' when every entry belongs to a foreign tree", () => {
     TrashList.elements = [{ ...ENTRY_A, is_shared: true, can_purge: false }];
     expect(findButtons(render({ state: { service: TrashList } }))).toHaveLength(0);

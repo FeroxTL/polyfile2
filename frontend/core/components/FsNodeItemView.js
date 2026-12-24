@@ -138,7 +138,13 @@ const FsNodeItemView = {
           ondblclick: (e) => this.navigate(fsNode, e, fsnodeList, navigationHandler),
         }, [
           m("span.fsnode-icon", m(FsNodeThumbnail, {fsNode})),
-          m("span.flex-grow-1 ms-2", fsNode.name),
+          // The row is a flex container: min-width: 0 lets the name span
+          // shrink below its content width, so long names clip with an
+          // ellipsis instead of wrapping the row over several lines.
+          m("span.flex-grow-1.ms-2.text-truncate", {
+            title: fsNode.name,
+            style: "min-width: 0;",
+          }, fsNode.name),
           m(".d-flex.align-items-center", [
             m("span.d-none d-sm-block", fsNode.type),
             renderLeadingActions && renderLeadingActions(fsNode),

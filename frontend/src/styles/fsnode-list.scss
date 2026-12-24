@@ -28,6 +28,18 @@
   min-width: 0;
 }
 
+/* Below md the selection bars render their buttons as a compact btn-group
+   (see the action bar components) instead of spaced buttons. Bootstrap's
+   default .btn is ~38px tall — below the 44px touch-target recommendation —
+   so enlarge them and center the icon-only glyphs. */
+@media (max-width: 767.98px) {
+  .fsnode-header__actions .btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+}
+
 /* Breadcrumb crumbs cap their width so one long directory name cannot wrap
    the header over several lines; long names are cut with an ellipsis and the
    full name stays available in the `title` attribute. A deep path never wraps

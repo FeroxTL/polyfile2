@@ -218,6 +218,59 @@ describe("StorageDashboardView", () => {
       (node) => node.tag === DashboardFsNodeActionbarView)).toHaveLength(1);
   });
 
+  it("truncates a long name in the simplified selection bar", () => {
+    const longName = "x".repeat(300);
+    const entry = { id: FILE_B, name: longName, type: "file", size: 212, state: "trash", can_purge: true };
+    StorageUsageList.elements = [entry];
+    const [rowItem] = findAll(StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode: entry, navigationHandler: null },
+    }), (node) => node.tag === "li" && typeof node.attrs.onclick === "function");
+    rowItem.attrs.onclick(clickEvent);
+
+    // Mithril wraps string children in {tag: "#"} vnodes.
+    const [nameSpan] = findAll(render(makeVnode()),
+      (node) => node.tag === "span"
+        && node.children?.[0]?.tag === "#"
+        && node.children[0].children === `Selected: ${longName}`);
+
+    // The name column must shrink and clip with an ellipsis instead of
+    // wrapping the bar over two lines.
+    expect(nameSpan.attrs.className).toContain("text-truncate");
+    expect(nameSpan.attrs.style).toContain("min-width: 0");
+    expect(nameSpan.attrs.title).toBe(longName);
+  });
+
+  it("uses default-size buttons with labels hidden below sm", () => {
+    const entry = { id: FILE_B, name: "b.txt", type: "file", size: 212, state: "trash", can_purge: true };
+    StorageUsageList.elements = [entry];
+    const [rowItem] = findAll(StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode: entry, navigationHandler: null },
+    }), (node) => node.tag === "li" && typeof node.attrs.onclick === "function");
+    rowItem.attrs.onclick(clickEvent);
+
+    const buttons = findAll(render(makeVnode()), (node) => node.tag === Button);
+    expect(buttons.length).toBeGreaterThan(0);
+
+    // Unstyled with the dashboard bar: no btn-sm anywhere...
+    for (const button of buttons) {
+      expect(button.attrs.className ?? "").not.toContain("btn-sm");
+    }
+
+    // ...and the text label collapses to an icon below `sm`.
+    const [deleteButton] = buttons;
+    const label = deleteButton.children.find(
+      (child) => child.tag === "span" && child.children?.[0]?.tag === "#",
+    );
+    expect(label.attrs.className).toBe("d-none d-lg-inline");
+
+    // The button group must not shrink: squeezed buttons wrap their labels
+    // and grow taller when the selected name is long.
+    const tree = render(makeVnode());
+    const [group] = findAll(tree,
+      (node) => node.tag === "div" && node.attrs?.className?.includes("gap-2"));
+    expect(group.attrs.className).toContain("flex-shrink-0");
+  });
+
   it("disables Delete permanently when no selected row can be purged", () => {
     StorageUsageList.elements = [
       { id: FILE_A, name: "a.png", type: "file", size: 300, state: "active", can_purge: true },

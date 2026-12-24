@@ -65,16 +65,24 @@ const renderInactiveSelectionBar = (service, selected) => {
   const canPurge = selected.every((item) => item.can_purge !== false);
 
   return m("div.d-flex.justify-content-between.align-items-center.w-100", [
-    m("span", selected.length === 1
+    // Same truncation as the trash selection bar: a long name must clip
+    // with an ellipsis instead of wrapping the bar over two lines.
+    m("span.flex-grow-1.text-truncate", {
+      title: selected.length === 1 ? selected[0].name : null,
+      style: "min-width: 0;",
+    }, selected.length === 1
       ? `Selected: ${selected[0].name}`
       : `Selected ${selected.length} items`),
-    m(".d-flex.gap-2", [
+    // Same as the trash bar: keep the buttons at their natural width so
+    // long names can never squeeze their labels onto a second line.
+    m(".d-flex.gap-2.flex-shrink-0", [
       m(Button, {
         type: "button",
-        class: "btn-sm btn-outline-light",
+        class: "btn-outline-light",
         disabled: !canPurge,
+        // Icon-only below `sm`, so the label doubles as the tooltip there.
         title: canPurge
-          ? null
+          ? "Delete permanently"
           : "Nested trash entries and files awaiting permanent deletion can not be deleted here.",
         onclick: () => {
           showTrashConfirmModal({
@@ -88,10 +96,15 @@ const renderInactiveSelectionBar = (service, selected) => {
             ))).then(() => service.reload()),
           });
         },
-      }, [m("span.fa.fa-trash[aria-hidden=true]"), " ", "Delete permanently"]),
+      }, [
+        m("span.fa.fa-trash[aria-hidden=true]"), " ",
+        // The bar has room for labels from `lg` up; below it the buttons are
+        // icon-only and the `title` carries the meaning.
+        m("span.d-none.d-lg-inline", "Delete permanently"),
+      ]),
       m(Button, {
         type: "button",
-        class: "btn-sm btn-outline-light",
+        class: "btn-outline-light",
         title: "Clear selection",
         onclick: () => service.clearSelection(),
       }, m("span.fa.fa-close[aria-hidden=true]")),

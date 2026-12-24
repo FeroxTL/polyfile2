@@ -53,6 +53,17 @@ afterEach(() => {
 });
 
 describe("FsNodeItemView", () => {
+  it("truncates long names instead of wrapping the row", () => {
+    const fsNode = makeFsNode("1", { name: "x".repeat(300) });
+    const li = renderItem({ selectFsNode: vi.fn() }, fsNode);
+    const nameSpan = li.querySelector(".text-truncate");
+
+    // The row is a flex container: the name must shrink below its content
+    // width (min-width: 0) and clip with an ellipsis, never wrap.
+    expect(nameSpan).not.toBeNull();
+    expect(nameSpan.getAttribute("title")).toBe(fsNode.name);
+  });
+
   it("reports row semantics for assistive technology", () => {
     const li = renderItem({ selectFsNode: vi.fn() }, makeFsNode("1", { selected: true }));
 
