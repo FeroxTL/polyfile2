@@ -51,6 +51,16 @@ describe("FsNodeSortControl", () => {
     expect(select.attrs.value).toBe("modified_at:desc");
   });
 
+  it("hides the label below md and keeps the select accessible", () => {
+    const rendered = render({ sort: "name", order: "asc", is_loading: false });
+    const [label] = findAll(rendered, (node) => node.tag === "label");
+    const [select] = findAll(rendered, (node) => node.tag === "select");
+
+    expect(label.attrs.className).toContain("d-none");
+    expect(label.attrs.className).toContain("d-md-block");
+    expect(select.attrs["aria-label"]).toBe("Sort by");
+  });
+
   it("reloads the listing through setSort on change", () => {
     vi.spyOn(m, "redraw").mockImplementation(() => null);
     const fsnodeList = {

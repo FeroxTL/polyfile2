@@ -65,10 +65,13 @@ export const FsNodeSortControl = {
     const value = `${fsnodeList.sort}:${fsnodeList.order}`;
 
     return m("div.d-flex.align-items-center.gap-2.mb-2", [
-      m("label.form-label.mb-0", { for: "fsnode-sort" }, "Sort by"),
+      // Below md the label is hidden: the row has no room for it, and the
+      // select carries the same name for assistive tech instead.
+      m("label.form-label.mb-0.d-none.d-md-block", { for: "fsnode-sort" }, "Sort by"),
       m(
         "select#fsnode-sort.form-select.form-select-sm.w-auto",
         {
+          "aria-label": "Sort by",
           value,
           disabled: fsnodeList.is_loading,
           onchange: (event) => {

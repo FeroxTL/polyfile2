@@ -40,6 +40,12 @@
   }
 }
 
+/* The "more" trigger is a dropdown-toggle (see DashboardActionMoreMenu);
+   its caret would duplicate the ellipsis icon. */
+.fsnode-header__actions .dropdown-toggle::after {
+  display: none;
+}
+
 /* Breadcrumb crumbs cap their width so one long directory name cannot wrap
    the header over several lines; long names are cut with an ellipsis and the
    full name stays available in the `title` attribute. A deep path never wraps

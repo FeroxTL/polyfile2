@@ -34,7 +34,10 @@ export const DashboardActionMoreMenu = {
     // overlaps it and squares its edges) and, being position: relative itself,
     // anchors the dropdown; in the spaced bar it looks like a plain button.
     return m(".btn-group", { "data-action-more-menu": "" }, [
-      m("button.btn.btn-outline-light", {
+      // The dropdown <ul> makes this button "not last child", which Bootstrap
+      // would square its right corners of; dropdown-toggle opts it out (its
+      // caret duplicates the ellipsis icon and is hidden in fsnode-list.scss).
+      m("button.btn.btn-outline-light.dropdown-toggle", {
         type: "button",
         "aria-expanded": String(isOpen),
         title: "More actions",

@@ -35,9 +35,13 @@ describe("DashboardActionMoreMenu", () => {
     const element = render({ items: [RENAME, COPY] });
 
     // The wrapper is a btn-group: it nests into the mobile bar's button group
-    // and anchors the dropdown menu.
+    // and anchors the dropdown menu. The trigger is a dropdown-toggle so
+    // Bootstrap does not square its corners (the menu <ul> is its last
+    // sibling, which would otherwise match the group's squaring rule).
     expect(element.firstElementChild.className).toContain("btn-group");
-    expect(element.querySelector("button.btn").title).toBe("More actions");
+    const trigger = element.querySelector("button.btn");
+    expect(trigger.className).toContain("dropdown-toggle");
+    expect(trigger.title).toBe("More actions");
     expect(element.querySelector("ul.dropdown-menu").className).not.toContain("show");
   });
 
