@@ -27,3 +27,83 @@
   align-items: center;
   min-width: 0;
 }
+
+/* Breadcrumb crumbs cap their width so one long directory name cannot wrap
+   the header over several lines; long names are cut with an ellipsis and the
+   full name stays available in the `title` attribute. A deep path never wraps
+   either: the row scrolls horizontally instead, and `BreadcrumbsView` scrolls
+   the active crumb into view. */
+nav[aria-label=breadcrumb] {
+  /* Flex item of the header body: without this its automatic minimum size is
+     the full breadcrumb width, which pushes the actions off the screen. */
+  min-width: 0;
+}
+
+nav[aria-label=breadcrumb] .breadcrumb {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  /* Content-independent basis (flex: 1 1 0% with the grow utility): the row's
+     share of the header must not depend on how many crumbs are visible. With
+     the default `auto` basis, hiding crumbs changed the row's own width, so
+     the natural-layout measurement BreadcrumbsView takes disagreed with the
+     collapsed layout and the row overflowed (scrollbar, pushed actions). */
+  flex-basis: 0;
+}
+
+.breadcrumb-item {
+  max-width: 10rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Keep crumbs at their natural width inside the scrolling row. */
+  flex-shrink: 0;
+}
+
+/* Info chips (owner, shared-with, read-only) sit next to the actions and give
+   way before the row overflows: they truncate instead of squeezing the
+   breadcrumb list or pushing the actions off the header. */
+nav[aria-label=breadcrumb] > .text-nowrap {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Explorer-style collapsing: BreadcrumbsView measures which trailing crumbs
+   fit and hides the rest (.bc-hide) behind the leading "…" (.bc-dots), whose
+   dropdown lists them. While the dots are hidden they would still introduce
+   Bootstrap's adjacent-sibling separator before the first crumb, so it is
+   suppressed there (.bc-nosep). The horizontal scroll above stays the
+   fallback when even the collapsed path does not fit. */
+.bc-dots {
+  display: none;
+}
+
+.bc-dots.bc-dots-visible {
+  display: list-item;
+}
+
+nav[aria-label=breadcrumb] .bc-hide {
+  display: none;
+}
+
+nav[aria-label=breadcrumb] .bc-nosep::before {
+  content: none;
+}
+
+nav[aria-label=breadcrumb] .bc-nosep {
+  padding-left: 0;
+}
+
+/* The hidden-folders dropdown indents each nesting level one step deeper so
+   the collapsed hierarchy reads like a tree; the step travels as the
+   --bc-menu-indent variable (capped in BreadcrumbsView). On small screens the
+   step is dropped: names matter more than the staircase there. */
+[data-bc-dots-menu] .dropdown-item {
+  padding-left: calc(var(--bs-dropdown-item-padding-x) + var(--bc-menu-indent, 0rem));
+}
+
+@media (max-width: 767.98px) {
+  [data-bc-dots-menu] .dropdown-item {
+    padding-left: var(--bs-dropdown-item-padding-x);
+  }
+}
