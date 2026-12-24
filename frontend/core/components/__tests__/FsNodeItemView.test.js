@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
 import { FsNodeItemView } from "../FsNodeItemView";
+import { FsNodeList } from "../../services/FsNodeList";
 import { PREVIEW_RETRY_DELAYS_MS } from "../../utils/previewRetry";
 
 const makeFsNode = (id = "1", overrides = {}) => ({
@@ -149,6 +150,26 @@ describe("FsNodeItemView roving focus", () => {
 
     expect(document.activeElement).toBe(secondRow);
     expect(fsnodeList.cursorFocusPending).toBe(false);
+  });
+
+  it("gives the cursor row DOM focus after an arrow-key move selects it", () => {
+    const list = new FsNodeList();
+    const first = makeFsNode("1");
+    const second = makeFsNode("2");
+    list.elements = [first, second];
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const rerender = () => m.render(root, list.elements.map(
+      (fsNode) => m(FsNodeItemView, { fsnodeList: list, fsNode }),
+    ));
+    rerender();
+
+    // What the arrow-key shortcut handler does between key presses.
+    list.moveCursor(1);
+    list.selectFsNode(list.elements[0]);
+    rerender();
+
+    expect(document.activeElement).toBe(root.querySelector("li"));
   });
 });
 

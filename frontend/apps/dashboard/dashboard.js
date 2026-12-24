@@ -56,7 +56,8 @@ const openArchiveDownloadModal = (fsNode) => {
 };
 
 /**
- * Open the remove dialog, pre-checking the permanent flag for Shift+Delete.
+ * Open the remove dialog, pre-checking the permanent flag for Shift+Delete
+ * and Shift+click on the action bar's Remove button.
  */
 const openRemoveModal = (permanent = false) => {
   showModal(RemoveFsNodeModalComponent, { permanent });
@@ -147,7 +148,7 @@ const DashboardView = {
             onRename: openRenameModal,
             onMove: openMoveModal,
             onCopy: openCopyModal,
-            onRemove: () => openRemoveModal(false),
+            onRemove: openRemoveModal,
             onDownload: openArchiveDownloadModal,
           })
           : null,

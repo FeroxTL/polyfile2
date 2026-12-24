@@ -136,8 +136,9 @@ const renderHeaderSlot = (service) => {
             onRename: (item) => showModal(RenameFsNodeModal, { fsNode: item }),
             onMove: (items) => showModal(MoveFsNodeModal, { selectedList: items }),
             onCopy: (items) => showModal(CopyFsNodeModal, { selectedList: items }),
-            onRemove: () => showModal(RemoveFsNodeModalComponent, {
+            onRemove: (permanent) => showModal(RemoveFsNodeModalComponent, {
               items: selected,
+              permanent,
               onDone: () => service.reload().catch(() => null),
             }),
           })

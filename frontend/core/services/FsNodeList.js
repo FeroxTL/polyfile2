@@ -467,8 +467,16 @@ export class FsNodeList {
    * @returns {void}
    */
   setCursor(fsNode = null, { focus = false } = {}) {
-    this.cursorId = fsNode === null ? null : fsNode.id;
-    this.cursorFocusPending = Boolean(focus) && this.cursorId !== null;
+    const nextId = fsNode === null ? null : fsNode.id;
+    // Re-anchoring a cursor the list already holds (selectFsNode() right
+    // after moveCursor(), as the arrow-key handlers do) must not drop a
+    // pending focus request, or the cursor row never receives DOM focus.
+    if (nextId !== null && this.cursorId === nextId) {
+      this.cursorFocusPending = Boolean(focus) || this.cursorFocusPending;
+      return;
+    }
+    this.cursorId = nextId;
+    this.cursorFocusPending = Boolean(focus) && nextId !== null;
   }
 
   /**

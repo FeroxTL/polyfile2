@@ -97,6 +97,41 @@ describe("ImageViewerModal", () => {
     });
   });
 
+  describe("arrow key navigation", () => {
+    // Reduced motion makes slides synchronous: currentImg flips immediately.
+    // tinykeys drops events without a `code`, so both fields are required.
+    const pressKey = (key) => window.dispatchEvent(new KeyboardEvent("keydown", {
+      key, code: key, bubbles: true, cancelable: true,
+    }));
+
+    it("slides to the next and previous image on ArrowRight/ArrowLeft", () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      const vnode = createVnode(2, 0);
+      ImageViewerModal.oncreate(vnode);
+
+      try {
+        pressKey("ArrowRight");
+        expect(vnode.state.currentImg.fs_node.name).toBe("img1.png");
+
+        pressKey("ArrowLeft");
+        expect(vnode.state.currentImg.fs_node.name).toBe("img0.png");
+      } finally {
+        ImageViewerModal.onremove(vnode);
+      }
+    });
+
+    it("stops responding to arrows once the modal is removed", () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      const vnode = createVnode(2, 0);
+      ImageViewerModal.oncreate(vnode);
+      ImageViewerModal.onremove(vnode);
+
+      pressKey("ArrowRight");
+
+      expect(vnode.state.currentImg.fs_node.name).toBe("img0.png");
+    });
+  });
+
   describe("responsive previews", () => {
     const renderImage = (fsNode) => {
       const vnode = ImageViewerItem.view({

@@ -169,9 +169,10 @@ export const DashboardFsNodeActionbarView = {
         icon: "fa-trash",
         keyShortcuts: "Delete Shift+Delete",
         disabled: !canWrite,
-        onClick: () => {
+        // Shift+click pre-checks the permanent-delete box, like Shift+Delete.
+        onClick: (event) => {
           if (onRemove) {
-            onRemove();
+            onRemove(Boolean(event?.shiftKey));
           }
         },
       }),

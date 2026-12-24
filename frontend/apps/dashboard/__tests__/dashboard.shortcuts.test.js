@@ -13,6 +13,7 @@ vi.mock("@polyfile/core/ui-kit/modal", async (importOriginal) => {
 
 import m from "mithril";
 import { FsNodeList } from "@polyfile/core/services/FsNodeList";
+import { FsNodeGridItemView } from "@polyfile/core/components/FsNodeGridItemView";
 import { ImageViewerModal } from "@polyfile/core/components/ImageViewerModal";
 import { closeTopModal, isModalOpen, showModal } from "@polyfile/core/ui-kit/modal";
 import { RemoveFsNodeModalComponent } from "../modals/RemoveFsNodeModal";
@@ -189,6 +190,7 @@ describe("createDashboardKeymap()", () => {
         "Shift+ArrowDown",
         "ArrowLeft",
         "ArrowRight",
+        "Space",
         "Enter",
       ]),
     );
@@ -313,7 +315,7 @@ describe("arrow key navigation", () => {
     unsubscribe();
   });
 
-  it("ArrowRight activates the cursor row", () => {
+  it("ArrowRight does nothing in list modes", () => {
     const list = makeCursorList(["1", "2"]);
     const onActivate = vi.fn();
     const unsubscribe = install(list, { onActivate });
@@ -321,7 +323,8 @@ describe("arrow key navigation", () => {
 
     pressKey({ key: "ArrowRight", code: "ArrowRight" });
 
-    expect(onActivate).toHaveBeenCalledWith(list.elements[0]);
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(list.cursorId).toBe("1");
     unsubscribe();
   });
 
@@ -362,6 +365,205 @@ describe("arrow key navigation", () => {
     pressKey({ key: "Enter", code: "Enter" });
 
     expect(onActivate).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+});
+
+describe("tile grid arrow navigation", () => {
+  const install = (list, options = {}) => installDashboardShortcuts({
+    list,
+    openRemove: vi.fn(),
+    onActivate: vi.fn(),
+    onNavigateUp: vi.fn(),
+    ...options,
+  });
+
+  const asGrid = (mode) => localStorage.setItem("polyfile.fileViewMode", mode);
+
+  afterEach(() => {
+    localStorage.removeItem("polyfile.fileViewMode");
+  });
+
+  it("ArrowRight steps to the next tile", () => {
+    const list = makeCursorList(["1", "2", "3", "4"]);
+    asGrid("icons");
+    const unsubscribe = install(list, { getGridColumns: () => 2 });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+
+    pressKey({ key: "ArrowRight", code: "ArrowRight" });
+
+    expect(list.cursorId).toBe("2");
+    expect(list.getSelected().map((node) => node.id)).toEqual(["2"]);
+    unsubscribe();
+  });
+
+  it("ArrowDown skips a whole tile row", () => {
+    const list = makeCursorList(["1", "2", "3", "4", "5", "6"]);
+    asGrid("icons");
+    const unsubscribe = install(list, { getGridColumns: () => 3 });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+
+    expect(list.cursorId).toBe("4");
+    unsubscribe();
+  });
+
+  it("ArrowLeft steps to the previous tile", () => {
+    const list = makeCursorList(["1", "2", "3", "4"]);
+    asGrid("icons");
+    const unsubscribe = install(list, { getGridColumns: () => 2 });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+
+    pressKey({ key: "ArrowLeft", code: "ArrowLeft" });
+
+    expect(list.cursorId).toBe("2");
+    expect(list.getSelected().map((node) => node.id)).toEqual(["2"]);
+    unsubscribe();
+  });
+
+  it("ArrowUp skips a whole tile row back", () => {
+    const list = makeCursorList(["1", "2", "3", "4", "5", "6"]);
+    asGrid("xl-icons");
+    const unsubscribe = install(list, { getGridColumns: () => 3 });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+
+    pressKey({ key: "ArrowUp", code: "ArrowUp" });
+
+    expect(list.cursorId).toBe("1");
+    unsubscribe();
+  });
+
+  it("Shift+ArrowDown extends the selection across rendered tiles", () => {
+    // End-to-end: real tiles in the DOM, a real keydown, the rendered
+    // `.active` class checked after the redraw the handler schedules.
+    const list = makeCursorList(["1", "2", "3", "4", "5", "6"]);
+    asGrid("icons");
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    m.mount(root, {
+      view: () => m("div.fsnode-grid", list.elements.map((fsNode) => (
+        m(FsNodeGridItemView, {
+          fsnodeList: list,
+          fsNode,
+          navigationHandler: () => null,
+        })
+      ))),
+    });
+    const unsubscribe = install(list, { getGridColumns: () => 3 });
+
+    // First press: the cursor lands on tile 1 and selects it.
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+    m.redraw.sync();
+
+    // Shift+ArrowDown: the range grows from the anchor to the new cursor.
+    pressKey({ key: "ArrowDown", code: "ArrowDown", shiftKey: true });
+    m.redraw.sync();
+
+    // The range covers the whole block from the anchor (tile 1) to the
+    // cursor (tile 4), like Explorer's shift-click ranges.
+    const tiles = root.querySelectorAll(".fsnode-grid-item");
+    expect(tiles[0].classList.contains("active")).toBe(true);
+    expect(tiles[3].classList.contains("active")).toBe(true);
+    expect(tiles[4].classList.contains("active")).toBe(false);
+    unsubscribe();
+    m.mount(root, null);
+    root.remove();
+  });
+
+  it("Shift+ArrowRight extends the selection to the next tile", () => {
+    const list = makeCursorList(["1", "2", "3", "4"]);
+    asGrid("icons");
+    const unsubscribe = install(list, { getGridColumns: () => 2 });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+
+    pressKey({ key: "ArrowRight", code: "ArrowRight", shiftKey: true });
+
+    expect(list.cursorId).toBe("2");
+    expect(list.getSelected().map((node) => node.id)).toEqual(["1", "2"]);
+    unsubscribe();
+  });
+
+  it("Shift+ArrowLeft extends the selection to the previous tile", () => {
+    const list = makeCursorList(["1", "2", "3", "4"]);
+    asGrid("icons");
+    const unsubscribe = install(list, { getGridColumns: () => 2 });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+
+    pressKey({ key: "ArrowLeft", code: "ArrowLeft", shiftKey: true });
+
+    // The second plain ArrowDown re-anchored the range at tile 3, so the
+    // extension covers tiles 2-3.
+    expect(list.cursorId).toBe("2");
+    expect(list.getSelected().map((node) => node.id)).toEqual(["2", "3"]);
+    unsubscribe();
+  });
+
+  it("leaves Shift+ArrowLeft to the parent navigation in list modes", () => {
+    const list = makeCursorList(["1", "2"]);
+    const onNavigateUp = vi.fn();
+    const unsubscribe = install(list, { onNavigateUp });
+
+    pressKey({ key: "ArrowLeft", code: "ArrowLeft", shiftKey: true });
+
+    expect(onNavigateUp).not.toHaveBeenCalled();
+    expect(list.cursorId).toBeNull();
+    unsubscribe();
+  });
+});
+
+describe("space key selection", () => {
+  const install = (list, callbacks = {}) => installDashboardShortcuts({
+    list,
+    openRemove: vi.fn(),
+    onActivate: callbacks.onActivate ?? vi.fn(),
+    onNavigateUp: callbacks.onNavigateUp ?? vi.fn(),
+  });
+
+  it("toggles the cursor row's selection", () => {
+    const list = makeCursorList(["1", "2"]);
+    const unsubscribe = install(list);
+
+    // ArrowDown selects the first row.
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+    expect(list.getSelected().map((node) => node.id)).toEqual(["1"]);
+
+    // Space removes the row from the selection...
+    pressKey({ key: " ", code: "Space" });
+    expect(list.getSelected()).toHaveLength(0);
+
+    // ...and Space again restores it.
+    pressKey({ key: " ", code: "Space" });
+    expect(list.getSelected().map((node) => node.id)).toEqual(["1"]);
+    unsubscribe();
+  });
+
+  it("does nothing without a cursor row", () => {
+    const list = makeCursorList(["1", "2"]);
+    const unsubscribe = install(list);
+
+    pressKey({ key: " ", code: "Space" });
+
+    expect(list.getSelected()).toHaveLength(0);
+    unsubscribe();
+  });
+
+  it("leaves Space to the browser when a button is focused", () => {
+    const list = makeCursorList(["1"]);
+    const unsubscribe = install(list);
+    pressKey({ key: "ArrowDown", code: "ArrowDown" });
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+
+    button.dispatchEvent(new KeyboardEvent("keydown", {
+      key: " ", code: "Space", bubbles: true, cancelable: true,
+    }));
+
+    expect(list.getSelected().map((node) => node.id)).toEqual(["1"]);
+    button.remove();
     unsubscribe();
   });
 });

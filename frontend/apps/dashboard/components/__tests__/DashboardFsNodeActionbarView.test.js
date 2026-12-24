@@ -267,9 +267,20 @@ describe("DashboardFsNodeActionbarView", () => {
       { name: "file.txt", type: "file", download_url: "/download/file/" },
     ], { onRemove }));
 
-    actions[3].attrs.onclick();
+    actions[3].attrs.onclick({});
 
-    expect(onRemove).toHaveBeenCalledOnce();
+    expect(onRemove).toHaveBeenCalledWith(false);
+  });
+
+  it("pre-checks the permanent delete on Shift+click", () => {
+    const onRemove = vi.fn();
+    const actions = getActions(renderActionbar([
+      { name: "file.txt", type: "file", download_url: "/download/file/" },
+    ], { onRemove }));
+
+    actions[3].attrs.onclick({ shiftKey: true });
+
+    expect(onRemove).toHaveBeenCalledWith(true);
   });
 });
 

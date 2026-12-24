@@ -1,4 +1,5 @@
 import m from "mithril";
+import { tinykeys } from "tinykeys";
 import { Modal } from "../ui-kit/modal";
 
 import { checkAnimationsDisabled, reflow } from "../utils/animations";
@@ -176,6 +177,28 @@ const ImageViewerModal = {
     vnode.state.initialScale = 0;
     vnode.state.wasZoomed = false;
     vnode.state.isSliding = false;
+  },
+
+  oncreate(vnode) {
+    // Arrow keys flip images like the on-screen prev/next buttons.
+    vnode.state.unsubscribeShortcuts = tinykeys(window, {
+      "ArrowLeft": (event) => this.arrowSlide(vnode, false, event),
+      "ArrowRight": (event) => this.arrowSlide(vnode, true, event),
+    });
+  },
+
+  onremove(vnode) {
+    if (vnode.state.unsubscribeShortcuts) {
+      vnode.state.unsubscribeShortcuts();
+    }
+  },
+
+  // Keyboard slide: no-op while a slide is already in flight, like the buttons.
+  arrowSlide(vnode, isNext, event) {
+    event.preventDefault();
+    if (!vnode.state.isSliding && this.slide(vnode, isNext)) {
+      m.redraw();
+    }
   },
 
   // Get current image element. Can return non-img element if image not valid.

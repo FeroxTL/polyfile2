@@ -529,6 +529,18 @@ describe("FsNodeList keyboard cursor", () => {
     expect(list.selectionAnchorId).toBe("2");
   });
 
+  it("selectFsNode keeps a pending focus request from moveCursor", () => {
+    // The arrow-key handlers pair moveCursor() with selectFsNode(); the
+    // selection re-anchor must not cancel the focus request, or the cursor
+    // row never receives DOM focus and Enter re-activates a stale button.
+    const list = makeSelectList(["1", "2", "3"]);
+
+    list.moveCursor(1);
+    list.selectFsNode(list.elements[0]);
+
+    expect(list.cursorFocusPending).toBe(true);
+  });
+
   it("setCursor can request focus or clear the cursor", () => {
     const list = makeSelectList(["1", "2"]);
 

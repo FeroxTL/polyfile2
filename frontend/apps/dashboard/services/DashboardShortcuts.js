@@ -1,7 +1,9 @@
 import m from "mithril";
 import { tinykeys } from "tinykeys";
 
+import { isGridViewMode } from "@polyfile/core/components/FsNodeListView";
 import { isModalOpen } from "@polyfile/core/ui-kit/modal";
+import { loadFileViewMode } from "../utils/fileViewMode";
 
 /**
  * True when the event originates from a typing target.
@@ -27,6 +29,17 @@ const isActivatableTarget = (target) => (
 );
 
 /**
+ * Column count of the rendered tile grid, read from the computed style of the
+ * `.fsnode-grid` container: the count is CSS-driven and viewport dependent.
+ * Falls back to one column, which keeps the movement linear.
+ */
+const readGridColumns = () => {
+  const grid = document.querySelector(".fsnode-grid");
+  const tracks = grid ? getComputedStyle(grid).gridTemplateColumns.trim() : "";
+  return tracks ? tracks.split(/\s+/u).length : 1;
+};
+
+/**
  * Build the keymap for the files dashboard.
  *
  * Only installed on the files route; shares and trash views do not subscribe.
@@ -38,13 +51,30 @@ const isActivatableTarget = (target) => (
  * @param {Function} [options.onActivate] - Opens the cursor row (files in the
  *   viewer, directories by route).
  * @param {Function} [options.onNavigateUp] - Navigates to the parent directory.
+ * @param {Function} [options.getGridColumns] - Column count of the tile grid,
+ *   defaults to reading it from the rendered `.fsnode-grid` container.
  * @returns {Object} Keybinding map for tinykeys.
  */
-export const createDashboardKeymap = ({ list, openRemove, onActivate, onNavigateUp }) => {
+export const createDashboardKeymap = ({
+  list,
+  openRemove,
+  onActivate,
+  onNavigateUp,
+  getGridColumns = readGridColumns,
+}) => {
   const guard = (event) => !isModalOpen() && !isTypingTarget(event);
 
-  const moveCursor = (delta, extend) => (event) => {
+  // Tile modes walk the rendered grid: up/down skip a whole row, right steps
+  // to the next tile. List modes move linearly; the right arrow does nothing.
+  const isGrid = () => isGridViewMode(loadFileViewMode());
+  const verticalDelta = (base) => (isGrid() ? base * getGridColumns() : base);
+
+  const moveCursor = (deltaFor, extend) => (event) => {
     if (!guard(event) || list.is_loading) {
+      return;
+    }
+    const delta = deltaFor();
+    if (delta === null) {
       return;
     }
     const node = list.moveCursor(delta);
@@ -54,19 +84,6 @@ export const createDashboardKeymap = ({ list, openRemove, onActivate, onNavigate
     event.preventDefault();
     // Plain arrows move and select; Shift+arrows extend the anchored range.
     list.selectFsNode(node, extend ? { range: true } : {});
-    m.redraw();
-  };
-
-  const activate = (event) => {
-    if (!guard(event) || list.is_loading || typeof onActivate !== "function") {
-      return;
-    }
-    const node = list.cursorNode;
-    if (node === null) {
-      return;
-    }
-    event.preventDefault();
-    onActivate(node);
     m.redraw();
   };
 
@@ -109,11 +126,16 @@ export const createDashboardKeymap = ({ list, openRemove, onActivate, onNavigate
       m.redraw();
     },
     // Arrow navigation over the rows (roving focus, see FsNodeItemView).
-    "ArrowUp": moveCursor(-1, false),
-    "Shift+ArrowUp": moveCursor(-1, true),
-    "ArrowDown": moveCursor(1, false),
-    "Shift+ArrowDown": moveCursor(1, true),
+    "ArrowUp": moveCursor(() => verticalDelta(-1), false),
+    "Shift+ArrowUp": moveCursor(() => verticalDelta(-1), true),
+    "ArrowDown": moveCursor(() => verticalDelta(1), false),
+    "Shift+ArrowDown": moveCursor(() => verticalDelta(1), true),
+    // Tile modes step to the previous tile; list modes go to the parent.
     "ArrowLeft": (event) => {
+      if (isGrid()) {
+        moveCursor(() => -1, false)(event);
+        return;
+      }
       if (!guard(event)) {
         return;
       }
@@ -122,7 +144,38 @@ export const createDashboardKeymap = ({ list, openRemove, onActivate, onNavigate
         onNavigateUp();
       }
     },
-    "ArrowRight": activate,
+    // Tile modes step to the next tile; list modes do nothing (a row opens
+    // via Enter or double-click only).
+    "ArrowRight": moveCursor(() => (isGrid() ? 1 : null), false),
+    // Shift variants extend the anchored range one tile in grid modes. They
+    // must be bound separately: tinykeys skips the bare Arrow bindings while
+    // Shift is held. List modes have no horizontal cursor movement, so the
+    // Shift variants do nothing there.
+    "Shift+ArrowLeft": (event) => {
+      if (isGrid()) {
+        moveCursor(() => -1, true)(event);
+      }
+    },
+    "Shift+ArrowRight": (event) => {
+      if (isGrid()) {
+        moveCursor(() => 1, true)(event);
+      }
+    },
+    // Space toggles the cursor row's selection, like Ctrl+click on the row.
+    // The browser scrolls on Space, so the default must be prevented. A
+    // focused button/link keeps its native Space activation.
+    "Space": (event) => {
+      if (!guard(event) || list.is_loading || isActivatableTarget(event.target)) {
+        return;
+      }
+      const node = list.cursorNode;
+      if (node === null) {
+        return;
+      }
+      event.preventDefault();
+      list.selectFsNode(node, { additive: true });
+      m.redraw();
+    },
     "Enter": (event) => {
       if (!guard(event) || isActivatableTarget(event.target) || list.is_loading) {
         return;
