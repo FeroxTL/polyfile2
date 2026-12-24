@@ -13,6 +13,7 @@ from polyfile.apps.storage import (
     preview_service,
     schemas,
     search_service,
+    storage_usage_service,
     trash_service,
 )
 from polyfile.apps.storage.copy_service import copy_fs_node
@@ -163,6 +164,38 @@ class FsNodeSearchApiView(BaseApiView):
                 "next_cursor": next_cursor,
             })
         return http.JsonResponse(data=data)
+
+
+class StorageUsageApiView(BaseApiView):
+    """Flat list of the user's files across all lifecycle states, with aggregates."""
+
+    serializer_class = schemas.FsNodeListPaginationRequestSchema
+
+    @staticmethod
+    def get(request: RequestType) -> http.HttpResponse:
+        """Return one page of the listing plus the storage space breakdown."""
+        assert request.user.is_authenticated and isinstance(request.user, User)
+
+        try:
+            params = schemas.StorageUsageRequestSchema().load(request.GET)
+        except marshmallow.ValidationError as e:
+            raise exceptions.FieldValidationError(detail=e.messages)
+
+        rows, next_cursor = storage_usage_service.list_storage_files(
+            user=request.user,
+            sort=params["sort"],
+            order=params["order"],
+            limit=params["limit"],
+            cursor=params.get("cursor"),
+            group=params.get("group"),
+        )
+        aggregates = storage_usage_service.storage_aggregates(request.user)
+
+        return http.JsonResponse(data=schemas.StorageUsageResponseSchema().dump({
+            **aggregates,
+            "results": rows,
+            "next_cursor": next_cursor,
+        }))
 
 
 class FavoritesListApiView(BaseApiView):

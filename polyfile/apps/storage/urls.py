@@ -10,6 +10,7 @@ from polyfile.apps.storage.api import (
     FsNodePreviewApiView,
     FsNodeSearchApiView,
     FsNodeTouchApiView,
+    StorageUsageApiView,
     TrashEmptyApiView,
     TrashEntryApiView,
     TrashEntryRestoreApiView,
@@ -35,6 +36,8 @@ urlpatterns = [
     path(
         'v1/fs-node/deletion-jobs/<uuid:job_id>/', FsNodeDeletionJobStatusApiView.as_view(),
         name='fs_node_deletion_job'),
+    # Storage usage (flat file listing with space aggregates)
+    path('v1/storage-usage/', StorageUsageApiView.as_view(), name='storage_usage'),
     path(
         'v1/fs-node/<uuid:node_id>/access-grants/', NodeAccessGrantByNodeApiView.as_view(),
         name='node_access_grants_by_node'),

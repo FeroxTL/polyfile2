@@ -220,6 +220,28 @@ Details in [Recursive deletion/background jobs](../system_core/recursive_deletio
 
 **Behavior:** Permanently deletes every visible trash entry of the user (one job per entry). Returns `202` with `job_ids`. Nested entries are protected by the same rule as above.
 
+### Storage management
+
+`GET /api/v1/storage-usage/`
+
+**Behavior:** Lists the authenticated user's own file nodes that still take up space — active, trashed and awaiting permanent deletion. Directories, symlinks and foreign trees are never included. One request returns both the listing page and the space aggregates; `by_type` and `by_state` each sum to `total`. Cursor pagination (`limit` 200–1000) and the same `sort`/`order` options as node listings, plus an optional `group=<key>` filter that narrows rows to one MIME group (the UI's "By type" segments; `other` is the residual bucket). The aggregates are never filtered — they always describe the whole tree. The `state` of an item is `active`, `trash` (trashed, waiting for the retention TTL) or `pending_purge` (committed to permanent deletion by a deletion job).
+
+**Response:**
+```json
+{
+  "total": {"bytes": 0, "files": 0},
+  "by_type": [{"group": "images", "label": "Images", "bytes": 0, "files": 0}],
+  "by_state": [{"state": "active", "label": "Active", "bytes": 0, "files": 0}],
+  "results": [
+    {"id": "...", "name": "report.pdf", "type": "file", "size": 1234, "mime_type": "application/pdf",
+     "created_at": "...", "modified_at": "...", "state": "active", "download_url": "/media/..."}
+  ],
+  "next_cursor": null
+}
+```
+
+Served by the `/storage` dashboard page (sidebar entry "Storage management").
+
 ### Deletion job status
 `GET /api/v1/fs-node/deletion-jobs/<uuid:job_id>/`
 

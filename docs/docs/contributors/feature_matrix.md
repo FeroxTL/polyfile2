@@ -64,6 +64,7 @@ Everything else committed for this release is tracked in the
 | **File management** | Permanent deletion | Done | `DELETE` with `?permanent=true` |
 | **File management** | Restore from trash | Done | Individual and bulk restore |
 | **File management** | Empty trash | Done | Individual and bulk purge |
+| **File management** | Storage management | Done | `/storage` page: own files with space breakdowns by type and state, including bytes awaiting permanent deletion |
 | **File management** | Recursive deletion | Done | Async `run_deletion_worker`, batch processing |
 | **File management** | Replace existing file | Done | `POST /api/v1/fs-node/touch` with `replace: true` |
 | **File management** | Conflict handling | Done | Replace, skip, or retry |

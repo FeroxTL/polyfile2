@@ -63,9 +63,37 @@ const click = (vnode) => {
   vnode.attrs.onclick();
 };
 
+/** Find the list item vnodes (entries) with a click handler. */
+const findEntryItems = (tree) => {
+  const found = [];
+  const walk = (node) => {
+    if (!node || typeof node !== "object") {
+      return;
+    }
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if (node.tag === "li" && node.attrs && typeof node.attrs.onclick === "function") {
+      found.push(node);
+    }
+    walk(node.children);
+  };
+  walk(tree);
+  return found;
+};
+
+/** Fake event for entry click handlers that call preventDefault/stopPropagation. */
+const entryClick = (flags = {}) => ({
+  preventDefault: vi.fn(),
+  stopPropagation: vi.fn(),
+  ...flags,
+});
+
 beforeEach(() => {
   TrashList.entries = [];
   TrashList.selected.clear();
+  TrashList.anchorId = null;
   TrashList.isLoading = false;
   TrashList.error = null;
 });
@@ -129,7 +157,7 @@ describe("TrashDashboardView", () => {
 
   it("disables permanent deletion for entries the user can not purge", () => {
     TrashList.entries = [{ ...ENTRY_A, is_shared: true, can_purge: false }];
-    TrashList.toggleSelected(ENTRY_A.id);
+    TrashList.selectEntry(ENTRY_A.id);
     const vnode = { state: { service: TrashList } };
 
     const buttons = findButtons(render(vnode));
@@ -142,27 +170,45 @@ describe("TrashDashboardView", () => {
 
   it("shows restore/delete actions when entries are selected", () => {
     TrashList.entries = [ENTRY_A, ENTRY_B];
-    TrashList.toggleSelected(ENTRY_A.id);
+    TrashList.selectEntry(ENTRY_A.id);
     const vnode = { state: { service: TrashList } };
     const buttons = findButtons(render(vnode));
     // Restore, Delete permanently and clear-selection.
     expect(buttons).toHaveLength(3);
   });
 
-  it("toggles selection when an entry is clicked", () => {
-    TrashList.entries = [ENTRY_A];
-    const vnode = { state: { service: TrashList } };
-    render(vnode);
+  it("selects entries with the Files-page click contract", () => {
+    TrashList.entries = [ENTRY_A, ENTRY_B];
+    const items = findEntryItems(render({ state: { service: TrashList } }));
 
-    TrashList.toggleSelected(ENTRY_A.id);
-
+    // A plain click selects the entry.
+    items[0].attrs.onclick(entryClick());
     expect(TrashList.selected.has(ENTRY_A.id)).toBe(true);
+
+    // Ctrl/Cmd adds to the selection instead of replacing it.
+    items[1].attrs.onclick(entryClick({ ctrlKey: true }));
+    expect(TrashList.selected.size).toBe(2);
+
+    // A plain click replaces the selection again.
+    items[0].attrs.onclick(entryClick());
+    expect(TrashList.selected.size).toBe(1);
+    expect(TrashList.selected.has(ENTRY_A.id)).toBe(true);
+  });
+
+  it("selects a range on a shift click", () => {
+    TrashList.entries = [ENTRY_A, ENTRY_B];
+    const items = findEntryItems(render({ state: { service: TrashList } }));
+
+    items[0].attrs.onclick(entryClick());
+    items[1].attrs.onclick(entryClick({ shiftKey: true }));
+
+    expect(TrashList.selected.size).toBe(2);
   });
 
   it("opens the restore monitor for the selection", () => {
     TrashList.entries = [ENTRY_A, ENTRY_B];
-    TrashList.toggleSelected(ENTRY_A.id);
-    TrashList.toggleSelected(ENTRY_B.id);
+    TrashList.selectEntry(ENTRY_A.id);
+    TrashList.selectEntry(ENTRY_B.id, { additive: true });
     const vnode = { state: { service: TrashList } };
     click(findButtons(render(vnode))[0]);
 
@@ -174,7 +220,7 @@ describe("TrashDashboardView", () => {
 
   it("opens the permanent delete confirm for the selection", () => {
     TrashList.entries = [ENTRY_A];
-    TrashList.toggleSelected(ENTRY_A.id);
+    TrashList.selectEntry(ENTRY_A.id);
     const vnode = { state: { service: TrashList } };
     click(findButtons(render(vnode))[1]);
 
@@ -201,7 +247,7 @@ describe("TrashDashboardView", () => {
     TrashDashboardView.oninit(vnode);
 
     TrashList.entries = [ENTRY_A];
-    TrashList.toggleSelected(ENTRY_A.id);
+    TrashList.selectEntry(ENTRY_A.id);
 
     const target = { closest: () => null };
     vnode.state.onDocumentClick({ target });
@@ -216,7 +262,7 @@ describe("TrashDashboardView", () => {
     TrashDashboardView.oninit(vnode);
 
     TrashList.entries = [ENTRY_A];
-    TrashList.toggleSelected(ENTRY_A.id);
+    TrashList.selectEntry(ENTRY_A.id);
 
     const target = { closest: (selector) => (selector === ".app-ignore-selection" ? {} : null) };
     vnode.state.onDocumentClick({ target });

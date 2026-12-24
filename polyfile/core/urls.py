@@ -56,6 +56,7 @@ public_page_patterns = [
         name="sharing_dashboard_folder",
     ),
     path("trash", dashboard_view, name="trash_dashboard"),
+    path("storage", dashboard_view, name="storage_dashboard"),
     path("search", dashboard_view, name="search_dashboard"),
     path("settings", dashboard_view, name="settings_index"),
     path("settings/appearance", dashboard_view, name="settings_appearance_dashboard"),

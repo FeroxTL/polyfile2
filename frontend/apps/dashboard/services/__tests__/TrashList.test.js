@@ -51,22 +51,42 @@ describe("TrashListService.load()", () => {
 });
 
 describe("TrashListService selection", () => {
-  it("toggles and clears the selection", () => {
+  it("plain click replaces the selection and anchors it", () => {
     const service = createService();
     service.entries = [
       { id: ENTRY_A, name: "a.txt", type: "file" },
       { id: ENTRY_B, name: "b", type: "directory" },
     ];
 
-    service.toggleSelected(ENTRY_A);
-    service.toggleSelected(ENTRY_B);
-    expect(service.getSelectedEntries()).toEqual(service.entries);
+    service.selectEntry(ENTRY_A);
+    expect(service.getSelectedEntries()).toEqual([service.entries[0]]);
 
-    service.toggleSelected(ENTRY_A);
+    // A second plain click replaces, not appends.
+    service.selectEntry(ENTRY_B);
     expect(service.getSelectedEntries()).toEqual([service.entries[1]]);
+    expect(service.anchorId).toBe(ENTRY_B);
 
     service.clearSelected();
     expect(service.selected.size).toBe(0);
+    expect(service.anchorId).toBeNull();
+  });
+
+  it("additive and shift clicks extend the selection like the Files page", () => {
+    const service = createService();
+    service.entries = [
+      { id: ENTRY_A, name: "a.txt", type: "file" },
+      { id: ENTRY_B, name: "b", type: "directory" },
+      { id: "33333333-3333-3333-3333-333333333333", name: "c", type: "file" },
+    ];
+
+    service.selectEntry(ENTRY_A);
+    service.selectEntry(ENTRY_B, { additive: true });
+    expect(service.getSelectedEntries()).toHaveLength(2);
+
+    service.clearSelected();
+    service.selectEntry(ENTRY_A);
+    service.selectEntry(service.entries[2].id, { range: true });
+    expect(service.getSelectedEntries()).toEqual(service.entries);
   });
 });
 

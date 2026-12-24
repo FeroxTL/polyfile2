@@ -43,6 +43,9 @@ const sendRequest = (vnode) => {
     }
 
     closeModal(vnode.attrs.modalId);
+    // Callers that own their own list refresh it here; the dashboard passes no
+    // callback and relies on the element filter below instead.
+    vnode.attrs.onDone?.();
     // Remove only the successfully deleted items
     const toRemove = new Set(vnode.state.removeList);
     DashboardFsNodeList.elements = DashboardFsNodeList.elements.filter(
@@ -61,7 +64,10 @@ const RemoveFsNodeModalComponent = {
     vnode.state.loading = false;
     // Shift+Delete pre-checks the box; the user must still confirm.
     vnode.state.permanent = Boolean(vnode.attrs.permanent);
-    vnode.state.removeList = DashboardFsNodeList.elements.filter(item => item.selected);
+    // Pages with their own selection pass `items` (already narrowed to the
+    // selection); without it the globally selected dashboard nodes are used.
+    vnode.state.removeList = vnode.attrs.items
+      ?? DashboardFsNodeList.elements.filter(item => item.selected);
   },
 
   view(vnode) {

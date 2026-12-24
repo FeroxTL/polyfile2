@@ -11,7 +11,13 @@ from marshmallow.experimental.context import Context
 from polyfile.apps.accounts.models import User
 from polyfile.apps.share.models import SharedNode
 from polyfile.apps.share.utils import get_public_share_url
-from polyfile.apps.storage import constants, pagination, preview_service, search_service
+from polyfile.apps.storage import (
+    constants,
+    pagination,
+    preview_service,
+    search_service,
+    storage_usage_service,
+)
 from polyfile.apps.storage.models import FsNode
 from polyfile.apps.storage.resolver import is_symlink_target_valid
 
@@ -431,6 +437,76 @@ class FsNodeSearchRequestSchema(Schema):
 class FsNodeSearchResponseSchema(Schema):
     """FsNode search response."""
     results = fields.Nested(FsNodeSearchItemSchema(), many=True, dump_only=True)
+    next_cursor = fields.Str(dump_only=True, allow_none=True)
+
+
+# == Storage usage ==
+
+
+class StorageUsageRequestSchema(FsNodeListPaginationRequestSchema):
+    """Optional MIME group filter for the storage usage listing."""
+    group = fields.Str(
+        required=False,
+        load_default=None,
+        allow_none=True,
+        validate=validate.OneOf(
+            [choice[0] for choice in constants.MIME_GROUP_CHOICES] + ["other"],
+        ),
+    )
+
+
+class StorageUsageFsNodeItemSchema(Schema):
+    """Flat item of the storage usage listing."""
+    id = fields.UUID(dump_only=True)
+    name = fields.Str(dump_only=True)
+    type = fields.Str(dump_only=True)
+    size = fields.Int(dump_only=True)
+    mime_type = fields.Str(dump_only=True)
+    created_at = fields.DateTime(dump_only=True)
+    modified_at = fields.DateTime(dump_only=True)
+    state = fields.Method("get_state", dump_only=True)
+    download_url = fields.Method("get_download_url", dump_only=True)
+
+    @staticmethod
+    def get_state(obj: FsNode) -> str:
+        return storage_usage_service.node_state(obj)
+
+    @staticmethod
+    def get_download_url(obj: FsNode) -> str:
+        # Files only here, so the backend answer is always either a URL or "".
+        if obj.is_file and obj.file:
+            return obj.file.download_url()
+        return ""
+
+
+class StorageUsageTotalsSchema(Schema):
+    """Total occupied space of the listing."""
+    bytes = fields.Int(dump_only=True)
+    files = fields.Int(dump_only=True)
+
+
+class StorageUsageTypeBucketSchema(Schema):
+    """One MIME-group segment of the space breakdown."""
+    group = fields.Str(dump_only=True)
+    label = fields.Str(dump_only=True)
+    bytes = fields.Int(dump_only=True)
+    files = fields.Int(dump_only=True)
+
+
+class StorageUsageStateBucketSchema(Schema):
+    """One lifecycle-state segment of the space breakdown."""
+    state = fields.Str(dump_only=True)
+    label = fields.Str(dump_only=True)
+    bytes = fields.Int(dump_only=True)
+    files = fields.Int(dump_only=True)
+
+
+class StorageUsageResponseSchema(Schema):
+    """Storage usage response: one page plus the space aggregates."""
+    total = fields.Nested(StorageUsageTotalsSchema(), dump_only=True)
+    by_type = fields.List(fields.Nested(StorageUsageTypeBucketSchema()), dump_only=True)
+    by_state = fields.List(fields.Nested(StorageUsageStateBucketSchema()), dump_only=True)
+    results = fields.Nested(StorageUsageFsNodeItemSchema(), many=True, dump_only=True)
     next_cursor = fields.Str(dump_only=True, allow_none=True)
 
 

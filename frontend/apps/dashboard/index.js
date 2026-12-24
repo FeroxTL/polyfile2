@@ -7,6 +7,7 @@ import {
   SETTINGS_SECURITY_DASHBOARD_URL,
   SHARING_DASHBOARD_FOLDERS_URL,
   SHARING_DASHBOARD_LINKS_URL,
+  STORAGE_DASHBOARD_URL,
   TRASH_DASHBOARD_URL,
 } from "./constants/endpoints";
 import { DashboardView } from "./dashboard";
@@ -15,6 +16,7 @@ import { SearchDashboardView } from "./views/SearchDashboardView";
 import { SecuritySettingsDashboardView } from "./views/SecuritySettingsDashboardView";
 import { SharingDashboardFoldersView } from "./views/SharingDashboardView";
 import { SharesDashboardView } from "./views/SharesDashboardView";
+import { StorageDashboardView } from "./views/StorageDashboardView";
 import { AppearanceSettingsDashboardView } from "./views/AppearanceSettingsDashboardView";
 import { SettingsIndexView } from "./views/SettingsIndexView";
 import { TrashDashboardView } from "./views/TrashDashboardView";
@@ -71,5 +73,6 @@ m.route(mountRoot, DEFAULT_ROOT_URL, {
   [SETTINGS_APPEARANCE_DASHBOARD_URL]: AppearanceSettingsDashboardView,
   [SHARING_DASHBOARD_LINKS_URL]: SharesDashboardView,
   [SHARING_DASHBOARD_FOLDERS_URL]: SharingDashboardFoldersView,
+  [STORAGE_DASHBOARD_URL]: StorageDashboardView,
   [TRASH_DASHBOARD_URL]: TrashDashboardView,
 });
