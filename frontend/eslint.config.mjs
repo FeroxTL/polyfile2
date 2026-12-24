@@ -5,7 +5,8 @@ import { defineConfig } from "eslint/config";
 
 export default defineConfig([
   {
-    ignores: ["dist/**"],
+    // `local/` is gitignored scratch (bug reproductions, debug bundles).
+    ignores: ["dist/**", "local/**"],
   },
   {
     files: ["**/*.{js,mjs,cjs}"], languageOptions: {

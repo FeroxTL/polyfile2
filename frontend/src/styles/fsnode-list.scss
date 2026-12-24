@@ -107,3 +107,112 @@ nav[aria-label=breadcrumb] .bc-nosep {
     padding-left: var(--bs-dropdown-item-padding-x);
   }
 }
+
+/* Table view mode: compact rows with smaller icons. */
+.fsnode-table .list-group-item {
+  /* !important: the rows carry the py-3 utility, which is !important too. */
+  padding-block: 0.375rem !important;
+  /* Center the 1rem icon against the taller text line box. */
+  align-items: center;
+}
+
+.fsnode-table .fsnode-icon {
+  height: 1rem;
+  width: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The fallback type icon is a font glyph (i.h4); scale it into the compact
+   box instead of letting the heading font-size overflow it. */
+.fsnode-table .fsnode-icon i {
+  font-size: 0.875rem;
+  line-height: 1;
+}
+
+/* Tile view modes (see FILE_VIEW_MODES): icon or preview above the name.
+   Column count follows the container width (Explorer/Dolphin style): as many
+   tiles of the mode's minimum width as fit, each stretching to fill its row.
+   `auto-fill` (not `auto-fit`) keeps the empty trailing tracks of the last row. */
+.fsnode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--fsnode-tile-min, 7.5rem), 1fr));
+  gap: 1rem;
+}
+
+.fsnode-grid-item {
+  cursor: pointer;
+  border-radius: 0.375rem;
+}
+
+.fsnode-grid-item.active {
+  background-color: var(--bs-primary-bg-subtle);
+}
+
+.fsnode-grid-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fsnode-grid-label {
+  font-size: 0.875rem;
+  line-height: 1.25;
+  margin-top: 0.25rem;
+}
+
+/* Icon sizes and minimum tile width per tile view mode; the fallback type icon
+   scales with the box. The minimum width is what `auto-fill` packs into a row,
+   so it is the tile icon plus room for the label underneath. */
+.fsnode-grid--tiles {
+  --fsnode-tile-min: 7.5rem;
+}
+
+.fsnode-grid--tiles .fsnode-grid-icon {
+  height: 2.5rem;
+  width: 2.5rem;
+}
+
+.fsnode-grid--tiles .fsnode-grid-icon i {
+  font-size: 1.75rem;
+}
+
+.fsnode-grid--icons {
+  --fsnode-tile-min: 9rem;
+}
+
+.fsnode-grid--icons .fsnode-grid-icon {
+  height: 4rem;
+  width: 4rem;
+}
+
+.fsnode-grid--icons .fsnode-grid-icon i {
+  font-size: 2.5rem;
+}
+
+.fsnode-grid--large-icons {
+  --fsnode-tile-min: 11rem;
+}
+
+.fsnode-grid--large-icons .fsnode-grid-icon {
+  height: 6rem;
+  width: 6rem;
+}
+
+.fsnode-grid--large-icons .fsnode-grid-icon i {
+  font-size: 4rem;
+}
+
+.fsnode-grid--xl-icons {
+  --fsnode-tile-min: 13rem;
+}
+
+.fsnode-grid--xl-icons .fsnode-grid-icon {
+  height: 8rem;
+  width: 8rem;
+}
+
+.fsnode-grid--xl-icons .fsnode-grid-icon i {
+  font-size: 5rem;
+}

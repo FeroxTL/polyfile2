@@ -212,7 +212,7 @@ def _get_trash_entry(
         raise exceptions.FsNodeNotFoundError(
             detail=f'Can not access trash entry "{entry_id}" - no such entry',
         )
-    if not _is_trash_root(entry.owner, entry):
+    if not is_trash_root(entry.owner, entry):
         # Only top-level entries can be restored or purged.
         raise exceptions.FsNodeNotFoundError(
             detail=f'Can not access trash entry "{entry_id}" - no such entry',
@@ -220,15 +220,18 @@ def _get_trash_entry(
     return entry
 
 
-def _is_trash_root(owner: User, entry: FsNode) -> bool:
+def is_trash_root(owner: User, entry: FsNode) -> bool:
     """Invariant I2: the entry is not nested inside another trash entry."""
     if entry.parent_id is None:
         return True
-    parent = FsNode.objects.filter(pk=entry.parent_id, owner=owner).only(
-        "trashed_at", "trash_batch_id", "trash_retained_at"
-    ).first()
-    if parent is None:
+    try:
+        # The storage usage listing prefetches the parent; a single-entry
+        # fetch (``_get_trash_entry``) lazy-loads it instead.
+        parent = entry.parent
+    except FsNode.DoesNotExist:
         # Defensive: a dangling parent cannot exist for a trashed node.
+        return True
+    if parent.owner_id != owner.pk:
         return True
     return not parent.trashed_at or parent.trash_batch_id != entry.trash_batch_id
 

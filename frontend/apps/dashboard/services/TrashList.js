@@ -7,6 +7,8 @@ import {
   API_V1_TRASH_RESTORE,
 } from "../constants/endpoints";
 import { apiRequest } from "@polyfile/core/services/apiRequest";
+import { FsNodeList } from "@polyfile/core/services/FsNodeList";
+import { TrashFsNode } from "../models/TrashFsNode";
 import { FavoriteList } from "./FavoriteList";
 import { refreshQuotaIfLoaded } from "./Quota";
 
@@ -15,111 +17,50 @@ import { refreshQuotaIfLoaded } from "./Quota";
  *
  * Entries are the objects the user actually deleted (trash roots). Nested
  * files of a trashed directory are not listed and cannot be inspected.
+ *
+ * The trash endpoint answers every entry at once, without pagination or sort
+ * params, so only ``load()`` is overridden; selection, ranges and the keyboard
+ * cursor come from ``FsNodeList``.
  */
-export class TrashListService {
+export class TrashListService extends FsNodeList {
   constructor() {
-    this.entries = [];
-    this.selected = new Set();
-    // Row of the last plain/ctrl click; the starting point of shift ranges.
-    this.anchorId = null;
-    this.isLoading = false;
-    this.error = null;
+    super(TrashFsNode);
+    // The endpoint returns every entry at once, without sort params.
+    this.serverSideSort = false;
   }
 
-  load() {
-    this.isLoading = true;
-    this.error = null;
-
-    return apiRequest(API_V1_TRASH, { method: "GET" })
-      .then((data) => {
-        this.entries = Array.isArray(data?.entries) ? data.entries : [];
-        this.selected.clear();
-        this.anchorId = null;
-        this.error = null;
-        return data;
-      })
-      .catch((error) => {
-        this.error = error;
-        throw error;
-      })
-      .finally(() => {
-        this.isLoading = false;
-      });
-  }
-
-  getSelectedEntries() {
-    return this.entries.filter((entry) => this.selected.has(entry.id));
-  }
-
-  /**
-   * Update the entry selection, mirroring the Files page (``FsNodeList``):
-   * a plain click replaces the selection, Ctrl/Cmd toggles the entry, Shift
-   * selects the block from the anchor.
-   *
-   * @param {string} entryId - UUID of the trash entry.
-   * @param {Object} [options] - Modifier flags reported by the click.
-   * @param {boolean} [options.additive] - Toggle instead of replace.
-   * @param {boolean} [options.range] - Select from the anchor to `entryId`.
-   * @returns {void}
-   */
-  selectEntry(entryId, { additive = false, range = false } = {}) {
-    if (range) {
-      this.selectRange(entryId, additive);
-      return;
+  load(url = API_V1_TRASH, params = {}) {
+    if (this.xhr !== null) {
+      this.xhr.abort();
     }
 
-    if (additive) {
-      if (this.selected.has(entryId)) {
-        this.selected.delete(entryId);
-      } else {
-        this.selected.add(entryId);
+    const generation = ++this.generation;
+    this.url = url;
+    this.params = { ...params };
+    this.resetPagination();
+
+    return apiRequest(url, {
+      method: "GET",
+      config: (xhr) => { this.xhr = xhr; },
+    })
+    .then((data) => {
+      if (generation !== this.generation) {
+        return;
       }
-      this.anchorId = entryId;
-      return;
-    }
-
-    this.selected.clear();
-    this.selected.add(entryId);
-    this.anchorId = entryId;
-  }
-
-  /**
-   * Select the contiguous block between the anchor entry and `entryId`.
-   * Without an anchor this behaves like a plain click. The anchor stays put,
-   * so repeated Shift-clicks extend from the same base.
-   *
-   * @param {string} entryId - UUID of the clicked entry.
-   * @param {boolean} additive - Union the block with the current selection.
-   * @returns {void}
-   */
-  selectRange(entryId, additive = false) {
-    const targetIndex = this.entries.findIndex((entry) => entry.id === entryId);
-    if (targetIndex === -1) {
-      return;
-    }
-
-    const anchorIndex = this.anchorId === null
-      ? -1
-      : this.entries.findIndex((entry) => entry.id === this.anchorId);
-    if (anchorIndex === -1) {
-      this.selectEntry(entryId);
-      return;
-    }
-
-    if (!additive) {
-      this.selected.clear();
-    }
-
-    const start = Math.min(anchorIndex, targetIndex);
-    const end = Math.max(anchorIndex, targetIndex);
-    for (let index = start; index <= end; index += 1) {
-      this.selected.add(this.entries[index].id);
-    }
-  }
-
-  clearSelected() {
-    this.selected.clear();
-    this.anchorId = null;
+      this.error = null;
+      this.elements = (data?.entries || []).map((entry) => new TrashFsNode(entry));
+      this.clearSelection();
+    })
+    .catch((error) => {
+      if (generation === this.generation) {
+        this.error = error;
+      }
+    })
+    .finally(() => {
+      if (generation === this.generation) {
+        this.xhr = null;
+      }
+    });
   }
 
   /** Restore one entry; returns the backend response (node/notices). */
@@ -128,8 +69,7 @@ export class TrashListService {
       method: "POST",
       body: { on_conflict: onConflict },
     }).then((data) => {
-      this.entries = this.entries.filter((entry) => entry.id !== entryId);
-      this.selected.delete(entryId);
+      this.elements = this.elements.filter((entry) => entry.id !== entryId);
       // Restoring brings the node back into the quota counters and favourites.
       refreshQuotaIfLoaded();
       FavoriteList.refreshIfLoaded()?.catch(() => null);
@@ -142,8 +82,7 @@ export class TrashListService {
     return apiRequest(m.buildPathname(API_V1_TRASH_ENTRY, { id: entryId }), {
       method: "DELETE",
     }).then((data) => {
-      this.entries = this.entries.filter((entry) => entry.id !== entryId);
-      this.selected.delete(entryId);
+      this.elements = this.elements.filter((entry) => entry.id !== entryId);
       // Purging frees quota only after the deletion worker removes the rows,
       // so an immediate refresh would show stale numbers. Rely on the periodic
       // auto-refresh or the next user interaction instead.
@@ -155,8 +94,8 @@ export class TrashListService {
   /** Purge every entry in the trash. */
   empty() {
     return apiRequest(API_V1_TRASH_EMPTY, { method: "POST" }).then((data) => {
-      this.entries = [];
-      this.selected.clear();
+      this.elements = [];
+      this.clearSelection();
       // Quota counters update asynchronously; see deletePermanent above.
       FavoriteList.refreshIfLoaded()?.catch(() => null);
       return data;

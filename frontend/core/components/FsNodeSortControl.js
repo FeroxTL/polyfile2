@@ -55,11 +55,13 @@ export const parseSortValue = (value) => {
  * @param {Object} vnode - Component vnode.
  * @param {Object} vnode.attrs.fsnodeList - Listing service with `sort`, `order`
  *   and `setSort()`.
+ * @param {Object} [vnode.attrs.trailing] - Optional vnode rendered right-aligned
+ *   (e.g. the file view mode switcher).
  * @returns {Object} Mithril component.
  */
 export const FsNodeSortControl = {
   view(vnode) {
-    const { fsnodeList } = vnode.attrs;
+    const { fsnodeList, trailing } = vnode.attrs;
     const value = `${fsnodeList.sort}:${fsnodeList.order}`;
 
     return m("div.d-flex.align-items-center.gap-2.mb-2", [
@@ -85,6 +87,7 @@ export const FsNodeSortControl = {
           )),
         )),
       ),
+      trailing && m("div.ms-auto", trailing),
     ]);
   },
 };

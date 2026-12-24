@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
+import { API_V1_STORAGE_USAGE } from "../../constants/endpoints";
 import { Quota } from "../Quota";
 import { StorageUsageListService } from "../StorageUsageList";
+import { StorageFsNode } from "../../models/StorageFsNode";
 
 const FILE_A = "11111111-1111-1111-1111-111111111111";
 const FILE_B = "22222222-2222-2222-2222-222222222222";
@@ -13,6 +15,8 @@ const HTTP_BAD_REQUEST = 400;
 
 const createService = () => new StorageUsageListService();
 
+const file = (id, name, extra = {}) => new StorageFsNode({ id, name, type: "file", ...extra });
+
 const pagePayload = (results, nextCursor = null) => ({
   total: { bytes: results.reduce((sum, item) => sum + item.size, 0), files: results.length },
   by_type: [],
@@ -20,6 +24,9 @@ const pagePayload = (results, nextCursor = null) => ({
   results,
   next_cursor: nextCursor,
 });
+
+// ``buildParams`` adds the base pagination params on every request.
+const baseParams = { sort: "size", order: "desc", limit: 200 };
 
 beforeEach(() => {
   Quota.reset();
@@ -52,30 +59,33 @@ describe("StorageUsageListService.load()", () => {
 
     expect(request).toHaveBeenCalledWith("/api/v1/storage-usage/", {
       method: "GET",
-      params: { sort: "size", order: "desc" },
+      params: baseParams,
+      config: expect.any(Function),
     });
-    expect(service.results).toHaveLength(2);
-    expect(service.results.map((item) => item.name)).toEqual(["a.png", "b.txt"]);
+    expect(service.elements).toHaveLength(2);
+    expect(service.elements.map((item) => item.name)).toEqual(["a.png", "b.txt"]);
+    expect(service.elements[0]).toBeInstanceOf(StorageFsNode);
+    expect(service.elements[0].state).toBe("active");
     expect(service.totals).toEqual({ bytes: 300, files: 2 });
     expect(service.byState.map((bucket) => bucket.state))
       .toEqual(["active", "trash", "pending_purge"]);
     expect(service.nextCursor).toBe("cursor1");
-    expect(service.isLoading).toBe(false);
+    expect(service.is_loading).toBe(false);
     expect(service.error).toBeNull();
   });
 
-  it("resets stale results, cursor and selection on a fresh load", async () => {
+  it("resets stale elements, cursor and selection on a fresh load", async () => {
     vi.spyOn(m, "request").mockResolvedValue(pagePayload([]));
     const service = createService();
-    service.results = [{ id: FILE_B }];
+    service.elements = [file(FILE_B, "b.txt")];
+    service.selectFsNode(service.elements[0]);
     service.nextCursor = "cursor1";
-    service.selected.add(FILE_A);
 
     await service.load();
 
-    expect(service.results).toEqual([]);
+    expect(service.elements).toEqual([]);
     expect(service.nextCursor).toBeNull();
-    expect(service.selected.size).toBe(0);
+    expect(service.getSelected()).toEqual([]);
   });
 
   it("stores the error when the request fails", async () => {
@@ -86,7 +96,7 @@ describe("StorageUsageListService.load()", () => {
     await service.load();
 
     expect(service.error).toBe(error);
-    expect(service.isLoading).toBe(false);
+    expect(service.is_loading).toBe(false);
   });
 });
 
@@ -96,16 +106,18 @@ describe("StorageUsageListService.loadMore()", () => {
       pagePayload([{ id: FILE_B, name: "b.txt", type: "file", size: 100 }]),
     );
     const service = createService();
-    service.results = [{ id: FILE_A, name: "a.png", type: "file", size: 200 }];
+    service.url = API_V1_STORAGE_USAGE;
+    service.elements = [file(FILE_A, "a.png", { size: 200 })];
     service.nextCursor = "cursor1";
 
     await service.loadMore();
 
     expect(request).toHaveBeenCalledWith("/api/v1/storage-usage/", {
       method: "GET",
-      params: { sort: "size", order: "desc", cursor: "cursor1" },
+      params: { ...baseParams, cursor: "cursor1" },
+      config: expect.any(Function),
     });
-    expect(service.results.map((item) => item.id)).toEqual([FILE_A, FILE_B]);
+    expect(service.elements.map((item) => item.id)).toEqual([FILE_A, FILE_B]);
     expect(service.nextCursor).toBeNull();
     expect(service.isLoadingMore).toBe(false);
   });
@@ -113,6 +125,7 @@ describe("StorageUsageListService.loadMore()", () => {
   it("does nothing when there is no cursor", async () => {
     const request = vi.spyOn(m, "request").mockResolvedValue(pagePayload([]));
     const service = createService();
+    service.url = API_V1_STORAGE_USAGE;
 
     await service.loadMore();
 
@@ -124,12 +137,13 @@ describe("StorageUsageListService.loadMore()", () => {
       pagePayload([{ id: FILE_A, name: "a.png", type: "file", size: 200 }]),
     );
     const service = createService();
-    service.results = [{ id: FILE_A, name: "a.png", type: "file", size: 200 }];
+    service.url = API_V1_STORAGE_USAGE;
+    service.elements = [file(FILE_A, "a.png", { size: 200 })];
     service.nextCursor = "cursor1";
 
     await service.loadMore();
 
-    expect(service.results).toHaveLength(1);
+    expect(service.elements).toHaveLength(1);
   });
 
   it("restarts from the first page when the cursor is rejected", async () => {
@@ -138,14 +152,16 @@ describe("StorageUsageListService.loadMore()", () => {
       .mockRejectedValueOnce({ code: HTTP_BAD_REQUEST })
       .mockResolvedValueOnce(pagePayload([]));
     const service = createService();
-    service.results = [{ id: FILE_A }];
+    service.url = API_V1_STORAGE_USAGE;
+    service.elements = [file(FILE_A, "a.png")];
     service.nextCursor = "cursor1";
 
     await service.loadMore();
 
     expect(request).toHaveBeenNthCalledWith(2, "/api/v1/storage-usage/", {
       method: "GET",
-      params: { sort: "size", order: "desc" },
+      params: baseParams,
+      config: expect.any(Function),
     });
     expect(service.nextCursor).toBeNull();
     expect(service.loadMoreError).toBeNull();
@@ -160,14 +176,16 @@ describe("StorageUsageListService group filter", () => {
     await service.load();
     expect(request).toHaveBeenCalledWith("/api/v1/storage-usage/", {
       method: "GET",
-      params: { sort: "size", order: "desc" },
+      params: baseParams,
+      config: expect.any(Function),
     });
 
     service.toggleGroup("images");
     await service.load();
     expect(request).toHaveBeenLastCalledWith("/api/v1/storage-usage/", {
       method: "GET",
-      params: { sort: "size", order: "desc", group: "images" },
+      params: { ...baseParams, group: "images" },
+      config: expect.any(Function),
     });
   });
 
@@ -193,60 +211,80 @@ describe("StorageUsageListService group filter", () => {
   });
 });
 
+describe("StorageUsageListService.deletePermanent()", () => {
+  it("routes trashed files through the trash endpoint", async () => {
+    const request = vi.spyOn(m, "request").mockResolvedValue({});
+    const service = createService();
+
+    await service.deletePermanent(file(FILE_B, "b.txt", { state: "trash" }));
+
+    expect(request).toHaveBeenCalledWith(`/api/v1/trash/${FILE_B}/`, { method: "DELETE" });
+  });
+
+  it("routes active files through the node endpoint with the permanent flag", async () => {
+    const request = vi.spyOn(m, "request").mockResolvedValue({});
+    const service = createService();
+
+    await service.deletePermanent(file(FILE_A, "a.png"));
+
+    expect(request).toHaveBeenCalledWith(`/api/v1/fs-node/${FILE_A}/`, {
+      method: "DELETE",
+      params: { permanent: "true" },
+    });
+  });
+});
+
 describe("StorageUsageListService selection and reload()", () => {
   it("plain click replaces the selection and anchors it", () => {
     const service = createService();
-    service.results = [
-      { id: FILE_A, name: "a.png" },
-      { id: FILE_B, name: "b.txt" },
-      { id: FILE_C, name: "c.bin" },
+    service.elements = [
+      file(FILE_A, "a.png"),
+      file(FILE_B, "b.txt"),
+      file(FILE_C, "c.bin"),
     ];
 
-    service.selectEntry(FILE_A);
-    expect(service.getSelectedEntries()).toEqual([service.results[0]]);
+    service.selectFsNode(service.elements[0]);
+    expect(service.getSelected()).toEqual([service.elements[0]]);
 
     // A second plain click replaces, not appends.
-    service.selectEntry(FILE_B);
-    expect(service.getSelectedEntries()).toEqual([service.results[1]]);
-    expect(service.anchorId).toBe(FILE_B);
+    service.selectFsNode(service.elements[1]);
+    expect(service.getSelected()).toEqual([service.elements[1]]);
+    expect(service.selectionAnchorId).toBe(FILE_B);
 
-    service.clearSelected();
-    expect(service.selected.size).toBe(0);
-    expect(service.anchorId).toBeNull();
+    service.clearSelection();
+    expect(service.getSelected()).toEqual([]);
+    expect(service.selectionAnchorId).toBeNull();
   });
 
   it("additive click toggles a row and keeps the rest", () => {
     const service = createService();
-    service.results = [
-      { id: FILE_A, name: "a.png" },
-      { id: FILE_B, name: "b.txt" },
-    ];
+    service.elements = [file(FILE_A, "a.png"), file(FILE_B, "b.txt")];
 
-    service.selectEntry(FILE_A);
-    service.selectEntry(FILE_B, { additive: true });
-    expect(service.getSelectedEntries()).toHaveLength(2);
+    service.selectFsNode(service.elements[0]);
+    service.selectFsNode(service.elements[1], { additive: true });
+    expect(service.getSelected()).toHaveLength(2);
 
     // Toggling the same row again removes it from the selection.
-    service.selectEntry(FILE_B, { additive: true });
-    expect(service.getSelectedEntries()).toEqual([service.results[0]]);
+    service.selectFsNode(service.elements[1], { additive: true });
+    expect(service.getSelected()).toEqual([service.elements[0]]);
   });
 
   it("shift click selects the contiguous block from the anchor", () => {
     const service = createService();
-    service.results = [
-      { id: FILE_A, name: "a.png" },
-      { id: FILE_B, name: "b.txt" },
-      { id: FILE_C, name: "c.bin" },
+    service.elements = [
+      file(FILE_A, "a.png"),
+      file(FILE_B, "b.txt"),
+      file(FILE_C, "c.bin"),
     ];
 
-    service.selectEntry(FILE_A);
-    service.selectEntry(FILE_C, { range: true });
-    expect(service.getSelectedEntries()).toEqual(service.results);
+    service.selectFsNode(service.elements[0]);
+    service.selectFsNode(service.elements[2], { range: true });
+    expect(service.getSelected()).toEqual(service.elements);
 
     // Shift without an anchor behaves like a plain click.
-    service.clearSelected();
-    service.selectEntry(FILE_B, { range: true });
-    expect(service.getSelectedEntries()).toEqual([service.results[1]]);
+    service.clearSelection();
+    service.selectFsNode(service.elements[1], { range: true });
+    expect(service.getSelected()).toEqual([service.elements[1]]);
   });
 
   it("reloads the page and refreshes a loaded quota", async () => {

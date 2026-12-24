@@ -4,6 +4,8 @@ import { DashboardShell } from "../components/DashboardShell";
 import { TrashList } from "../services/TrashList";
 import { showTrashConfirmModal } from "../modals/TrashConfirmModal";
 import { showRestoreMonitorModal } from "../modals/RestoreMonitorModal";
+import { FsNodeListView } from "@polyfile/core/components/FsNodeListView";
+import { getFsNodeIconClass } from "@polyfile/core/utils/fileIcons";
 import Button from "@polyfile/core/ui-kit/button";
 
 const formatDate = (value) => {
@@ -17,47 +19,62 @@ const formatDate = (value) => {
   return date.toLocaleString();
 };
 
-const renderEmpty = () => m(
-  "li.list-group-item.text-center.text-muted.py-4",
-  "Trash is empty.",
-);
+/**
+ * One trash row: icon, name, the shared badge, who deleted it and when.
+ *
+ * Selection follows the Files-page contract (``FsNodeList.selectFsNode``);
+ * the row keeps the page's own columns instead of the base node row.
+ */
+export const TrashFsNodeItemView = {
+  view(vnode) {
+    const { fsnodeList, fsNode } = vnode.attrs;
 
-const renderEntry = (service, entry) => m(
-  "li.list-group-item.list-group-item-action.py-2.d-flex.align-items-center",
-  {
-    key: entry.id,
-    class: service.selected.has(entry.id) ? "active" : "",
-    onclick: (event) => {
-      event.preventDefault();
-      // Keep the document-level "clear selection" handler from firing.
-      event.stopPropagation();
-      // Same selection contract as the Files page: plain click replaces,
-      // Ctrl/Cmd toggles, Shift selects the block from the anchor.
-      service.selectEntry(entry.id, {
-        additive: event.ctrlKey || event.metaKey,
-        range: event.shiftKey,
-      });
-    },
+    return m("li.list-group-item.list-group-item-action.py-2.d-flex.align-items-center", {
+      role: "option",
+      class: fsNode.selected ? "active" : "",
+      "aria-selected": fsNode.selected ? "true" : "false",
+      onclick: (event) => {
+        event.preventDefault();
+        // Keep the document-level "clear selection" handler from firing.
+        event.stopPropagation();
+        fsnodeList.selectFsNode(fsNode, {
+          additive: event.ctrlKey || event.metaKey,
+          range: event.shiftKey,
+        });
+      },
+    }, [
+      m("span.fsnode-icon.me-2.flex-shrink-0",
+        m("i.h5.mb-0.fa[aria-hidden=true]", { class: getFsNodeIconClass(fsNode) }),
+      ),
+      m("span.flex-grow-1.text-truncate", { title: fsNode.name, style: "min-width: 0;" }, fsNode.name),
+      fsNode.is_shared && m(
+        "span.badge.text-bg-info.me-2.flex-shrink-0",
+        { title: `Owner: ${fsNode.owner || "—"}` },
+        "Shared",
+      ),
+      fsNode.trashed_by && fsNode.owner !== fsNode.trashed_by && m(
+        "span.small.text-muted.text-nowrap.me-2.d-none.d-md-inline",
+        `deleted by ${fsNode.trashed_by}`,
+      ),
+      m("span.text-nowrap.ms-2.d-none.d-sm-inline", formatDate(fsNode.trashed_at)),
+    ]);
   },
-  [
-    m("span.fsnode-icon.me-2.flex-shrink-0",
-      m("i.h5.mb-0.fa[aria-hidden=true]", {
-        class: entry.type === "directory" ? "fa-folder" : "fa-file",
-      }),
-    ),
-    m("span.flex-grow-1.text-truncate", { title: entry.name, style: "min-width: 0;" }, entry.name),
-    entry.is_shared && m(
-      "span.badge.text-bg-info.me-2.flex-shrink-0",
-      { title: `Owner: ${entry.owner || "—"}` },
-      "Shared",
-    ),
-    entry.trashed_by && entry.owner !== entry.trashed_by && m(
-      "span.small.text-muted.text-nowrap.me-2.d-none.d-md-inline",
-      `deleted by ${entry.trashed_by}`,
-    ),
-    m("span.text-nowrap.ms-2.d-none.d-sm-inline", formatDate(entry.trashed_at)),
-  ],
-);
+};
+
+export const TrashEmptyListView = {
+  view() {
+    return m("p.text-center.text-muted.py-4", "Trash is empty.");
+  },
+};
+
+/**
+ * The unified list view with the trash's own row and empty state; the view
+ * mode is fixed (no switcher) and the sort control is hidden.
+ */
+export class TrashDashboardListView extends FsNodeListView {
+  FsNodeChildView = TrashFsNodeItemView
+  EmptyListView = TrashEmptyListView
+}
 
 const canPurgeSelection = (selected) => selected.every((entry) => entry.can_purge !== false);
 
@@ -75,7 +92,7 @@ const renderSelectionBar = (service, selected) => m("div.d-flex.justify-content-
           service,
           onDone: () => service.load().catch(() => null),
         });
-        service.clearSelected();
+        service.clearSelection();
       },
     }, [m("span.fa.fa-trash-restore[aria-hidden=true]"), " ", "Restore"]),
     m(Button, {
@@ -98,7 +115,7 @@ const renderSelectionBar = (service, selected) => m("div.d-flex.justify-content-
       type: "button",
       class: "btn-sm btn-outline-light",
       title: "Clear selection",
-      onclick: () => service.clearSelected(),
+      onclick: () => service.clearSelection(),
     }, m("span.fa.fa-close[aria-hidden=true]")),
   ]),
 ]);
@@ -106,7 +123,7 @@ const renderSelectionBar = (service, selected) => m("div.d-flex.justify-content-
 const renderEmptyTrashAction = (service) => (
   // Nothing to empty: the action would be a no-op. Entries the user
   // trashed inside foreign trees are purged by their owner, not here.
-  service.entries.some((entry) => entry.can_purge !== false) && m(Button, {
+  service.elements.some((entry) => entry.can_purge !== false) && m(Button, {
     type: "button",
     class: "btn-outline-danger",
     onclick: () => {
@@ -114,7 +131,7 @@ const renderEmptyTrashAction = (service) => (
         title: "Empty trash",
         message: "Permanently delete every entry in the Trash?",
         confirmLabel: "Empty trash",
-        entries: service.entries,
+        entries: service.elements,
         onConfirm: () => service.empty().then(() => service.load()),
       });
     },
@@ -129,7 +146,7 @@ const renderEmptyTrashAction = (service) => (
  * plain header for the selection action bar does not shift the list.
  */
 const renderHeaderSlot = (service) => {
-  const selected = service.getSelectedEntries();
+  const selected = service.getSelected();
 
   if (selected.length > 0) {
     return m(".card.fsnode-header.text-bg-dark.sticky-top.app-ignore-selection.mb-3", [
@@ -150,22 +167,7 @@ const renderHeaderSlot = (service) => {
 const TrashDashboardView = {
   oninit(vnode) {
     vnode.state.service = TrashList;
-    vnode.state.onDocumentClick = (event) => {
-      // Clicking outside the list or the action bar clears the selection, mirroring the Files page behavior.
-      if (!event.target.closest(".app-ignore-selection")) {
-        TrashList.clearSelected();
-        m.redraw();
-      }
-    };
     TrashList.load().catch(() => null);
-  },
-
-  oncreate(vnode) {
-    document.addEventListener("click", vnode.state.onDocumentClick);
-  },
-
-  onremove(vnode) {
-    document.removeEventListener("click", vnode.state.onDocumentClick);
   },
 
   view(vnode) {
@@ -175,14 +177,12 @@ const TrashDashboardView = {
       m(".container-fluid.p-3.p-md-4", [
         renderHeaderSlot(service),
         m("p.text-muted.small", "Items are kept in the Trash for 30 days, then deleted automatically."),
-        service.isLoading && m(".text-muted", "Loading..."),
-        service.error && m(".alert alert-danger", "Failed to load the Trash."),
-        !service.isLoading && !service.error && m(
-          "ul.list-group.user-select-none",
-          service.entries.length
-            ? service.entries.map((entry) => renderEntry(service, entry))
-            : [renderEmpty()],
-        ),
+        m(TrashDashboardListView, {
+          fsnodeList: service,
+          navigationHandler: null,
+          showSortControl: false,
+          onRetry: () => service.load(),
+        }),
       ]),
     ]);
   },

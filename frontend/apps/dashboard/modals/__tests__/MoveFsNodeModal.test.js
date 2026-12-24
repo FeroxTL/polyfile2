@@ -35,6 +35,7 @@ import {
   loadDirectory,
   loadMoreDirectories,
 } from "../MoveFsNodeModal";
+import { renderBreadcrumbs } from "../destinationPicker";
 
 const NODE_ID = "11111111-1111-1111-1111-111111111111";
 const CURRENT_ID = "22222222-2222-2222-2222-222222222222";
@@ -259,6 +260,20 @@ describe("getBreadcrumbItems()", () => {
       { id: CURRENT_ID, name: "root", active: false },
       { id: TARGET_ID, name: "sub", active: true },
     ]);
+  });
+});
+
+describe("renderBreadcrumbs()", () => {
+  it("carries the full directory name in each crumb's title", () => {
+    const vnode = createVnode(
+      [],
+      makeList({
+        current: { id: TARGET_ID, name: "sub" },
+        ancestors: [{ id: TARGET_ID, name: "sub" }],
+      }),
+    );
+
+    expect(JSON.stringify(renderBreadcrumbs(vnode))).toContain('"title":"sub"');
   });
 });
 

@@ -224,7 +224,7 @@ Details in [Recursive deletion/background jobs](../system_core/recursive_deletio
 
 `GET /api/v1/storage-usage/`
 
-**Behavior:** Lists the authenticated user's own file nodes that still take up space — active, trashed and awaiting permanent deletion. Directories, symlinks and foreign trees are never included. One request returns both the listing page and the space aggregates; `by_type` and `by_state` each sum to `total`. Cursor pagination (`limit` 200–1000) and the same `sort`/`order` options as node listings, plus an optional `group=<key>` filter that narrows rows to one MIME group (the UI's "By type" segments; `other` is the residual bucket). The aggregates are never filtered — they always describe the whole tree. The `state` of an item is `active`, `trash` (trashed, waiting for the retention TTL) or `pending_purge` (committed to permanent deletion by a deletion job).
+**Behavior:** Lists the authenticated user's own file nodes that still take up space — active, trashed and awaiting permanent deletion. Directories, symlinks and foreign trees are never included. One request returns both the listing page and the space aggregates; `by_type` and `by_state` each sum to `total`. Cursor pagination (`limit` 200–1000) and the same `sort`/`order` options as node listings, plus an optional `group=<key>` filter that narrows rows to one MIME group (the UI's "By type" segments; `other` is the residual bucket). The aggregates are never filtered — they always describe the whole tree. The `state` of an item is `active`, `trash` (trashed, waiting for the retention TTL) or `pending_purge` (committed to permanent deletion by a deletion job). Each item also carries a `can_purge` boolean: `true` when a single permanent-delete request can remove it — active files via `DELETE /api/v1/fs-node/<id>?permanent=true`, trash-root entries via `DELETE /api/v1/trash/<id>/`. It is `false` for files nested inside a trashed folder (they are purged together with their entry) and for `pending_purge` rows (already queued for the deletion worker).
 
 **Response:**
 ```json
@@ -234,7 +234,7 @@ Details in [Recursive deletion/background jobs](../system_core/recursive_deletio
   "by_state": [{"state": "active", "label": "Active", "bytes": 0, "files": 0}],
   "results": [
     {"id": "...", "name": "report.pdf", "type": "file", "size": 1234, "mime_type": "application/pdf",
-     "created_at": "...", "modified_at": "...", "state": "active", "download_url": "/media/..."}
+     "created_at": "...", "modified_at": "...", "state": "active", "can_purge": true, "download_url": "/media/..."}
   ],
   "next_cursor": null
 }

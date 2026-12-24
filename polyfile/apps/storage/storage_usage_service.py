@@ -63,6 +63,25 @@ def node_state(node: FsNode) -> str:
     return State.ACTIVE
 
 
+def can_purge_node(node: FsNode) -> bool:
+    """Whether one permanent-delete request can remove this listed row.
+
+    Active files go through ``DELETE /fs-node/<id>?permanent=true``; trashed
+    files have exactly one route — the trash endpoint — which accepts trash
+    roots only (:func:`~polyfile.apps.storage.trash_service.is_trash_root`);
+    tombstoned rows are already queued for the deletion worker.
+    """
+    if node.deleted_at is not None:
+        return False
+    if node.trashed_at is None:
+        return True
+    # Imported here: ``trash_service`` pulls in ``schemas``, which imports
+    # this module, so a top-level import would be circular.
+    from polyfile.apps.storage import trash_service
+
+    return trash_service.is_trash_root(node.owner, node)
+
+
 def list_storage_files(
     user: User,
     *,
@@ -82,6 +101,9 @@ def list_storage_files(
     against the file manager, another user's tree, nor a different filter.
     """
     base = FsNode.objects.filter(owner=user, type=FsNode.TypeChoices.FILE)
+    # ``can_purge`` reads the parent (and the owner) of every row; prefetch
+    # both so the schema dumps the page without N+1 queries.
+    base = base.select_related("parent", "owner")
     if group is not None:
         base = base.filter(_group_filter(group))
 

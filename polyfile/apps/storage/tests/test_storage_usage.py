@@ -5,12 +5,13 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from polyfile.apps.accounts.factories import UserFactory
-from polyfile.apps.storage import storage_usage_service
+from polyfile.apps.storage import storage_usage_service, trash_service
 from polyfile.apps.storage.factories import FsNodeDirectoryFactory, FsNodeFileFactory
 from polyfile.apps.storage.models import FsNode
 
 ITEM_KEYS = (
-    "created_at", "download_url", "id", "mime_type", "modified_at", "name", "size", "state", "type",
+    "can_purge", "created_at", "download_url", "id", "mime_type", "modified_at", "name", "size",
+    "state", "type",
 )
 
 
@@ -133,6 +134,31 @@ class StorageUsageApiTests(TestCase):
         self.assertEqual(results["c.jpg"]["state"], "trash")
         self.assertEqual(results["d.zip"]["state"], "pending_purge")
         self.assertEqual(results["a.pdf"]["size"], 1000)
+
+    def test_can_purge_by_state(self) -> None:
+        """``can_purge`` gates the UI's permanent-delete action per row."""
+        folder = FsNodeDirectoryFactory(name="folder", owner=self.user)
+        # A file inside the folder that will be trashed with it.
+        FsNodeFileFactory(name="nested.txt", owner=self.user, parent=folder)
+        # A file inside a folder that stays active while the first one is trashed.
+        active_folder = FsNodeDirectoryFactory(name="active-folder", owner=self.user)
+        kept = FsNodeFileFactory(name="kept.txt", owner=self.user, parent=active_folder)
+        loose = FsNodeFileFactory(name="loose.txt", owner=self.user)
+
+        # One batch: the folder and ``nested.txt`` become a single non-root
+        # trash entry.
+        trash_service.trash_fs_node(user=self.user, node_id=folder.pk)
+        # ``loose.txt`` has no parent; ``kept.txt`` sits in an active parent —
+        # both are purgeable roots.
+        FsNode.objects.filter(pk__in=[loose.pk, kept.pk]).update(trashed_at=now())
+
+        results = {item["name"]: item for item in self._get()["results"]}
+
+        self.assertTrue(results["a.pdf"]["can_purge"])
+        self.assertTrue(results["loose.txt"]["can_purge"])
+        self.assertTrue(results["kept.txt"]["can_purge"])
+        self.assertFalse(results["nested.txt"]["can_purge"])
+        self.assertFalse(results["d.zip"]["can_purge"])
 
     def test_directories_and_symlinks_excluded(self) -> None:
         directory = FsNodeDirectoryFactory(name="dir", owner=self.user)

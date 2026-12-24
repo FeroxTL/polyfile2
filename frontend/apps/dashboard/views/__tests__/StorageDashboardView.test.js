@@ -1,24 +1,31 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import m from "mithril";
 
 vi.mock("../../components/DashboardShell", () => ({
-  DashboardShell: { view: (vnode) => vnode.children },
+  DashboardShell: {
+    view: (vnode) => vnode.children,
+  },
 }));
-vi.mock("@polyfile/core/ui-kit/button", () => ({
-  // A function component: m() accepts it without invoking the view, so the
-  // vnode keeps its attrs/children for the tests to inspect.
-  default: () => ({ tag: "button" }),
+vi.mock("../../modals/TrashConfirmModal", () => ({
+  showTrashConfirmModal: vi.fn(),
 }));
 
-import Button from "@polyfile/core/ui-kit/button";
 import { DashboardFsNodeActionbarView } from "../../components/DashboardFsNodeActionbarView";
+import { FsNodeErrorView } from "@polyfile/core/components/FsNodeErrorView";
+import Button from "@polyfile/core/ui-kit/button";
+import { showTrashConfirmModal } from "../../modals/TrashConfirmModal";
 import { Quota } from "../../services/Quota";
 import { StorageUsageList } from "../../services/StorageUsageList";
-import { StorageDashboardView } from "../StorageDashboardView";
+import {
+  StorageDashboardListView,
+  StorageDashboardView,
+  StorageFsNodeItemView,
+} from "../StorageDashboardView";
 
 const FILE_A = "11111111-1111-1111-1111-111111111111";
 const FILE_B = "22222222-2222-2222-2222-222222222222";
 
-/** Render the view and return the resulting vnode tree. */
+/** Render the page view and return the resulting vnode tree. */
 const render = (vnode) => StorageDashboardView.view(vnode);
 
 /** Collect all text content of a vnode tree. */
@@ -46,26 +53,38 @@ const findAll = (tree, predicate) => {
 
 const makeVnode = () => ({ state: { service: StorageUsageList } });
 
-/** Fake event for click handlers that call preventDefault/stopPropagation. */
+/** Fake event for row click handlers that call preventDefault/stopPropagation. */
 const clickEvent = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
+
+/** Render the unified list view wired the way the page wires it. */
+const renderList = () => {
+  const attrs = { fsnodeList: StorageUsageList, navigationHandler: null, showSortControl: false };
+  const listView = new StorageDashboardListView({ attrs });
+  return listView.view({ attrs });
+};
 
 beforeEach(() => {
   // The view renders the shared singleton service, so every test starts from
   // a clean slate.
   Quota.reset();
-  StorageUsageList.results = [];
-  StorageUsageList.selected.clear();
-  StorageUsageList.anchorId = null;
+  StorageUsageList.elements = [];
+  StorageUsageList.error = null;
+  StorageUsageList.xhr = null;
+  StorageUsageList.cursorId = null;
+  StorageUsageList.selectionAnchorId = null;
+  StorageUsageList.cursorFocusPending = false;
   StorageUsageList.group = null;
   StorageUsageList.totals = { bytes: 0, files: 0 };
   StorageUsageList.byType = [];
   StorageUsageList.byState = [];
   StorageUsageList.nextCursor = null;
-  StorageUsageList.isLoading = false;
   StorageUsageList.isLoadingMore = false;
-  StorageUsageList.error = null;
   StorageUsageList.loadMoreError = null;
   vi.restoreAllMocks();
+});
+
+afterEach(() => {
+  Quota.reset();
 });
 
 describe("StorageDashboardView", () => {
@@ -81,7 +100,6 @@ describe("StorageDashboardView", () => {
 
   it("shows the page title and the 'not limited' quota line", () => {
     Quota.data = { enabled: true, limits: [] };
-    StorageUsageList.results = [];
 
     const text = treeText(render(makeVnode()));
 
@@ -91,7 +109,6 @@ describe("StorageDashboardView", () => {
 
   it("renders a quota line when the bytes limit is known", () => {
     Quota.data = { enabled: true, limits: [{ key: "bytes", used: 1024, limit: 4096 }] };
-    StorageUsageList.results = [];
 
     const text = treeText(render(makeVnode()));
 
@@ -101,7 +118,7 @@ describe("StorageDashboardView", () => {
   });
 
   it("renders the two breakdown bars and one list item per file", () => {
-    StorageUsageList.results = [
+    StorageUsageList.elements = [
       { id: FILE_A, name: "a.png", type: "file", size: 300 },
       { id: FILE_B, name: "b.txt", type: "file", size: 212 },
     ];
@@ -122,47 +139,52 @@ describe("StorageDashboardView", () => {
     expect(text).toContain("By type");
     expect(text).toContain("By state");
     expect(text).toContain("Images");
-    expect(text).not.toContain("Video");
+
+    // Only the non-empty type segment is rendered as an interactive bar.
+    const segments = findAll(render(makeVnode()),
+      (node) => node.tag === "button" && "aria-pressed" in node.attrs);
+    expect(segments).toHaveLength(1);
+    expect(segments[0].attrs.title).toContain("Images");
   });
 
   it("badges pending and trashed files", () => {
-    StorageUsageList.results = [
-      { id: FILE_A, name: "a.png", type: "file", size: 10 },
-      { id: FILE_B, name: "b.txt", type: "file", size: 20, state: "pending_purge" },
-    ];
+    const rowText = (fsNode) => JSON.stringify(StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode, navigationHandler: null },
+    }));
 
-    const text = treeText(render(makeVnode()));
-
-    expect(text).toContain("Awaiting permanent deletion");
+    expect(rowText({ id: FILE_B, name: "b.txt", type: "file", size: 20, state: "pending_purge" }))
+      .toContain("Awaiting permanent deletion");
+    expect(rowText({ id: FILE_B, name: "b.txt", type: "file", size: 20, state: "trash" }))
+      .toContain("In Trash");
   });
 
   it("toggles a file selection and shows the action bar", () => {
-    StorageUsageList.results = [
-      { id: FILE_A, name: "a.png", type: "file", size: 300 },
-      { id: FILE_B, name: "b.txt", type: "file", size: 212 },
+    StorageUsageList.elements = [
+      { id: FILE_A, name: "a.png", type: "file", size: 300, state: "active" },
+      { id: FILE_B, name: "b.txt", type: "file", size: 212, state: "active" },
     ];
 
     const actionbarOf = (tree) => findAll(tree, (node) => node.tag === DashboardFsNodeActionbarView);
+    const renderRow = (fsNode) => StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode, navigationHandler: null },
+    });
+    const rowItem = (fsNode) => findAll(renderRow(fsNode),
+      (node) => node.tag === "li" && typeof node.attrs.onclick === "function")[0];
 
     // With no selection there is no action bar.
     expect(actionbarOf(render(makeVnode()))).toHaveLength(0);
 
-    // Legend items are clickable too; only list entries take array children.
-    const [firstEntry, secondEntry] = findAll(render(makeVnode()),
-      (node) => node.tag === "li"
-        && Array.isArray(node.children)
-        && typeof node.attrs.onclick === "function");
-    firstEntry.attrs.onclick(clickEvent);
-    expect(StorageUsageList.selected.has(FILE_A)).toBe(true);
+    // A plain click selects the row.
+    rowItem(StorageUsageList.elements[0]).attrs.onclick(clickEvent);
+    expect(StorageUsageList.getSelected().map((item) => item.id)).toEqual([FILE_A]);
 
     // A plain click replaces the selection...
-    secondEntry.attrs.onclick(clickEvent);
-    expect(StorageUsageList.selected.size).toBe(1);
-    expect(StorageUsageList.selected.has(FILE_B)).toBe(true);
+    rowItem(StorageUsageList.elements[1]).attrs.onclick(clickEvent);
+    expect(StorageUsageList.getSelected().map((item) => item.id)).toEqual([FILE_B]);
 
     // ...whereas Ctrl adds to it.
-    firstEntry.attrs.onclick({ ...clickEvent, ctrlKey: true });
-    expect(StorageUsageList.selected.size).toBe(2);
+    rowItem(StorageUsageList.elements[0]).attrs.onclick({ ...clickEvent, ctrlKey: true });
+    expect(StorageUsageList.getSelected()).toHaveLength(2);
 
     // Two selections switch to the action bar; invoke its real view so the
     // computed label is checked, not a serialized placeholder.
@@ -171,12 +193,116 @@ describe("StorageDashboardView", () => {
       .toContain("Selected 2 items");
   });
 
+  it("replaces the action bar with a simplified one for non-active rows", () => {
+    StorageUsageList.elements = [
+      { id: FILE_A, name: "a.png", type: "file", size: 300, state: "active", can_purge: true },
+      { id: FILE_B, name: "b.txt", type: "file", size: 212, state: "trash", can_purge: true },
+    ];
+    const renderRow = (fsNode) => StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode, navigationHandler: null },
+    });
+    const rowItem = (fsNode) => findAll(renderRow(fsNode),
+      (node) => node.tag === "li" && typeof node.attrs.onclick === "function")[0];
+
+    // A mixed selection (any non-active row) drops the full bar, which would
+    // offer rename/move/copy/download that the backend rejects for them.
+    rowItem(StorageUsageList.elements[1]).attrs.onclick(clickEvent);
+    const tree = render(makeVnode());
+    expect(findAll(tree, (node) => node.tag === DashboardFsNodeActionbarView)).toHaveLength(0);
+    expect(treeText(tree)).toContain("Delete permanently");
+    expect(treeText(tree)).toContain("Selected: b.txt");
+
+    // A pure active selection keeps the full bar.
+    rowItem(StorageUsageList.elements[0]).attrs.onclick(clickEvent);
+    expect(findAll(render(makeVnode()),
+      (node) => node.tag === DashboardFsNodeActionbarView)).toHaveLength(1);
+  });
+
+  it("disables Delete permanently when no selected row can be purged", () => {
+    StorageUsageList.elements = [
+      { id: FILE_A, name: "a.png", type: "file", size: 300, state: "active", can_purge: true },
+      { id: FILE_B, name: "b.txt", type: "file", size: 212, state: "pending_purge", can_purge: false },
+    ];
+    const renderRow = (fsNode) => StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode, navigationHandler: null },
+    });
+    const rowItem = (fsNode) => findAll(renderRow(fsNode),
+      (node) => node.tag === "li" && typeof node.attrs.onclick === "function")[0];
+
+    rowItem(StorageUsageList.elements[1]).attrs.onclick(clickEvent);
+
+    const [deleteButton] = findAll(render(makeVnode()), (node) => (
+      node.tag === Button && JSON.stringify(node.children).includes("Delete permanently")
+    ));
+    expect(deleteButton.attrs.disabled).toBe(true);
+  });
+
+  it("deletes the selection permanently through the confirm modal", async () => {
+    showTrashConfirmModal.mockClear();
+    StorageUsageList.elements = [
+      { id: FILE_B, name: "b.txt", type: "file", size: 212, state: "trash", can_purge: true },
+    ];
+    const renderRow = (fsNode) => StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode, navigationHandler: null },
+    });
+    const rowItem = (fsNode) => findAll(renderRow(fsNode),
+      (node) => node.tag === "li" && typeof node.attrs.onclick === "function")[0];
+    rowItem(StorageUsageList.elements[0]).attrs.onclick(clickEvent);
+
+    const [deleteButton] = findAll(render(makeVnode()), (node) => (
+      node.tag === Button && JSON.stringify(node.children).includes("Delete permanently")
+    ));
+    const deletePermanent = vi.spyOn(StorageUsageList, "deletePermanent").mockResolvedValue({});
+    const reload = vi.spyOn(StorageUsageList, "reload").mockResolvedValue({});
+
+    deleteButton.attrs.onclick();
+
+    // The modal confirms before anything is sent; the storage rows are not
+    // trash entries on this page, so the message must not say "from the Trash".
+    const [[confirmAttrs]] = showTrashConfirmModal.mock.calls;
+    expect(deletePermanent).not.toHaveBeenCalled();
+    expect(confirmAttrs.message).toContain("b.txt");
+    expect(confirmAttrs.message).not.toContain("Trash");
+
+    await confirmAttrs.onConfirm(confirmAttrs.entries);
+
+    expect(deletePermanent).toHaveBeenCalledWith(StorageUsageList.elements[0]);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the selection with the simplified bar's close button", () => {
+    StorageUsageList.elements = [
+      { id: FILE_B, name: "b.txt", type: "file", size: 212, state: "trash", can_purge: true },
+    ];
+    const renderRow = (fsNode) => StorageFsNodeItemView.view({
+      attrs: { fsnodeList: StorageUsageList, fsNode, navigationHandler: null },
+    });
+    const rowItem = (fsNode) => findAll(renderRow(fsNode),
+      (node) => node.tag === "li" && typeof node.attrs.onclick === "function")[0];
+    rowItem(StorageUsageList.elements[0]).attrs.onclick(clickEvent);
+    expect(StorageUsageList.getSelected()).toHaveLength(1);
+
+    const [closeButton] = findAll(render(makeVnode()), (node) => (
+      node.tag === Button && node.attrs.title === "Clear selection"
+    ));
+    closeButton.attrs.onclick();
+
+    expect(StorageUsageList.getSelected()).toHaveLength(0);
+  });
+
   it("shows a load-more button only while a cursor remains", () => {
+    // The button click schedules a redraw, which needs a DOM in the node env.
+    vi.spyOn(m, "redraw").mockImplementation(() => null);
+
+    const loadMoreButtons = (tree) => findAll(tree, (node) => (
+      node.tag === "button" && JSON.stringify(node.children).includes("Load more")
+    ));
+
     StorageUsageList.nextCursor = null;
-    expect(findAll(render(makeVnode()), (node) => node.tag === Button)).toHaveLength(0);
+    expect(loadMoreButtons(renderList())).toHaveLength(0);
 
     StorageUsageList.nextCursor = "cursor1";
-    const [button] = findAll(render(makeVnode()), (node) => node.tag === Button);
+    const [button] = loadMoreButtons(renderList());
     const loadMore = vi.spyOn(StorageUsageList, "loadMore").mockResolvedValue({});
 
     button.attrs.onclick();
@@ -235,15 +361,39 @@ describe("StorageDashboardView", () => {
     expect(clearButton()).toHaveLength(0);
   });
 
-  it("shows loading and error states instead of the list", () => {
-    StorageUsageList.results = [];
+  it("shows the loading state instead of the list", () => {
+    // A live XHR keeps the base list in the loading state.
+    StorageUsageList.xhr = {};
+    expect(treeText(renderList())).toContain("Loading..");
+    StorageUsageList.xhr = null;
+  });
 
-    StorageUsageList.isLoading = true;
-    expect(treeText(render(makeVnode()))).toContain("Loading...");
-    StorageUsageList.isLoading = false;
-
+  it("shows the error view with a retry handler", () => {
     StorageUsageList.error = { code: 500 };
-    expect(treeText(render(makeVnode()))).toContain("Failed to load storage files.");
-    StorageUsageList.error = null;
+    const load = vi.spyOn(StorageUsageList, "load").mockResolvedValue({});
+
+    // The error branch lives inside the list view, wired by the page.
+    const attrs = {
+      fsnodeList: StorageUsageList,
+      navigationHandler: null,
+      showSortControl: false,
+      onRetry: () => StorageUsageList.load(),
+    };
+    const tree = new StorageDashboardListView({ attrs }).view({ attrs });
+    const errorViews = findAll(tree, (node) => node.tag === FsNodeErrorView);
+
+    expect(errorViews).toHaveLength(1);
+    expect(errorViews[0].attrs.onRetry).toBeTypeOf("function");
+    errorViews[0].attrs.onRetry();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the unified list view without a sort control", () => {
+    const listViews = findAll(render(makeVnode()),
+      (node) => node.tag === StorageDashboardListView);
+    expect(listViews).toHaveLength(1);
+    expect(listViews[0].attrs.fsnodeList).toBe(StorageUsageList);
+    expect(listViews[0].attrs.showSortControl).toBe(false);
+    expect(listViews[0].attrs.viewMode).toBeUndefined();
   });
 });

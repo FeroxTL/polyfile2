@@ -11,12 +11,14 @@ import { DashboardFsNodeList } from "./services/DashboardFsNodeList";
 import { installDashboardShortcuts } from "./services/DashboardShortcuts";
 import { DashboardFsNodeListView } from "./components/DashboardFsNodeListView";
 import { DashboardFsNodeActionbarView } from "./components/DashboardFsNodeActionbarView";
+import { FileViewModeControl } from "./components/FileViewModeControl";
 import { DashboardShell } from "./components/DashboardShell";
 import { ArchiveDownloadModal } from "@polyfile/core/components/ArchiveDownloadModal";
 import { FsNodeHeaderView } from "@polyfile/core/components/FsNodeHeaderView";
 import { FolderDownloadButton } from "@polyfile/core/components/FolderDownloadButton";
 import { FsNodeItemView } from "@polyfile/core/components/FsNodeItemView";
 import { joinPath, normalizePath } from "@polyfile/core/utils/urls";
+import { loadFileViewMode } from "./utils/fileViewMode";
 
 const openShareModal = (fsNode) => {
   showModal(ShareDirectoryModal, {
@@ -156,6 +158,8 @@ const DashboardView = {
         header: m("h4.mb-3", "Files & Directories"),
         navigationHandler: dashboardNavigationHandler,
         onShareClick: openShareModal,
+        viewMode: loadFileViewMode(),
+        sortControlTrailing: m(FileViewModeControl),
       }),
     ]);
   },

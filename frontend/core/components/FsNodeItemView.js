@@ -11,7 +11,7 @@ import {PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt} from "../utils/previewRetry
  * The flag is consumed by whichever render sees it, so plain selection
  * changes never steal focus while cursor moves do.
  */
-const focusCursorRow = (vnode) => {
+export const focusCursorRow = (vnode) => {
   const { fsNode, fsnodeList } = vnode.attrs;
   if (
     typeof document === "undefined"
@@ -26,7 +26,7 @@ const focusCursorRow = (vnode) => {
   }
 };
 
-const FsNodeThumbnail = {
+export const FsNodeThumbnail = {
   view(vnode) {
     const { fsNode } = vnode.attrs;
     const thumbUrl = fsNode.preview_urls && fsNode.preview_urls.thumb;
@@ -66,6 +66,32 @@ const FsNodeThumbnail = {
   },
 };
 
+/**
+ * Open a file in the viewer, or navigate into a directory.
+ *
+ * Shared by the list row and the grid tile; page subclasses may override
+ * the row's `navigate` method instead.
+ *
+ * @param {Object} fsNode - The node to act on.
+ * @param {Event|null} event - Click event, when present.
+ * @param {Object} fsnodeList - Listing service.
+ * @param {Function|null} navigationHandler - Directory navigation callback.
+ * @returns {void}
+ */
+export const navigateFsNode = (fsNode, event, fsnodeList, navigationHandler) => {
+  if (fsNode.type === "file") {
+    showModal(ImageViewerModal, {
+      currentImg: fsNode,
+      items: fsnodeList.elements.filter(item => item.type === "file")
+    });
+  } else if (navigationHandler) {
+    navigationHandler(fsnodeList.path, fsNode.name, fsNode);
+  }
+  if (event) {
+    event.preventDefault();
+  }
+};
+
 const FsNodeItemView = {
   oncreate(vnode) {
     validateAttributes(vnode.attrs, ["fsnodeList", "fsNode"]);
@@ -78,17 +104,7 @@ const FsNodeItemView = {
 
   // `event` may be null for programmatic activation (keyboard shortcuts).
   navigate(fsNode, event, fsnodeList, navigationHandler) {
-    if (fsNode.type === "file") {
-      showModal(ImageViewerModal, {
-        currentImg: fsNode,
-        items: fsnodeList.elements.filter(item => item.type === "file")
-      });
-    } else if (navigationHandler) {
-      navigationHandler(fsnodeList.path, fsNode.name, fsNode);
-    }
-    if (event) {
-      event.preventDefault();
-    }
+    navigateFsNode(fsNode, event, fsnodeList, navigationHandler);
   },
 
   view(vnode) {

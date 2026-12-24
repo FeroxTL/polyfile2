@@ -232,7 +232,7 @@ export const renderBreadcrumbs = (vnode) => {
     "nav[aria-label=breadcrumb]",
     m("ol.breadcrumb.mb-0", items.map((item) => m(
       "li.breadcrumb-item",
-      { class: item.active ? "active" : null },
+      { class: item.active ? "active" : null, title: item.name },
       item.active
         ? item.name
         : m("a", {

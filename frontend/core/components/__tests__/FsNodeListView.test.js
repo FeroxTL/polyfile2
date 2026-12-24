@@ -3,6 +3,9 @@ import m from "mithril";
 
 import { AUTO_LOAD_MAX_ELEMENTS } from "../../services/FsNodeList";
 import { FsNodeListEmptyView, FsNodeListView } from "../FsNodeListView";
+import { FsNodeItemView } from "../FsNodeItemView";
+import { FsNodeGridItemView } from "../FsNodeGridItemView";
+import { FsNodeSortControl } from "../FsNodeSortControl";
 
 class FakeIntersectionObserver {
   static instances = [];
@@ -46,6 +49,62 @@ const makeList = (overrides = {}) => ({
 const makeView = (list) => new FsNodeListView({
   attrs: { fsnodeList: list, navigationHandler: () => null },
 });
+
+/**
+ * Find the vnode of the listbox container (list or grid) in a rendered tree.
+ *
+ * @param {Object} rendered - Rendered vnode tree.
+ * @returns {Object|null} The container vnode, or null when absent.
+ */
+const findListbox = (rendered) => {
+  const walk = (node) => {
+    if (node === null || typeof node !== "object") {
+      return null;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = walk(child);
+        if (found !== null) {
+          return found;
+        }
+      }
+      return null;
+    }
+    if (node.attrs && node.attrs.role === "listbox") {
+      return node;
+    }
+    return walk(node.children);
+  };
+  return walk(rendered);
+};
+
+/**
+ * Find the sort control vnode in a rendered tree, if any.
+ *
+ * @param {Object} rendered - Rendered vnode tree.
+ * @returns {Object|null} The sort control vnode, or null when absent.
+ */
+const findSortControl = (rendered) => {
+  const walk = (node) => {
+    if (node === null || typeof node !== "object") {
+      return null;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = walk(child);
+        if (found !== null) {
+          return found;
+        }
+      }
+      return null;
+    }
+    if (node.tag === FsNodeSortControl) {
+      return node;
+    }
+    return walk(node.children);
+  };
+  return walk(rendered);
+};
 
 const collectStrings = (node, result = []) => {
   if (node === null || typeof node === "undefined" || typeof node === "boolean") {
@@ -189,5 +248,54 @@ describe("FsNodeListView infinite scroll", () => {
 
     // The first child is the sort control component.
     expect(rendered.children[0].attrs.fsnodeList).toBe(list);
+  });
+
+  it("passes the trailing slot to the sort control", () => {
+    const trailing = m("div", "trailing");
+    const rendered = makeView(makeList()).view({ attrs: { sortControlTrailing: trailing } });
+
+    expect(findSortControl(rendered).attrs.trailing).toBe(trailing);
+  });
+});
+
+describe("FsNodeListView view modes", () => {
+  const oneItem = makeList({ elements: [node("1", "a.txt")] });
+
+  it("renders a list of item rows by default", () => {
+    const container = findListbox(makeView(oneItem).view({ attrs: {} }));
+
+    expect(container.tag).toBe("ul");
+    expect(container.children[0].tag).toBe(FsNodeItemView);
+  });
+
+  it("marks the table view mode with a compact container", () => {
+    const container = findListbox(makeView(oneItem).view({ attrs: { viewMode: "table" } }));
+
+    expect(container.tag).toBe("ul");
+    expect(container.attrs.className).toContain("fsnode-table");
+    expect(container.children[0].tag).toBe(FsNodeItemView);
+  });
+
+  it("renders tile view modes in a width-proportional grid", () => {
+    const container = findListbox(makeView(oneItem).view({ attrs: { viewMode: "icons" } }));
+
+    expect(container.tag).toBe("div");
+    expect(container.attrs.className).toContain("fsnode-grid");
+    expect(container.attrs.className).toContain("fsnode-grid--icons");
+    // No Bootstrap row/row-cols: `.fsnode-grid` fills the container width via CSS.
+    expect(container.attrs.className).not.toContain("row-cols");
+    expect(container.children[0].tag).toBe(FsNodeGridItemView);
+  });
+
+  it("hides the sort control when showSortControl is false", () => {
+    const rendered = makeView(oneItem).view({ attrs: { showSortControl: false } });
+
+    expect(findSortControl(rendered)).toBeNull();
+  });
+
+  it("keeps the sort control by default", () => {
+    const rendered = makeView(oneItem).view({ attrs: {} });
+
+    expect(findSortControl(rendered)).not.toBeNull();
   });
 });

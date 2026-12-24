@@ -465,11 +465,16 @@ class StorageUsageFsNodeItemSchema(Schema):
     created_at = fields.DateTime(dump_only=True)
     modified_at = fields.DateTime(dump_only=True)
     state = fields.Method("get_state", dump_only=True)
+    can_purge = fields.Method("get_can_purge", dump_only=True)
     download_url = fields.Method("get_download_url", dump_only=True)
 
     @staticmethod
     def get_state(obj: FsNode) -> str:
         return storage_usage_service.node_state(obj)
+
+    @staticmethod
+    def get_can_purge(obj: FsNode) -> bool:
+        return storage_usage_service.can_purge_node(obj)
 
     @staticmethod
     def get_download_url(obj: FsNode) -> str:

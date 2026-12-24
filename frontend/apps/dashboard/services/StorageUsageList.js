@@ -1,6 +1,13 @@
-import { API_V1_STORAGE_USAGE } from "../constants/endpoints";
+import m from "mithril";
+
+import {
+  API_V1_FSNODE_BY_ID,
+  API_V1_STORAGE_USAGE,
+  API_V1_TRASH_ENTRY,
+} from "../constants/endpoints";
 import { apiRequest } from "@polyfile/core/services/apiRequest";
-import { DashboardFsNode } from "../models/DashboardFsNode";
+import { FsNodeList } from "@polyfile/core/services/FsNodeList";
+import { StorageFsNode } from "../models/StorageFsNode";
 import { refreshQuotaIfLoaded } from "./Quota";
 
 /**
@@ -19,87 +26,97 @@ const BAD_REQUEST_STATUS = 400;
  * One request backs the whole page: a cursor-paginated list of the user's own
  * files plus the space aggregates (total, by MIME type, by lifecycle state).
  * Only file nodes are listed, so no directory navigation is involved.
+ *
+ * Pagination, selection and the cursor come from ``FsNodeList``; only the
+ * request/response mapping (``results`` instead of ``children``, the
+ * aggregates) and the MIME-group filter are specific to this endpoint.
  */
-export class StorageUsageListService {
+export class StorageUsageListService extends FsNodeList {
   constructor() {
+    super(StorageFsNode);
     this.sort = DEFAULT_SORT;
     this.order = DEFAULT_ORDER;
     // Active MIME-group filter, or ``null`` for the whole tree.
     this.group = null;
 
-    this.results = [];
+    // Space aggregates returned alongside the first page.
     this.totals = { bytes: 0, files: 0 };
     this.byType = [];
     this.byState = [];
-    this.nextCursor = null;
-
-    this.selected = new Set();
-    // Row of the last plain/ctrl click; the starting point of shift ranges.
-    this.anchorId = null;
-
-    this.isLoading = false;
-    this.isLoadingMore = false;
-    this.error = null;
-    this.loadMoreError = null;
-    this.generation = 0;
   }
 
-  get hasMore() {
-    return Boolean(this.nextCursor);
+  /**
+   * Query params for a listing request, including the active group filter.
+   *
+   * @param {Object} [extra] - Extra params merged last.
+   * @returns {Object} Params object.
+   */
+  buildParams(extra = {}) {
+    const params = super.buildParams(extra);
+    if (this.group) {
+      params.group = this.group;
+    }
+    return params;
   }
 
   /**
    * Load the first page and refresh the aggregates.
    *
+   * @param {string} [url] - Listing endpoint.
+   * @param {Object} [params] - Extra query params.
    * @returns {Promise<void>}
    */
-  load() {
-    const generation = ++this.generation;
-    this.isLoading = true;
-    this.error = null;
-    // A fresh load must not inherit the previous page's load failure.
-    this.loadMoreError = null;
-    this.results = [];
-    this.nextCursor = null;
-    // A fresh page replaces whatever the previous one had selected.
-    this.selected.clear();
-    this.anchorId = null;
+  load(url = API_V1_STORAGE_USAGE, params = {}) {
+    if (this.xhr !== null) {
+      this.xhr.abort();
+    }
+    this.abortLoadMore();
 
-    return apiRequest(API_V1_STORAGE_USAGE, {
+    const generation = ++this.generation;
+    this.url = url;
+    this.params = { ...params };
+    this.resetPagination();
+
+    return apiRequest(url, {
       method: "GET",
-      // ``group`` is only sent while a MIME-group filter is active.
-      params: {
-        sort: this.sort,
-        order: this.order,
-        ...(this.group ? { group: this.group } : {}),
-      },
+      params: this.buildParams(),
+      config: (xhr) => { this.xhr = xhr; },
     })
-      .then((data) => {
-        if (generation !== this.generation) { return; }
-        this.results = (data?.results || []).map((item) => new DashboardFsNode(item));
-        this.totals = data?.total || { bytes: 0, files: 0 };
-        this.byType = data?.by_type || [];
-        this.byState = data?.by_state || [];
-        this.nextCursor = data?.next_cursor ?? null;
-      })
-      .catch((error) => {
-        if (generation !== this.generation) { return; }
+    .then((data) => {
+      if (generation !== this.generation) {
+        return;
+      }
+      this.error = null;
+      this.elements = (data?.results || []).map((item) => new StorageFsNode(item));
+      this.totals = data?.total || { bytes: 0, files: 0 };
+      this.byType = data?.by_type || [];
+      this.byState = data?.by_state || [];
+      this.nextCursor = data?.next_cursor ?? null;
+      // A fresh page replaces whatever the previous one had selected.
+      this.clearSelection();
+    })
+    .catch((error) => {
+      if (generation === this.generation) {
         this.error = error;
-      })
-      .finally(() => {
-        if (generation === this.generation) {
-          this.isLoading = false;
-        }
-      });
+      }
+    })
+    .finally(() => {
+      if (generation === this.generation) {
+        this.xhr = null;
+      }
+    });
   }
 
   /**
    * Append the next page of files.
    *
-   * @returns {Promise<void>}
+   * The endpoint returns ``results`` instead of ``children``, so the request
+   * plumbing of ``FsNodeList.loadMore()`` is repeated with this mapping.
+   *
+   * @returns {Promise<void>} Resolves when the request settles.
    */
   loadMore() {
-    if (!this.hasMore || this.isLoading || this.isLoadingMore) {
+    if (!this.hasMore || this.isLoadingMore || this.is_loading || !this.url) {
       return Promise.resolve();
     }
 
@@ -108,111 +125,41 @@ export class StorageUsageListService {
     this.isLoadingMore = true;
     this.loadMoreError = null;
 
-    return apiRequest(API_V1_STORAGE_USAGE, {
+    return apiRequest(this.url, {
       method: "GET",
-      params: {
-        sort: this.sort,
-        order: this.order,
-        cursor,
-        ...(this.group ? { group: this.group } : {}),
-      },
+      params: this.buildParams({ cursor }),
+      config: (xhr) => { this.moreXhr = xhr; },
     })
-      .then((data) => {
-        if (generation !== this.generation) { return; }
-        const knownIds = new Set(this.results.map((item) => item.id));
-        const fresh = (data?.results || [])
-          .map((item) => new DashboardFsNode(item))
-          .filter((item) => !knownIds.has(item.id));
-        this.results.push(...fresh);
-        this.nextCursor = data?.next_cursor ?? null;
-      })
-      .catch((error) => {
-        if (generation !== this.generation) { return Promise.resolve(); }
-        // A cursor from an older listing is rejected by the server: restart.
-        if (error?.code === BAD_REQUEST_STATUS) {
-          this.nextCursor = null;
-          return this.load();
-        }
-        this.loadMoreError = error;
-        return Promise.resolve();
-      })
-      .finally(() => {
-        if (generation === this.generation) {
-          this.isLoadingMore = false;
-        }
-      });
-  }
-
-  /**
-   * Update the row selection, mirroring the Files page (``FsNodeList``):
-   * a plain click replaces the selection, Ctrl/Cmd toggles the row, Shift
-   * selects the block from the anchor.
-   *
-   * @param {string} id - FsNode UUID of the file.
-   * @param {Object} [options] - Modifier flags reported by the click.
-   * @param {boolean} [options.additive] - Toggle instead of replace.
-   * @param {boolean} [options.range] - Select from the anchor to `id`.
-   * @returns {void}
-   */
-  selectEntry(id, { additive = false, range = false } = {}) {
-    if (range) {
-      this.selectRange(id, additive);
-      return;
-    }
-
-    if (additive) {
-      if (this.selected.has(id)) {
-        this.selected.delete(id);
-      } else {
-        this.selected.add(id);
+    .then((data) => {
+      if (generation !== this.generation) {
+        return;
       }
-      this.anchorId = id;
-      return;
-    }
-
-    this.selected.clear();
-    this.selected.add(id);
-    this.anchorId = id;
-  }
-
-  /**
-   * Select the contiguous block between the anchor row and `id`. Without an
-   * anchor this behaves like a plain click. The anchor stays put, so repeated
-   * Shift-clicks extend from the same base.
-   *
-   * @param {string} id - FsNode UUID of the clicked file.
-   * @param {boolean} additive - Union the block with the current selection.
-   * @returns {void}
-   */
-  selectRange(id, additive = false) {
-    const targetIndex = this.results.findIndex((item) => item.id === id);
-    if (targetIndex === -1) {
-      return;
-    }
-
-    const anchorIndex = this.anchorId === null
-      ? -1
-      : this.results.findIndex((item) => item.id === this.anchorId);
-    if (anchorIndex === -1) {
-      this.selectEntry(id);
-      return;
-    }
-
-    if (!additive) {
-      this.selected.clear();
-    }
-
-    const start = Math.min(anchorIndex, targetIndex);
-    const end = Math.max(anchorIndex, targetIndex);
-    for (let index = start; index <= end; index += 1) {
-      this.selected.add(this.results[index].id);
-    }
-  }
-
-  /** Clear the whole selection. */
-  clearSelected() {
-    this.selected.clear();
-    this.anchorId = null;
+      const knownIds = new Set(this.elements.map((item) => item.id));
+      const fresh = (data?.results || [])
+        .map((item) => new StorageFsNode(item))
+        .filter((item) => !knownIds.has(item.id));
+      this.elements.push(...fresh);
+      this.nextCursor = data?.next_cursor ?? null;
+    })
+    .catch((error) => {
+      if (generation !== this.generation) {
+        return;
+      }
+      // A cursor from an older listing is rejected by the server: restart.
+      if (error?.code === BAD_REQUEST_STATUS) {
+        this.nextCursor = null;
+        this.load(this.url, this.params);
+        return;
+      }
+      // TODO: surface this through the Toasts once they exist.
+      this.loadMoreError = error;
+    })
+    .finally(() => {
+      if (generation === this.generation) {
+        this.isLoadingMore = false;
+        this.moreXhr = null;
+      }
+    });
   }
 
   /**
@@ -226,12 +173,29 @@ export class StorageUsageListService {
   }
 
   /**
-   * Selected files as result objects, in listing order.
+   * Permanently delete one listed file.
    *
-   * @returns {DashboardFsNode[]} Currently selected items.
+   * Trashed files have exactly one permanent-delete route: the trash
+   * endpoint (the node endpoint rejects them with 404). Active files use the
+   * node endpoint with the ``permanent`` flag, like the dashboard remove
+   * modal. Callers refresh the listing themselves once the batch settles.
+   *
+   * @param {StorageFsNode} item - Selected row.
+   * @returns {Promise<Object>} Backend response (deletion job id and status).
    */
-  getSelectedEntries() {
-    return this.results.filter((item) => this.selected.has(item.id));
+  // The endpoints are module constants, not instance state; the method is an
+  // instance method so callers can keep using the service object.
+  // eslint-disable-next-line class-methods-use-this
+  deletePermanent(item) {
+    if (item.state === "trash") {
+      return apiRequest(m.buildPathname(API_V1_TRASH_ENTRY, { id: item.id }), {
+        method: "DELETE",
+      });
+    }
+    return apiRequest(m.buildPathname(API_V1_FSNODE_BY_ID, { id: item.id }), {
+      method: "DELETE",
+      params: { permanent: "true" },
+    });
   }
 
   /**

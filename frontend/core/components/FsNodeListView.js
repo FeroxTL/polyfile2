@@ -1,9 +1,27 @@
 import m from "mithril";
 import { FsNodeItemView } from "./FsNodeItemView";
+import { FsNodeGridItemView } from "./FsNodeGridItemView";
 import {FsNodeErrorView} from "./FsNodeErrorView";
 import {FsNodeSortControl} from "./FsNodeSortControl";
 import {validateAttributes} from "@polyfile/core/utils/validation";
 import {AUTO_LOAD_MAX_ELEMENTS} from "@polyfile/core/services/FsNodeList";
+
+/** Supported file list view modes; the switcher persists one of them. */
+export const FILE_VIEW_MODES = ["contents", "table", "tiles", "icons", "large-icons", "xl-icons"];
+
+/** View mode used when the page does not specify one (and the stored default). */
+export const DEFAULT_FILE_VIEW_MODE = "contents";
+
+/** View modes that render a grid of tiles instead of list rows. */
+const GRID_VIEW_MODES = new Set(["tiles", "icons", "large-icons", "xl-icons"]);
+
+/**
+ * Whether the view mode renders a grid of tiles instead of list rows.
+ *
+ * @param {string} viewMode - One of `FILE_VIEW_MODES`.
+ * @returns {boolean} True for the tile-based modes.
+ */
+export const isGridViewMode = (viewMode) => GRID_VIEW_MODES.has(viewMode);
 
 /**
  * Mithril component displayed when a directory contains no child nodes.
@@ -32,6 +50,10 @@ export const FsNodeListEmptyView = {
  * @param {Function} [vnode.attrs.navigationHandler] - A handler for navigation events.
  * @param {Function} [vnode.attrs.breadcrumbs] - A component to render breadcrumbs.
  * @param {Function} [vnode.attrs.actionBar] - A component to render an action bar.
+ * @param {string} [vnode.attrs.viewMode] - One of `FILE_VIEW_MODES`; defaults to `contents`.
+ * @param {boolean} [vnode.attrs.showSortControl] - Render the sort dropdown; defaults to `true`.
+ * @param {Object} [vnode.attrs.sortControlTrailing] - Vnode rendered right-aligned
+ *   inside the sort row.
  */
 export class FsNodeListView {
   FsNodeChildView = FsNodeItemView
@@ -187,7 +209,11 @@ export class FsNodeListView {
   }
 
   view(vnode) {
-    const { onRetry } = vnode.attrs;
+    const {
+      onRetry,
+      viewMode = DEFAULT_FILE_VIEW_MODE,
+      showSortControl = true,
+    } = vnode.attrs;
     // Check if we are currently loading
     if (this.fsnodeList.is_loading) {
       return m("div.flex-grow-1 vh-100", [
@@ -202,21 +228,38 @@ export class FsNodeListView {
       });
     }
 
+    const isGrid = isGridViewMode(viewMode);
+    const childView = isGrid ? FsNodeGridItemView : this.FsNodeChildView;
+    const children = this.fsnodeList.elements.map((item) => (
+      m(childView, this.childViewAttrs(vnode, item))
+    ));
+    const listboxAttrs = {
+      role: "listbox",
+      "aria-multiselectable": "true",
+      "aria-keyshortcuts": "Control+A Meta+A",
+    };
+
     return m("div.flex-grow-1 my-md-2 my-1", [
-      this.fsnodeList.current?.type !== "file" && m(FsNodeSortControl, {fsnodeList: this.fsnodeList}),
+      showSortControl && this.fsnodeList.current?.type !== "file"
+        && m(FsNodeSortControl, {
+          fsnodeList: this.fsnodeList,
+          trailing: vnode.attrs.sortControlTrailing,
+        }),
 
       // Empty State
       this.fsnodeList.elements.length === 0 && !this.fsnodeList.hasMore
         && m(this.EmptyListView, {fsnodeList: this.fsnodeList}),
 
-      // List Mapping
-      m("ul.list-group user-select-none", {
-        role: "listbox",
-        "aria-multiselectable": "true",
-        "aria-keyshortcuts": "Control+A Meta+A",
-      }, this.fsnodeList.elements.map((item) => (
-        m(this.FsNodeChildView, this.childViewAttrs(vnode, item))
-      ))),
+      // List Mapping: tile modes lay items out in a CSS grid that fills the
+      // container width (`.fsnode-grid` in fsnode-list.scss), the row modes keep
+      // the list; the table mode only makes the rows compact.
+      isGrid
+        ? m("div", {
+          ...listboxAttrs,
+          class: `fsnode-grid fsnode-grid--${viewMode}`,
+        }, children)
+        : m(`ul.list-group${viewMode === "table" ? ".fsnode-table" : ""} user-select-none`,
+          listboxAttrs, children),
 
       this.renderFooter(),
     ]);

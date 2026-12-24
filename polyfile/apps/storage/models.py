@@ -381,6 +381,7 @@ class FsNode(AbstractFsNode):
 
     get_type_display: typing.Callable
     trashed_by_id: int | None
+    parent_id: int | None
 
     def __str__(self) -> str:
         return f'{self.get_type_display()} "{self.name}"'
