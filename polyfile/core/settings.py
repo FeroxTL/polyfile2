@@ -140,6 +140,10 @@ POLYFILE_SHARING_OFFER_TTL_DAYS = env.int(
 POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE = env.int(
     "POLYFILE_SHARE_RATE_LIMIT_PER_MINUTE", 60,
 )
+# Lifetime of signed public-share URLs (download, preview, archive).
+# Dev/minimal configurations may use "24h" so links survive long viewer
+# sessions; revocation is still re-checked on every request.
+POLYFILE_SHARE_TOKEN_TTL = parse_duration(env.str("POLYFILE_SHARE_TOKEN_TTL", "1h"))
 
 # Application definition
 INSTALLED_APPS = [

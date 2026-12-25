@@ -3,11 +3,22 @@ import { tinykeys } from "tinykeys";
 import { Modal } from "../ui-kit/modal";
 
 import { checkAnimationsDisabled, reflow } from "../utils/animations";
+import { isViewerMedia } from "../utils/mediaTypes";
 import { PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt } from "../utils/previewRetry";
 import Card from "@polyfile/core/ui-kit/card";
 
 const WHEEL_ZOOM = 0.5
 const SLIDE_OFFSET = 30;
+// Fallback for a missed transitionend, mirroring Bootstrap (duration + 50 ms).
+const SLIDE_FALLBACK_MS = 650;
+// A gesture shorter than both limits counts as a tap (toggle playback), not a drag.
+const TAP_MAX_DURATION_MS = 300;
+const TAP_MAX_MOVE_PX = 10;
+
+// Video transport: time format and progress percentage.
+const SECONDS_PER_HOUR = 3600;
+const SECONDS_PER_MINUTE = 60;
+const PERCENT_BASE = 100;
 
 // Scale limits
 const MIN_SCALE = 1;
@@ -19,6 +30,11 @@ const CLASS_NAME_START = 'carousel-item-start'
 const CLASS_NAME_NEXT = 'carousel-item-next'
 const CLASS_NAME_PREV = 'carousel-item-prev'
 
+// Firefox consumes every touch on <video controls>: the tap becomes a native
+// play/pause and no pointer events reach the carousel, so swipes die there.
+// Coarse pointers get no native controls; a tap toggles playback instead.
+const hasNativeVideoControls = () => !window.matchMedia("(pointer: coarse)").matches;
+
 function Point(x, y) {
   this.x = x;
   this.y = y;
@@ -26,9 +42,29 @@ function Point(x, y) {
 
 function ImageViewerImage(fs_node) {
   this.fs_node = fs_node;
-  this.is_valid = fs_node.mime_type.startsWith("image/");
+  this.is_valid = isViewerMedia(fs_node);
+  this.is_video = this.is_valid && String(fs_node.mime_type).toLowerCase().startsWith("video/");
+  // The <video> element exists only while playing: the poster state before
+  // that behaves like a plain image and leaves no player behind on swipe.
+  this.is_video_playing = false;
+  // A paused (or ended) player slides like an image. The flag comes from the
+  // element's play/pause/ended events; is_video_playing stays true so the
+  // player and its position are never rebuilt on a swipe attempt.
+  this.is_video_paused = false;
   this.preview_attempt = 0;
   this.retry_timer = null;
+  // Signed share URLs expire mid-session: the viewer refetches the listing
+  // once (attrs.onUrlsExpired) and bumps url_version to rebuild the <video>
+  // element with a fresh src, resuming playback at resume_time.
+  this.urls_refreshed = false;
+  this.url_version = 0;
+  this.resume_time = null;
+  // State of the custom transport bar (touch devices have no native controls).
+  this.video_el = null;
+  this.current_time = 0;
+  this.duration = 0;
+  this.volume = 1;
+  this.muted = false;
 }
 
 // Preview variant -> intrinsic width descriptor for the `srcset` attribute.
@@ -41,6 +77,151 @@ const buildSrcSet = (fsNode, attempt = 0) => {
     .map(([variant, width]) => `${withPreviewAttempt(previewUrls[variant], attempt)} ${width}w`)
     .join(", ");
 };
+
+// Video slide before play: a poster frame with a play button. The <video>
+// element is created only after the play click, so swiping through slides
+// never spawns players or audio.
+const buildVideoPoster = (image, previewUrls, isActive, currentMove, currentScale) => {
+  const posterUrl = previewUrls.small || previewUrls.thumb || null;
+  // The w-100 class keeps the container full width: as a flex item it would
+  // otherwise shrink to the poster's width, and the absolutely positioned
+  // play button would center on that instead of the slide.
+  // The drag offset rides on the whole block: a video without a preview has
+  // no <img> to bind it to, and the play button should move with the poster.
+  return m(".position-relative.d-flex.align-items-center.justify-content-center.h-100.w-100.bg-black", {
+    style: isActive && {
+      transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,
+    } || null,
+  }, [
+    posterUrl && m("img.d-block", {
+      draggable: false,
+      src: posterUrl,
+      alt: image.fs_node.name,
+      // A missing poster is decorative: keep the play button usable.
+      onerror: (ev) => { ev.target.style.display = "none"; },
+    }),
+    m("button.btn.btn-primary.rounded-circle.position-absolute.top-50.start-50.translate-middle.p-4[type=button]", {
+      class: "poster-play-btn",
+      onclick: (e) => {
+        e.preventDefault();
+        image.is_video_playing = true;
+        m.redraw();
+      },
+    }, m("i.fa.fa-play")),
+  ]);
+};
+
+const formatVideoTime = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds < 0) {return "0:00"}
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / SECONDS_PER_HOUR);
+  const minutes = Math.floor((total % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
+  const secs = String(total % SECONDS_PER_MINUTE).padStart(2, "0");
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}` : `${minutes}:${secs}`;
+};
+
+// Click or drag on the progress bar jumps the player to that fraction of duration.
+const seekVideoTo = (image, ev) => {
+  const {video_el: videoEl, duration} = image;
+  if (!videoEl || !(duration > 0)) {return}
+  const rect = ev.currentTarget.getBoundingClientRect();
+  const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+  videoEl.currentTime = ratio * duration;
+  image.current_time = videoEl.currentTime;
+};
+
+// Touch devices lose the native controls (Firefox consumes touches on them and
+// breaks the swipe), so the player gets its own transport bar.
+const buildVideoControls = (image) => {
+  if (!image.is_valid || !image.is_video || !image.is_video_playing || hasNativeVideoControls()) {
+    return false;
+  }
+  const {video_el: videoEl, is_video_paused: paused, current_time, duration, volume, muted} = image;
+  const progress = duration > 0 ? Math.min(1, current_time / duration) : 0;
+  return m(".video-controls.position-absolute.bottom-0.start-0.end-0", {
+    // Sibling of the keyed <video>: a keyed fragment requires every child keyed.
+    key: "video-controls",
+    // The carousel owns swipe/pan/tap-to-toggle; bar gestures must not reach it.
+    onpointerdown: (ev) => ev.stopPropagation(),
+    onpointermove: (ev) => ev.stopPropagation(),
+    onpointerup: (ev) => ev.stopPropagation(),
+  }, [
+    m("button.video-ctrl-btn[type=button]", {
+      "aria-label": paused ? "Play" : "Pause",
+      onclick: () => {
+        if (!videoEl) {return}
+        if (paused) {
+          videoEl.play().catch(() => {
+            // Playback may still be rejected (policy/codec); the bar stays.
+          });
+        } else {
+          videoEl.pause();
+        }
+        // The pause/play events land asynchronously; the icon flips on this tap.
+        image.is_video_paused = videoEl.paused;
+        m.redraw();
+      },
+    }, m("i.fa", {class: paused ? "fa-play" : "fa-pause"})),
+    m(".video-progress", {
+      onpointerdown: (ev) => {
+        ev.stopPropagation();
+        ev.currentTarget.setPointerCapture?.(ev.pointerId);
+        seekVideoTo(image, ev);
+      },
+      onpointermove: (ev) => {
+        ev.stopPropagation();
+        if (ev.currentTarget.hasPointerCapture?.(ev.pointerId)) {
+          seekVideoTo(image, ev);
+        }
+      },
+    }, m(".video-progress-fill", {style: {width: `${progress * PERCENT_BASE}%`}})),
+    m(".video-time", `${formatVideoTime(current_time)} / ${formatVideoTime(duration)}`),
+    m("button.video-ctrl-btn[type=button]", {
+      "aria-label": muted ? "Unmute" : "Mute",
+      onclick: () => {
+        if (!videoEl) {return}
+        image.muted = !muted;
+        videoEl.muted = image.muted;
+        m.redraw();
+      },
+    }, m("i.fa", {class: muted || volume === 0 ? "fa-volume-off" : "fa-volume-up"})),
+    m("input.form-range.video-volume[type=range]", {
+      min: 0,
+      max: 1,
+      step: 0.05,
+      value: volume,
+      "aria-label": "Volume",
+      oninput: (ev) => {
+        image.volume = Number(ev.target.value);
+        if (videoEl) {
+          videoEl.volume = image.volume;
+          if (image.volume > 0) {
+            image.muted = false;
+          }
+        }
+        m.redraw();
+      },
+    }),
+  ]);
+};
+
+// Fallback card for nodes without a viewable preview.
+const buildDownloadCard = (image, isActive, currentMove) => m(".col-md-5 p-lg-5 m-auto",
+  m(Card, {
+    title: image.fs_node.name,
+    style: isActive && {
+      left: `${currentMove.x}px`,
+    } || null,
+  }, [
+    m("h4", "Preview is not available"),
+    m("p", "You can download this file"),
+    m("a.btn btn-primary me-md-2", {
+      class: image.fs_node.download_url ? "" : "disabled",
+      href: m.buildPathname(image.fs_node.download_url || "#", {
+        disposition: "attachment",
+      }),
+    }, "Download"),
+  ]));
 
 export const ImageViewerItem = {
   onremove(vnode) {
@@ -55,52 +236,117 @@ export const ImageViewerItem = {
     const {image, currentMove, currentScale, isActive} = vnode.attrs;
     const attempt = image.preview_attempt || 0;
     const srcset = image.is_valid && buildSrcSet(image.fs_node, attempt);
+    const previewUrls = image.fs_node.preview_urls || {};
 
-    return (
-      m(".d-flex h-100", image.is_valid
-        && m("img.d-block", {
-          draggable: false,
-          src: image.fs_node.download_url,
-          srcset: srcset || null,
-          sizes: srcset ? "100vw" : null,
-          alt: image.fs_node.name,
-          style: isActive && {
-            transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,
-          } || null,
-          onerror: () => {
-            if (attempt < PREVIEW_RETRY_DELAYS_MS.length && buildSrcSet(image.fs_node)) {
-              if (image.retry_timer) {
-                clearTimeout(image.retry_timer);
-              }
-              image.retry_timer = setTimeout(() => {
-                image.retry_timer = null;
-                image.preview_attempt = attempt + 1;
-                m.redraw();
-              }, PREVIEW_RETRY_DELAYS_MS[attempt]);
-              return;
-            }
-            image.is_valid = false;
+    let media = null;
+    if (image.is_valid && image.is_video && image.is_video_playing) {
+      media = m("video.d-block.w-100", {
+        // A fresh URL bumps the version, which rebuilds the element with the
+        // new src instead of leaving the errored one in place.
+        key: image.url_version,
+        controls: hasNativeVideoControls(),
+        autoplay: true,
+        src: image.fs_node.download_url,
+        poster: previewUrls.small || previewUrls.thumb || null,
+        // Follows the swipe drag while paused; identity (move 0, scale 1)
+        // during playback, where panning is disabled.
+        style: isActive && {
+          transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,
+        } || null,
+        onplay: () => {image.is_video_paused = false; m.redraw()},
+        onpause: () => {image.is_video_paused = true; m.redraw()},
+        // Playback end pauses the element without a pause event.
+        onended: () => {image.is_video_paused = true; m.redraw()},
+        onloadedmetadata: (ev) => {
+          image.duration = ev.target.duration;
+          m.redraw();
+        },
+        ontimeupdate: (ev) => {
+          image.current_time = ev.target.currentTime;
+          m.redraw();
+        },
+        oncreate: (v) => {
+          // The transport bar drives this element directly.
+          image.video_el = v.dom;
+          image.volume = v.dom.volume;
+          image.muted = v.dom.muted;
+          // Mobile browsers block audible autoplay: the element sits paused
+          // with no play event, so the swipe flag must start from the real
+          // state instead of waiting for events that may never come.
+          image.is_video_paused = v.dom.paused;
+          // Resumed after a URL refresh: continue where playback stopped.
+          if (image.resume_time) {
+            v.dom.currentTime = image.resume_time;
+            image.resume_time = null;
+            v.dom.play().catch(() => {
+              // Autoplay may be blocked; the controls stay available.
+            });
           }
-        })
-        || m(".col-md-5 p-lg-5 m-auto",
-          m(Card, {
-            title: image.fs_node.name,
-            style: isActive && {
-              left: `${currentMove.x}px`,
-            } || null,
-          }, [
-            m("h4", "Preview is not available"),
-            m("p", "You can download this file"),
-            m("a.btn btn-primary me-md-2", {
-              class: image.fs_node.download_url ? "" : "disabled",
-              href: m.buildPathname(image.fs_node.download_url || "#", {
-                disposition: "attachment",
-              }),
-            }, "Download"),
-          ])
-        )
-      )
-    )
+        },
+        onerror: (ev) => {
+          // Signed share URLs expire mid-session: refetch the listing once
+          // and resume at the same position instead of dropping to the card.
+          if (!image.urls_refreshed && vnode.attrs.onUrlsExpired) {
+            image.urls_refreshed = true;
+            const resumeTime = ev?.target?.currentTime || 0;
+            vnode.attrs.onUrlsExpired().then((nodes) => {
+              const fresh = (nodes || []).find((node) => node.id === image.fs_node.id);
+              if (!fresh) {
+                image.is_valid = false;
+                m.redraw();
+                return;
+              }
+              Object.assign(image.fs_node, fresh);
+              image.resume_time = resumeTime;
+              image.url_version = (image.url_version || 0) + 1;
+              m.redraw();
+            }).catch(() => {
+              image.is_valid = false;
+              m.redraw();
+            });
+            return;
+          }
+          // Codecs are not always supported by the browser: fall back
+          // to the download card, no preview retries here.
+          image.is_valid = false;
+          m.redraw();
+        },
+      });
+    } else if (image.is_valid && image.is_video) {
+      media = buildVideoPoster(image, previewUrls, isActive, currentMove, currentScale);
+    } else if (image.is_valid) {
+      media = m("img.d-block", {
+        draggable: false,
+        src: image.fs_node.download_url,
+        srcset: srcset || null,
+        sizes: srcset ? "100vw" : null,
+        alt: image.fs_node.name,
+        style: isActive && {
+          transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,
+        } || null,
+        onerror: () => {
+          if (attempt < PREVIEW_RETRY_DELAYS_MS.length && buildSrcSet(image.fs_node)) {
+            if (image.retry_timer) {
+              clearTimeout(image.retry_timer);
+            }
+            image.retry_timer = setTimeout(() => {
+              image.retry_timer = null;
+              image.preview_attempt = attempt + 1;
+              m.redraw();
+            }, PREVIEW_RETRY_DELAYS_MS[attempt]);
+            return;
+          }
+          image.is_valid = false;
+        }
+      });
+    }
+
+    const slideChildren = [media || buildDownloadCard(image, isActive, currentMove)];
+    const controls = buildVideoControls(image);
+    if (controls) {
+      slideChildren.push(controls);
+    }
+    return m(".d-flex h-100.position-relative", slideChildren);
   }
 };
 
@@ -119,7 +365,7 @@ const getNextElementIndex = (itemsLength, currentIndex, isNext) => {
 const ImageViewerButton = {
   view(vnode) {
     return (
-      m("button.d-none d-sm-block z-0 bg-black[type=button]", {
+      m("button.d-none d-sm-flex z-0 bg-black[type=button]", {
         class: vnode.attrs.class,
         onclick: (e) => {
           e.preventDefault();
@@ -174,9 +420,15 @@ const ImageViewerModal = {
     // TODO: maybe evCache is not needed
     vnode.state.evCache = [];
     vnode.state.prevDiff = -1;
-    vnode.state.initialScale = 0;
     vnode.state.wasZoomed = false;
     vnode.state.isSliding = false;
+    vnode.state.slideTimer = null;
+    vnode.state.dragInterrupted = false;
+
+    // Tap detection for the video slides without native controls.
+    vnode.state.tapTime = 0;
+    vnode.state.tapX = 0;
+    vnode.state.tapY = 0;
   },
 
   oncreate(vnode) {
@@ -188,6 +440,7 @@ const ImageViewerModal = {
   },
 
   onremove(vnode) {
+    clearTimeout(vnode.state.slideTimer);
     if (vnode.state.unsubscribeShortcuts) {
       vnode.state.unsubscribeShortcuts();
     }
@@ -230,13 +483,29 @@ const ImageViewerModal = {
       return false;
     }
 
+    // Any slide invalidates an in-flight drag: its baseline must not survive
+    // the slide (re-anchored in pointerMoveEvent).
+    vnode.state.dragInterrupted = true;
+
+    // Leaving a video slide drops its playing flag: the <video> element is
+    // removed on the next redraw, so no player or audio survives the swipe.
+    images[currentIndex].is_video_playing = false;
+    images[currentIndex].is_video_paused = false;
+
     currentMove.y = 0;
     vnode.state.currentScale = 1;
 
     if (checkAnimationsDisabled()) {
+      // No transitionend will fire: reset the drag offset and zoom flag here.
+      currentMove.x = 0;
+      vnode.state.wasZoomed = false;
       vnode.state.currentImg = images[nextIndex];
       return true;
     }
+
+    // Animated path: the drag offset deliberately rides along the carousel
+    // slide (native flick feel) and is cleared by completeSlide. Resetting it
+    // here would snap the image back to center against the slide — a jerk.
 
     // Carousel elements (not images)
     const activeElement = itemsEl[currentIndex];
@@ -249,6 +518,12 @@ const ImageViewerModal = {
     reflow(nextElement)
     activeElement.classList.add(directionalClassName)
     nextElement.classList.add(directionalClassName)
+    // Bootstrap also guards with a timer; a missed transitionend would
+    // otherwise lock navigation until the modal is reopened.
+    vnode.state.slideTimer = setTimeout(
+      () => this.completeSlide(vnode, images[nextIndex]),
+      SLIDE_FALLBACK_MS,
+    );
     return true;
   },
 
@@ -266,31 +541,48 @@ const ImageViewerModal = {
     }
   },
 
+  // Settle the slide after a pointer is released: snap back or start a slide.
+  settleImage(vnode) {
+    const {currentScale, currentMove} = vnode.state;
+    const currentImgEl = this.getCurrentImgEl(vnode);
+    if (!currentImgEl) {return}
+    const parentHeight = currentImgEl.parentElement.offsetHeight;
+    const currentHeight = currentImgEl.offsetHeight * currentScale;
+
+    if (currentHeight <= parentHeight) {
+      if (Math.abs(currentMove.x) > SLIDE_OFFSET && !vnode.state.wasZoomed) {
+        const hasSlid = this.slide(vnode, currentMove.x < 0);
+        if (!hasSlid) {
+          currentMove.x = 0;
+        }
+      } else {
+        currentMove.x = 0;
+      }
+    }
+  },
+
   pointerUpEvent(vnode, ev) {
-    const {evCache, currentScale, currentMove} = vnode.state;
-    // Remove this event from the target's cache
+    const {evCache} = vnode.state;
+    // Remove this event from the target's cache; a stray pointerup for an
+    // unknown id must not evict another pointer's entry
     const index = evCache.findIndex(
       (cachedEv) => cachedEv.pointerId === ev.pointerId,
     );
-    evCache.splice(index, 1);
+    if (index !== -1) {
+      evCache.splice(index, 1);
+    }
 
     if (evCache.length === 0 && !vnode.state.isSliding) {
-      const currentImgEl = this.getCurrentImgEl(vnode);
-      if (!currentImgEl) {return}
-      const parentHeight = currentImgEl.parentElement.offsetHeight;
-      const currentHeight = currentImgEl.offsetHeight * currentScale;
+      this.toggleVideoOnTap(vnode, ev);
 
-      if (currentHeight <= parentHeight) {
-        if (Math.abs(currentMove.x) > SLIDE_OFFSET && !vnode.state.wasZoomed) {
-          const hasSlid = this.slide(vnode, currentMove.x < 0);
-          if (!hasSlid) {
-            currentMove.x = 0;
-          }
-        } else {
-          currentMove.x = 0;
-        }
+      // A playing (not paused) video has no pan/zoom, so there is nothing to
+      // snap back or slide from. A paused video settles like an image.
+      const {is_video, is_video_playing, is_video_paused} = vnode.state.currentImg;
+      if (is_video && is_video_playing && !is_video_paused) {
+        vnode.state.wasZoomed = false;
+      } else {
+        this.settleImage(vnode);
       }
-      vnode.state.wasZoomed = false;
     }
 
     // If the number of pointers down is less than two then reset diff tracker
@@ -299,11 +591,41 @@ const ImageViewerModal = {
     }
   },
 
+  // A short, near-stationary touch on a video slide toggles playback when the
+  // element has no native controls (coarse pointers): Firefox turns a touch on
+  // <video controls> into its own play/pause and hides the swipe from us.
+  // Only pointerup counts: the trailing pointerleave of a touch must not
+  // toggle a second time.
+  toggleVideoOnTap(vnode, ev) {
+    if (ev.type !== "pointerup" || hasNativeVideoControls()) {return}
+    const {tapTime, tapX, tapY} = vnode.state;
+    if (ev.timeStamp - tapTime > TAP_MAX_DURATION_MS ||
+        Math.abs(ev.clientX - tapX) > TAP_MAX_MOVE_PX ||
+        Math.abs(ev.clientY - tapY) > TAP_MAX_MOVE_PX) {return}
+
+    const image = vnode.state.currentImg;
+    const videoEl = this.getCurrentImgEl(vnode).querySelector("video");
+    if (!videoEl) {return}
+    if (videoEl.paused) {
+      videoEl.play().catch(() => {
+        // Playback may still be rejected (policy/codec); the poster stays.
+      });
+    } else {
+      videoEl.pause();
+    }
+    // The pause/play events land asynchronously; the transport bar icon has
+    // to flip on this tap.
+    image.is_video_paused = videoEl.paused;
+    m.redraw();
+  },
+
   wheelEvent(vnode, ev) {
     // Mouse wheel event
     ev.preventDefault();
     const {currentScale, currentImg} = vnode.state;
-    if (!currentImg.is_valid) {return}
+    // Videos are never zoomed: the poster is a still frame that the player
+    // replaces 1:1 on play, so zooming it would only snap back.
+    if (!currentImg.is_valid || currentImg.is_video) {return}
 
     if (!vnode.state.isSliding) {
       this.setCurrentScale(vnode, ev.deltaY > 0 ? currentScale - WHEEL_ZOOM : currentScale + WHEEL_ZOOM)
@@ -311,9 +633,18 @@ const ImageViewerModal = {
   },
 
   pointerDownEvent(vnode, ev) {
-    const {evCache, currentScale, prevMove, initialEvPos, currentMove} = vnode.state;
+    const {evCache, prevMove, initialEvPos, currentMove} = vnode.state;
+    // A drag that starts outside a slide never inherits a stale baseline; a
+    // finger already down during the slide keeps its flag for re-anchoring.
+    if (!vnode.state.isSliding) {
+      vnode.state.dragInterrupted = false;
+    }
     evCache.push(ev);
-    vnode.state.initialScale = currentScale;
+    if (evCache.length === 1) {
+      vnode.state.tapTime = ev.timeStamp;
+      vnode.state.tapX = ev.clientX;
+      vnode.state.tapY = ev.clientY;
+    }
     initialEvPos.x = ev.clientX;
     initialEvPos.y = ev.clientY;
     prevMove.x = currentMove.x;
@@ -323,8 +654,19 @@ const ImageViewerModal = {
   pointerMoveEvent(vnode, ev) {
     const {evCache, currentScale, prevDiff, prevMove, initialEvPos, currentMove, currentImg} = vnode.state;
 
-    // If one pointer is down - move image
-    if (evCache.length === 1 && !vnode.state.isSliding) {
+    // If one pointer is down - move image (a playing video excepted: only a
+    // paused one pans, so a swipe never fights the player controls)
+    if (evCache.length === 1 && !vnode.state.isSliding &&
+        !(currentImg.is_video && currentImg.is_video_playing && !currentImg.is_video_paused)) {
+      if (vnode.state.dragInterrupted) {
+        // A slide started while this finger was down: re-anchor the drag to
+        // the current position instead of replaying the stale baseline.
+        vnode.state.dragInterrupted = false;
+        prevMove.x = currentMove.x;
+        prevMove.y = currentMove.y;
+        initialEvPos.x = ev.clientX;
+        initialEvPos.y = ev.clientY;
+      }
       const currentImgEl = this.getCurrentImgEl(vnode);
       const parentElementEl = currentImgEl.parentElement;
 
@@ -345,8 +687,8 @@ const ImageViewerModal = {
 
     // Multitouch handling
     if (evCache.length === 2 && !vnode.state.isSliding) {
-      // Ignore invalid images
-      if (!currentImg.is_valid) {return}
+      // Ignore invalid images and videos (no pinch zoom)
+      if (!currentImg.is_valid || currentImg.is_video) {return}
 
       // If two pointers are down, check for pinch gestures
       // Calculate the distance between the two pointers
@@ -362,7 +704,9 @@ const ImageViewerModal = {
 
       // Cache the distance for the next move event
       vnode.state.prevDiff = curDiff;
-      vnode.state.wasZoomed = true;
+      // Zooming back to fit must re-arm swipes: a stuck flag would block
+      // image switching after the pinch gesture ends.
+      vnode.state.wasZoomed = vnode.state.currentScale > MIN_SCALE;
     }
   },
 
@@ -372,16 +716,24 @@ const ImageViewerModal = {
       vnode.state.isSliding
       && ev.propertyName === "transform"
       && ev.target.classList.contains("carousel-item")
-      && vnode.state.currentImg !== image
     ) {
-      vnode.state.currentImg = image;
-      // Reset variables
-      vnode.state.isSliding = false;
-      vnode.state.currentMove.x = 0;
-      vnode.state.currentMove.y = 0;
-      vnode.state.currentScale = MIN_SCALE;
-      vnode.state.wasZoomed = false;
+      this.completeSlide(vnode, image);
     }
+  },
+
+  // Adopt the slide target and reset pan/zoom state. Idempotent: the fallback
+  // timer from slide() may fire after the real transitionend.
+  completeSlide(vnode, image) {
+    if (!vnode.state.isSliding || vnode.state.currentImg === image) {
+      return;
+    }
+    clearTimeout(vnode.state.slideTimer);
+    vnode.state.currentImg = image;
+    vnode.state.isSliding = false;
+    vnode.state.currentMove.x = 0;
+    vnode.state.currentMove.y = 0;
+    vnode.state.currentScale = MIN_SCALE;
+    vnode.state.wasZoomed = false;
   },
 
   view(vnode) {
@@ -418,6 +770,7 @@ const ImageViewerModal = {
                       isActive: vnode.state.currentImg === image,
                       currentMove: vnode.state.currentMove,
                       currentScale: vnode.state.currentScale,
+                      onUrlsExpired: vnode.attrs.onUrlsExpired,
                     }))
                   )),
                   m(ImageViewerButton, {slide: () => this.slide(vnode, false),

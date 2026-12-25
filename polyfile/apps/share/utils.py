@@ -120,7 +120,7 @@ def share_download_url(share_token: str | uuid.UUID, fs_node_id: str | uuid.UUID
     """
     share_token = str(share_token)
     fs_node_id = str(fs_node_id)
-    expiration_time = timezone.now() + timedelta(hours=1)
+    expiration_time = timezone.now() + settings.POLYFILE_SHARE_TOKEN_TTL
     time_offset = time_to_offset(expiration_time)
     signature = generate_download_token(share_token, fs_node_id, expiration_time)
 
@@ -145,7 +145,7 @@ def share_preview_url(
     """
     share_token = str(share_token)
     fs_node_id = str(fs_node_id)
-    expiration_time = timezone.now() + timedelta(hours=1)
+    expiration_time = timezone.now() + settings.POLYFILE_SHARE_TOKEN_TTL
     time_offset = time_to_offset(expiration_time)
     signature = generate_download_token(share_token, fs_node_id, expiration_time)
 
@@ -167,7 +167,7 @@ def share_archive_url(
     """Build a signed URL for a job of a public directory share."""
     share_token = str(share_token)
     fs_node_id = str(fs_node_id)
-    expiration_time = timezone.now() + timedelta(hours=1)
+    expiration_time = timezone.now() + settings.POLYFILE_SHARE_TOKEN_TTL
     time_offset = time_to_offset(expiration_time)
     signature = generate_download_token(share_token, fs_node_id, expiration_time)
 

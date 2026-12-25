@@ -1,9 +1,11 @@
 import json
+import os
 import tempfile
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 from unittest import mock
+from urllib.parse import urlsplit
 
 from django.http.response import StreamingHttpResponse
 from django.test import TestCase, override_settings
@@ -13,20 +15,24 @@ from PIL import Image
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.share.factories import SharedNodeFactory
-from polyfile.apps.share.models import SharedNode
+from polyfile.apps.share.models import SharedNode, ShareDownload
 from polyfile.apps.share.services import create_public_share
 from polyfile.apps.share.utils import (
+    offset_to_time,
+    share_archive_url,
     share_download_url,
     share_preview_url,
 )
 from polyfile.apps.storage import preview_service
+from polyfile.apps.storage.archive_backend import get_archive_backend
 from polyfile.apps.storage.factories import (
+    FsNodeArchiveJobFactory,
     FsNodeDirectoryFactory,
     FsNodeFileFactory,
     use_storage,
 )
 from polyfile.apps.storage.handler import fs_storages
-from polyfile.apps.storage.models import FsNode, PreviewGenerationLease
+from polyfile.apps.storage.models import FsNode, FsNodeArchiveJob, PreviewGenerationLease
 from polyfile.contrib.backends.file_system_backend.backend import FileSystemBackend
 from polyfile.contrib.backends.utils import get_storage_path
 
@@ -889,3 +895,156 @@ class ShareRateLimitTests(ShareBaseTest):
             return_value=str(uuid.uuid4()),
         ):
             self.assertEqual(self.client.get(url).status_code, 200)
+
+
+class ShareDownloadRangeTests(ShareBaseTest):
+    """Range support in ``serve_file`` reaches the public share download path."""
+
+    def test_range_request_answers_206(self) -> None:
+        share = SharedNodeFactory(owner=self.owner, root_fs_node=self.root_dir)
+
+        response = self.client.get(
+            share_download_url(share.token, self.child_file.id),
+            HTTP_RANGE="bytes=1-2",
+        )
+
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response.headers["Content-Range"], "bytes 1-2/5")
+        body = b"".join(response.streaming_content)
+        response.close()
+        self.assertEqual(body, b"el")
+
+
+class ShareTokenTtlTests(TestCase):
+    """``POLYFILE_SHARE_TOKEN_TTL`` drives the lifetime of signed share URLs.
+
+    The token TTL is embedded in the URL's ``time_offset`` segment, so the
+    generated expiry can be read back without touching the database.
+    """
+
+    @staticmethod
+    def _download_expiry(url: str) -> datetime:
+        # /s/download/<token>/<node>/<time_offset>/<signature>
+        return offset_to_time(urlsplit(url).path.split("/")[5])
+
+    @staticmethod
+    def _preview_expiry(url: str) -> datetime:
+        # /s/preview/<token>/<node>/<variant>/<time_offset>/<signature>
+        return offset_to_time(urlsplit(url).path.split("/")[6])
+
+    # ``time_to_offset`` truncates the expiry to whole minutes, so the decoded
+    # value can lag the true expiry by up to 60s.
+    def test_download_url_uses_default_one_hour_ttl(self) -> None:
+        url = share_download_url("share-token", "node-id")
+
+        self.assertAlmostEqual(
+            (self._download_expiry(url) - now()).total_seconds(), 3600, delta=60,
+        )
+
+    def test_download_url_uses_configured_ttl(self) -> None:
+        with self.settings(POLYFILE_SHARE_TOKEN_TTL=timedelta(hours=24)):
+            url = share_download_url("share-token", "node-id")
+
+        self.assertAlmostEqual(
+            (self._download_expiry(url) - now()).total_seconds(), 86400, delta=60,
+        )
+
+    def test_preview_url_uses_configured_ttl(self) -> None:
+        with self.settings(POLYFILE_SHARE_TOKEN_TTL=timedelta(minutes=30)):
+            url = share_preview_url("share-token", "node-id", "thumb")
+
+        self.assertAlmostEqual(
+            (self._preview_expiry(url) - now()).total_seconds(), 1800, delta=60,
+        )
+
+
+class ShareDownloadAuditTests(ShareBaseTest):
+    """``ShareDownload`` records one fetch-session start, not every Range request.
+
+    A media player streams a file with dozens of Range requests; the audit
+    trail would otherwise be flooded. Only the first request of a session is
+    logged: no ``Range`` header or ``bytes=0-``.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.share = SharedNodeFactory(owner=self.owner, root_fs_node=self.root_dir)
+        # Archive delivery reads the backend lazily, so the root override
+        # stays in effect for the whole test.
+        self.enterContext(
+            self.settings(ARCHIVE_ROOT=os.path.join(self.temp_dir.name, "archives")),
+        )
+
+    def download_records(self) -> int:
+        return ShareDownload.objects.filter(share=self.share).count()
+
+    def _archive_url(self, job: FsNodeArchiveJob) -> str:
+        return share_archive_url(
+            "share-archive-file",
+            self.share.token,
+            self.root_dir.pk,
+            job.pk,
+        )
+
+    def _ready_archive_job(self) -> FsNodeArchiveJob:
+        job = FsNodeArchiveJobFactory(
+            requested_by=self.owner,
+            root_node_uuid=self.root_dir.pk,
+            root_node_name=self.root_dir.name,
+            status=FsNodeArchiveJob.Status.READY,
+            archive_key="archive.zip",
+        )
+        get_archive_backend().save_stream("archive.zip", BytesIO(b"PK\x03\x04"))
+        return job
+
+    def test_plain_download_logs_one_record(self) -> None:
+        response = self.client.get(share_download_url(self.share.token, self.child_file.id))
+        response.close()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.download_records(), 1)
+
+    def test_first_range_chunk_logs_one_record(self) -> None:
+        response = self.client.get(
+            share_download_url(self.share.token, self.child_file.id),
+            HTTP_RANGE="bytes=0-",
+        )
+        response.close()
+
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(self.download_records(), 1)
+
+    def test_mid_stream_range_logs_nothing(self) -> None:
+        response = self.client.get(
+            share_download_url(self.share.token, self.child_file.id),
+            HTTP_RANGE="bytes=2-",
+        )
+        response.close()
+
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(self.download_records(), 0)
+
+    def test_archive_download_without_range_logs_one_record(self) -> None:
+        job = self._ready_archive_job()
+
+        response = self.client.get(self._archive_url(job))
+        response.close()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.download_records(), 1)
+
+    def test_archive_first_range_chunk_logs_one_record(self) -> None:
+        job = self._ready_archive_job()
+
+        response = self.client.get(self._archive_url(job), HTTP_RANGE="bytes=0-")
+        response.close()
+
+        self.assertEqual(self.download_records(), 1)
+
+    def test_archive_mid_stream_range_logs_nothing(self) -> None:
+        job = self._ready_archive_job()
+
+        response = self.client.get(self._archive_url(job), HTTP_RANGE="bytes=2-")
+        response.close()
+
+        self.assertEqual(self.download_records(), 0)

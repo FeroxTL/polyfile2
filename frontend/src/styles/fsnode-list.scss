@@ -2,6 +2,15 @@
  * Shared FsNode list styles (dashboard and public share pages).
  */
 
+/* Bootstrap's .vh-100 is 100vh, which on mobile includes the strip behind the
+   browser toolbar: full-height scroll panes become taller than the visible
+   viewport and their bottom is cut off. dvh tracks the visible area instead;
+   browsers without dvh support drop this declaration and keep vh. !important
+   overrides the Bootstrap utility (app CSS is loaded after the vendor CSS). */
+.vh-100 {
+  height: 100dvh !important;
+}
+
 .fsnode-icon {
   height: 1.5rem;
   width: 1.5rem;

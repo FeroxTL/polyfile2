@@ -4,6 +4,7 @@ import { ImageViewerModal } from "./ImageViewerModal";
 import {validateAttributes} from "@polyfile/core/utils/validation";
 import {getFsNodeIconClass} from "@polyfile/core/utils/fileIcons";
 import {PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt} from "../utils/previewRetry";
+import {isPdf, isViewerMedia} from "../utils/mediaTypes";
 
 /**
  * Focus the row when the service asked for it (arrow key navigation).
@@ -67,7 +68,8 @@ export const FsNodeThumbnail = {
 };
 
 /**
- * Open a file in the viewer, or navigate into a directory.
+ * Open a file: images and videos in the viewer, PDFs in a new tab, or
+ * navigate into a directory.
  *
  * Shared by the list row and the grid tile; page subclasses may override
  * the row's `navigate` method instead.
@@ -76,14 +78,29 @@ export const FsNodeThumbnail = {
  * @param {Event|null} event - Click event, when present.
  * @param {Object} fsnodeList - Listing service.
  * @param {Function|null} navigationHandler - Directory navigation callback.
+ * @param {Function|undefined} [onUrlsExpired] - Refetches the listing when a
+ *   signed share URL expires mid-session; the viewer resumes with fresh URLs.
  * @returns {void}
  */
-export const navigateFsNode = (fsNode, event, fsnodeList, navigationHandler) => {
+export const navigateFsNode = (fsNode, event, fsnodeList, navigationHandler, onUrlsExpired) => {
   if (fsNode.type === "file") {
-    showModal(ImageViewerModal, {
-      currentImg: fsNode,
-      items: fsnodeList.elements.filter(item => item.type === "file")
-    });
+    if (isPdf(fsNode) && fsNode.download_url) {
+      // The browser's PDF viewer renders the download URL inline; share
+      // links are signed, so the URL works in public shares too.
+      window.open(fsNode.download_url);
+    } else {
+      // The carousel holds viewer media only; an unviewable clicked file
+      // stays as the "Preview is not available" card. Missing from the
+      // listing (stale row after a refresh) it is forced in, or the
+      // viewer's oninit would fail to find `currentImg`.
+      const items = fsnodeList.elements.filter(
+        (item) => item.type === "file" && (isViewerMedia(item) || item === fsNode),
+      );
+      if (!items.includes(fsNode)) {
+        items.unshift(fsNode);
+      }
+      showModal(ImageViewerModal, { currentImg: fsNode, items, onUrlsExpired });
+    }
   } else if (navigationHandler) {
     navigationHandler(fsnodeList.path, fsNode.name, fsNode);
   }
@@ -103,8 +120,8 @@ const FsNodeItemView = {
   },
 
   // `event` may be null for programmatic activation (keyboard shortcuts).
-  navigate(fsNode, event, fsnodeList, navigationHandler) {
-    navigateFsNode(fsNode, event, fsnodeList, navigationHandler);
+  navigate(fsNode, event, fsnodeList, navigationHandler, onUrlsExpired) {
+    navigateFsNode(fsNode, event, fsnodeList, navigationHandler, onUrlsExpired);
   },
 
   view(vnode) {
@@ -114,6 +131,7 @@ const FsNodeItemView = {
       fsNode,
       renderLeadingActions,
       renderActions,
+      onUrlsExpired,
     } = vnode.attrs;
     const isCursorRow = fsnodeList.cursorId === fsNode.id;
     // Roving tabindex: exactly one row is tabbable.
@@ -135,7 +153,7 @@ const FsNodeItemView = {
               range: e.shiftKey,
             });
           },
-          ondblclick: (e) => this.navigate(fsNode, e, fsnodeList, navigationHandler),
+          ondblclick: (e) => this.navigate(fsNode, e, fsnodeList, navigationHandler, onUrlsExpired),
         }, [
           m("span.fsnode-icon", m(FsNodeThumbnail, {fsNode})),
           // The row is a flex container: min-width: 0 lets the name span

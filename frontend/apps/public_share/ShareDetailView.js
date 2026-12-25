@@ -59,6 +59,9 @@ export const ShareDetailView = {
         m(FsNodeListView, {
           fsnodeList: ShareFsNodeList,
           onRetry: () => {loadData(vnode.attrs)},
+          // Signed share URLs expire mid-session: the viewer refetches this
+          // listing once and resumes playback with the fresh URLs.
+          onUrlsExpired: () => loadData(vnode.attrs).then(() => ShareFsNodeList.elements),
           navigationHandler
         }),
       ]),

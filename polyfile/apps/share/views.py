@@ -133,6 +133,23 @@ def _share_archive_urls(
     return status_url, file_url
 
 
+def _log_share_download(request: HttpRequest, share: SharedNode) -> None:
+    """Record one audit entry per fetch-session start.
+
+    Media players stream files with dozens of Range requests; logging each
+    one would flood the audit trail. Only the first request of a session is
+    logged: no ``Range`` header (direct downloads, attachments) or
+    ``bytes=0-`` (the first chunk of a media stream).
+    """
+    range_header = request.META.get("HTTP_RANGE", "")
+    if not range_header or range_header.startswith("bytes=0-"):
+        ShareDownload.objects.create(
+            share=share,
+            ip=request.META.get("REMOTE_ADDR"),
+            user_agent=request.META.get("HTTP_USER_AGENT", ""),
+        )
+
+
 @login_not_required
 def public_share_download(
         request: HttpRequest,
@@ -178,12 +195,7 @@ def public_share_download(
         })
 
     if node.is_file:
-        # Log the download
-        ShareDownload.objects.create(
-            share=share,
-            ip=request.META.get("REMOTE_ADDR"),
-            user_agent=request.META.get("HTTP_USER_AGENT", ""),
-        )
+        _log_share_download(request, share)
 
         try:
             return serve_file(
@@ -386,7 +398,7 @@ def share_archive_file_view(
     job_id: uuid.UUID,
     time_offset: str,
     signature: str,
-) -> HttpResponse:
+) -> HttpResponseBase:
     """Serve a public directory archive."""
     try:
         share = _get_share_for_archive(share_token, time_offset, signature)
@@ -410,11 +422,7 @@ def share_archive_file_view(
             )
 
         if request.method != "HEAD":
-            ShareDownload.objects.create(
-                share=share,
-                ip=request.META.get("REMOTE_ADDR"),
-                user_agent=request.META.get("HTTP_USER_AGENT", ""),
-            )
+            _log_share_download(request, share)
         return archive_delivery.serve_archive(
             job,
             head=request.method == "HEAD",

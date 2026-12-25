@@ -32,7 +32,31 @@ Explicitly sets all elements height to 100% (all elements have `position:relativ
 }
 
 .image-viewer-modal .carousel-control-prev, .image-viewer-modal .carousel-control-next {
-  max-width: 5rem;
+  /*
+   Round buttons centered vertically. Bootstrap's default full-height strips
+   cover the video player's own controls (play, volume, fullscreen), so the
+   buttons shrink into circles placed in the middle of the slide edges.
+  */
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  max-width: none;
+  border-radius: 50%;
+  background-image: none;
+}
+
+/* Pull the round buttons slightly away from the screen edges. */
+.image-viewer-modal .carousel-control-prev {
+  left: 1rem;
+}
+
+.image-viewer-modal .carousel-control-next {
+  right: 1rem;
 }
 
 .image-viewer-modal .carousel-item {
@@ -49,4 +73,70 @@ Explicitly sets all elements height to 100% (all elements have `position:relativ
   transform-origin: center center;
   touch-action: none;
   user-select: none;
+}
+
+/* Videos need it too: a touch consumed by the browser (scroll or the native
+   player gestures) kills the swipe gesture. */
+.image-viewer-modal .carousel-item video {
+  touch-action: none;
+}
+
+/* Transport bar of the custom player: touch devices have no native controls. */
+.image-viewer-modal .video-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  user-select: none;
+}
+
+.image-viewer-modal .video-ctrl-btn {
+  background: none;
+  border: 0;
+  padding: 0.25rem;
+  color: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.image-viewer-modal .video-progress {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+}
+
+/* Widen the touch target without making the bar visually thicker. */
+.image-viewer-modal .video-progress::before {
+  content: "";
+  position: absolute;
+  inset: -10px 0;
+}
+
+.image-viewer-modal .video-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+}
+
+.image-viewer-modal .video-time {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.image-viewer-modal .video-volume {
+  width: 5rem;
+}
+
+/* The poster play button is the only way to start playback; widen its touch
+   target without changing its visible size. */
+.image-viewer-modal .poster-play-btn::before {
+  content: "";
+  position: absolute;
+  inset: -1.5rem;
 }

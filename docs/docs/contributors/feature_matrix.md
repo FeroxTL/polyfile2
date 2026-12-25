@@ -52,7 +52,9 @@ Everything else committed for this release is tracked in the
 | **File browsing** | Thumbnails in file lists (dashboard and share) | Done | WebP, lazy-loaded, `POLYFILE_PREVIEW_*` settings |
 | **File browsing** | Responsive image renditions (small/medium/large) | Done | `srcset` in the image viewer |
 | **File browsing** | Video thumbnails | Done | Optional; requires ffmpeg (`POLYFILE_PREVIEW_VIDEO_ENABLED`) |
-| **File browsing** | Document (PDF/Office) previews | Planned | Not currently implemented |
+| **File browsing** | Video playback in the file viewer | Done | Poster frame from the video preview + play button; the player is created lazily on play. Poster generation requires ffmpeg; playback itself does not |
+| **File browsing** | PDF viewing | Done | Opens the signed download URL inline in a new browser tab; requires a signed public share or an authenticated session |
+| **File browsing** | Document (Office) previews and editing | Planned | Office documents fall back to a download card; online editors would be a separate integration |
 | **File browsing** | Preview cache cleanup | Done | `purge_expired_previews` command, TTL + LRU byte cap |
 | **File browsing** | Enhanced image zoom | Planned | |
 | **File management** | Create directories | Done | |

@@ -1,10 +1,22 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
-import { FsNodeItemView } from "../FsNodeItemView";
+import { FsNodeItemView, navigateFsNode } from "../FsNodeItemView";
+import { ImageViewerModal } from "../ImageViewerModal";
+import { showModal } from "@polyfile/core/ui-kit/modal";
 import { FsNodeList } from "../../services/FsNodeList";
 import { PREVIEW_RETRY_DELAYS_MS } from "../../utils/previewRetry";
+
+// The viewer opens through showModal; mock it so navigateFsNode calls stay
+// observable and no modal is mounted.
+vi.mock("@polyfile/core/ui-kit/modal", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    showModal: vi.fn(),
+  };
+});
 
 const makeFsNode = (id = "1", overrides = {}) => ({
   id,
@@ -255,5 +267,77 @@ describe("FsNodeItemView icon", () => {
     }));
 
     expect(icon.querySelector("i").className).toContain("fa-folder");
+  });
+});
+
+describe("navigateFsNode", () => {
+  const photo = makeFsNode("1", {name: "photo.png", mime_type: "image/png"});
+  const clip = makeFsNode("2", {name: "clip.mp4", mime_type: "video/mp4"});
+  const doc = makeFsNode("3", {name: "report.docx", mime_type: "application/octet-stream"});
+  const pdf = makeFsNode("4", {
+    name: "manual.pdf",
+    mime_type: "application/pdf",
+    download_url: "/d/manual.pdf",
+  });
+  const folder = makeFsNode("5", {name: "docs", type: "directory"});
+
+  beforeEach(() => {
+    showModal.mockClear();
+    vi.spyOn(window, "open").mockImplementation(() => null);
+  });
+
+  it("opens the viewer with only the media files of the listing", () => {
+    const fsnodeList = {elements: [photo, doc, clip, folder]};
+
+    navigateFsNode(photo, null, fsnodeList);
+
+    expect(showModal).toHaveBeenCalledWith(ImageViewerModal, {
+      currentImg: photo,
+      items: [photo, clip],
+    });
+  });
+
+  it("keeps an unviewable clicked file in the carousel next to the media files", () => {
+    const fsnodeList = {elements: [photo, doc, clip]};
+
+    navigateFsNode(doc, null, fsnodeList);
+
+    expect(showModal).toHaveBeenCalledWith(ImageViewerModal, {
+      currentImg: doc,
+      items: [photo, doc, clip],
+    });
+  });
+
+  it("opens a PDF in a new tab without the viewer", () => {
+    const fsnodeList = {elements: [photo, pdf]};
+
+    navigateFsNode(pdf, null, fsnodeList);
+
+    expect(window.open).toHaveBeenCalledWith(pdf.download_url);
+    expect(showModal).not.toHaveBeenCalled();
+  });
+
+  it("forces a clicked file missing from the listing into the carousel", () => {
+    const fsnodeList = {elements: [photo]};
+
+    navigateFsNode(doc, null, fsnodeList);
+
+    expect(showModal).toHaveBeenCalledWith(ImageViewerModal, {
+      currentImg: doc,
+      items: [doc, photo],
+    });
+  });
+
+  it("passes the URL expiry callback through to the viewer", () => {
+    const fsnodeList = {elements: [photo]};
+    const onUrlsExpired = vi.fn(() => Promise.resolve([]));
+
+    navigateFsNode(photo, null, fsnodeList, null, onUrlsExpired);
+
+    expect(showModal).toHaveBeenCalledWith(ImageViewerModal, {
+      currentImg: photo,
+      items: [photo],
+      onUrlsExpired,
+    });
   });
 });

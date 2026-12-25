@@ -25,6 +25,7 @@ const FsNodeGridItemView = {
       navigationHandler,
       fsnodeList,
       fsNode,
+      onUrlsExpired,
     } = vnode.attrs;
     const isCursorRow = fsnodeList.cursorId === fsNode.id;
     // Roving tabindex: exactly one tile is tabbable.
@@ -46,7 +47,7 @@ const FsNodeGridItemView = {
           range: e.shiftKey,
         });
       },
-      ondblclick: (e) => navigateFsNode(fsNode, e, fsnodeList, navigationHandler),
+      ondblclick: (e) => navigateFsNode(fsNode, e, fsnodeList, navigationHandler, onUrlsExpired),
     }, [
       m("span.fsnode-icon.fsnode-grid-icon", m(FsNodeThumbnail, {fsNode})),
       m("div.fsnode-grid-label.text-truncate", fsNode.name),

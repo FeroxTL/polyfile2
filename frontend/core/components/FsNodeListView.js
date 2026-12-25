@@ -48,6 +48,8 @@ export const FsNodeListEmptyView = {
  * @param {Object} vnode.attrs.fsnodeList - The object representing the filesystem node list,
  *                                            containing elements, loading state, and error information.
  * @param {Function} [vnode.attrs.navigationHandler] - A handler for navigation events.
+ * @param {Function} [vnode.attrs.onUrlsExpired] - Refetches the listing when a
+ *   signed URL expires mid-session; resolves with the fresh nodes.
  * @param {Function} [vnode.attrs.breadcrumbs] - A component to render breadcrumbs.
  * @param {Function} [vnode.attrs.actionBar] - A component to render an action bar.
  * @param {string} [vnode.attrs.viewMode] - One of `FILE_VIEW_MODES`; defaults to `contents`.
@@ -95,6 +97,7 @@ export class FsNodeListView {
       fsNode: item,
       fsnodeList: this.fsnodeList,
       navigationHandler: vnode.attrs.navigationHandler,
+      onUrlsExpired: vnode.attrs.onUrlsExpired,
     };
   }
 
