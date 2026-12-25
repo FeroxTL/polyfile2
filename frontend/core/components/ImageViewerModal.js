@@ -9,8 +9,9 @@ import Card from "@polyfile/core/ui-kit/card";
 
 const WHEEL_ZOOM = 0.5
 const SLIDE_OFFSET = 30;
-// Fallback for a missed transitionend, mirroring Bootstrap (duration + 50 ms).
-const SLIDE_FALLBACK_MS = 650;
+// Fallback for a missed transitionend: slide duration + 50 ms (the duration
+// lives on .carousel-item in image-viewer.scss, not Bootstrap's default).
+const SLIDE_FALLBACK_MS = 450;
 // A gesture shorter than both limits counts as a tap (toggle playback), not a drag.
 const TAP_MAX_DURATION_MS = 300;
 const TAP_MAX_MOVE_PX = 10;
@@ -30,10 +31,9 @@ const CLASS_NAME_START = 'carousel-item-start'
 const CLASS_NAME_NEXT = 'carousel-item-next'
 const CLASS_NAME_PREV = 'carousel-item-prev'
 
-// Firefox consumes every touch on <video controls>: the tap becomes a native
-// play/pause and no pointer events reach the carousel, so swipes die there.
-// Coarse pointers get no native controls; a tap toggles playback instead.
-const hasNativeVideoControls = () => !window.matchMedia("(pointer: coarse)").matches;
+// The overlay UI (header, video transport bar) hides after this much idle time
+// and returns on any input.
+const OVERLAY_IDLE_MS = 3000;
 
 function Point(x, y) {
   this.x = x;
@@ -130,10 +130,11 @@ const seekVideoTo = (image, ev) => {
   image.current_time = videoEl.currentTime;
 };
 
-// Touch devices lose the native controls (Firefox consumes touches on them and
-// breaks the swipe), so the player gets its own transport bar.
-const buildVideoControls = (image) => {
-  if (!image.is_valid || !image.is_video || !image.is_video_playing || hasNativeVideoControls()) {
+// Every device gets the same transport bar: native controls consume touches on
+// some browsers (Firefox turns them into its own play/pause and kills the
+// swipe) and offer nothing we can hide or restyle.
+const buildVideoControls = (image, onActivity, hidden) => {
+  if (!image.is_valid || !image.is_video || !image.is_video_playing) {
     return false;
   }
   const {video_el: videoEl, is_video_paused: paused, current_time, duration, volume, muted} = image;
@@ -141,8 +142,11 @@ const buildVideoControls = (image) => {
   return m(".video-controls.position-absolute.bottom-0.start-0.end-0", {
     // Sibling of the keyed <video>: a keyed fragment requires every child keyed.
     key: "video-controls",
+    class: hidden ? "overlay-hidden" : null,
     // The carousel owns swipe/pan/tap-to-toggle; bar gestures must not reach it.
-    onpointerdown: (ev) => ev.stopPropagation(),
+    // Bar gestures are activity too: the idle timer must not hide the bar
+    // mid-interaction.
+    onpointerdown: (ev) => {ev.stopPropagation(); onActivity?.()},
     onpointermove: (ev) => ev.stopPropagation(),
     onpointerup: (ev) => ev.stopPropagation(),
   }, [
@@ -165,6 +169,7 @@ const buildVideoControls = (image) => {
     m(".video-progress", {
       onpointerdown: (ev) => {
         ev.stopPropagation();
+        onActivity?.();
         ev.currentTarget.setPointerCapture?.(ev.pointerId);
         seekVideoTo(image, ev);
       },
@@ -202,6 +207,20 @@ const buildVideoControls = (image) => {
         m.redraw();
       },
     }),
+    m("button.video-ctrl-btn[type=button]", {
+      "aria-label": "Fullscreen",
+      onclick: () => {
+        if (!videoEl) {return}
+        // Fullscreen the whole slide, not the <video> element: the transport
+        // bar is a sibling of the element and would disappear with it.
+        const slideEl = videoEl.closest?.(".carousel-item") || videoEl.parentElement;
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else {
+          slideEl?.requestFullscreen?.();
+        }
+      },
+    }, m("i.fa", {class: "fa-expand"})),
   ]);
 };
 
@@ -233,7 +252,7 @@ export const ImageViewerItem = {
   },
 
   view(vnode) {
-    const {image, currentMove, currentScale, isActive} = vnode.attrs;
+    const {image, currentMove, currentScale, isActive, onActivity, overlayHidden} = vnode.attrs;
     const attempt = image.preview_attempt || 0;
     const srcset = image.is_valid && buildSrcSet(image.fs_node, attempt);
     const previewUrls = image.fs_node.preview_urls || {};
@@ -244,7 +263,8 @@ export const ImageViewerItem = {
         // A fresh URL bumps the version, which rebuilds the element with the
         // new src instead of leaving the errored one in place.
         key: image.url_version,
-        controls: hasNativeVideoControls(),
+        // No native controls anywhere: the custom transport bar is the single
+        // player UI (see buildVideoControls).
         autoplay: true,
         src: image.fs_node.download_url,
         poster: previewUrls.small || previewUrls.thumb || null,
@@ -342,7 +362,7 @@ export const ImageViewerItem = {
     }
 
     const slideChildren = [media || buildDownloadCard(image, isActive, currentMove)];
-    const controls = buildVideoControls(image);
+    const controls = buildVideoControls(image, onActivity, overlayHidden);
     if (controls) {
       slideChildren.push(controls);
     }
@@ -369,9 +389,7 @@ const ImageViewerButton = {
         class: vnode.attrs.class,
         onclick: (e) => {
           e.preventDefault();
-          if (!vnode.attrs.isSliding) {
-            vnode.attrs.slide();
-          }
+          vnode.attrs.slide();
         },
       }, vnode.children)
     )
@@ -411,7 +429,6 @@ const ImageViewerModal = {
 
     // Image transform
     vnode.state.currentScale = MIN_SCALE;
-    // TODO: zoom into cursor
     vnode.state.currentMove = new Point(0, 0);
     vnode.state.prevMove = new Point(0, 0);
     vnode.state.initialEvPos = new Point(0, 0);
@@ -423,12 +440,18 @@ const ImageViewerModal = {
     vnode.state.wasZoomed = false;
     vnode.state.isSliding = false;
     vnode.state.slideTimer = null;
+    vnode.state.slideDrainTimer = null;
     vnode.state.dragInterrupted = false;
+    vnode.state.pendingSlide = null;
 
-    // Tap detection for the video slides without native controls.
+    // Tap detection toggles video playback (there are no native controls).
     vnode.state.tapTime = 0;
     vnode.state.tapX = 0;
     vnode.state.tapY = 0;
+
+    // Viewer UI autohide: the header and the transport bar fade out after idle.
+    vnode.state.overlayIdle = false;
+    vnode.state.overlayTimer = null;
   },
 
   oncreate(vnode) {
@@ -437,19 +460,49 @@ const ImageViewerModal = {
       "ArrowLeft": (event) => this.arrowSlide(vnode, false, event),
       "ArrowRight": (event) => this.arrowSlide(vnode, true, event),
     });
+    this.restartOverlayTimer(vnode);
   },
 
   onremove(vnode) {
     clearTimeout(vnode.state.slideTimer);
+    clearTimeout(vnode.state.slideDrainTimer);
+    clearTimeout(vnode.state.overlayTimer);
     if (vnode.state.unsubscribeShortcuts) {
       vnode.state.unsubscribeShortcuts();
     }
   },
 
-  // Keyboard slide: no-op while a slide is already in flight, like the buttons.
+  // Any input (pointer, wheel, keys, slide buttons) wakes the overlay and
+  // restarts the idle timer; the timer itself only ever hides it.
+  wakeOverlay(vnode) {
+    vnode.state.overlayIdle = false;
+    this.restartOverlayTimer(vnode);
+  },
+
+  restartOverlayTimer(vnode) {
+    clearTimeout(vnode.state.overlayTimer);
+    vnode.state.overlayTimer = setTimeout(() => {
+      vnode.state.overlayTimer = null;
+      vnode.state.overlayIdle = true;
+      m.redraw();
+    }, OVERLAY_IDLE_MS);
+  },
+
+  // Queue a slide while one is in flight instead of dropping it: a single
+  // slot keeps only the latest direction, so held keys can't backlog.
+  requestSlide(vnode, isNext) {
+    this.wakeOverlay(vnode);
+    if (vnode.state.isSliding) {
+      vnode.state.pendingSlide = isNext;
+      return false;
+    }
+    return this.slide(vnode, isNext);
+  },
+
+  // Keyboard slide: queued while a slide is already in flight, like the buttons.
   arrowSlide(vnode, isNext, event) {
     event.preventDefault();
-    if (!vnode.state.isSliding && this.slide(vnode, isNext)) {
+    if (this.requestSlide(vnode, isNext)) {
       m.redraw();
     }
   },
@@ -514,6 +567,10 @@ const ImageViewerModal = {
     const orderClassName = isNext ? CLASS_NAME_NEXT : CLASS_NAME_PREV
 
     vnode.state.isSliding = true;
+    // The image this slide animates toward. transitionend also fires on the
+    // outgoing item; with a queued slide (isSliding true again) that late
+    // event must not complete the new slide.
+    vnode.state.slideTarget = images[nextIndex];
     nextElement.classList.add(orderClassName)
     reflow(nextElement)
     activeElement.classList.add(directionalClassName)
@@ -527,18 +584,32 @@ const ImageViewerModal = {
     return true;
   },
 
-  setCurrentScale(vnode, newScale) {
+  // Zoom around a viewport point (the cursor for the wheel, the midpoint of
+  // two fingers for a pinch): the image point under the focal point stays
+  // there while the scale changes. Scaling runs around the element's centre,
+  // so shifting the pan by (1 - k) * (focal - centre) pins that point, where
+  // k is the new-to-old scale ratio.
+  setCurrentScale(vnode, newScale, focalX, focalY) {
     const {currentMove} = vnode.state;
+    const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
 
-    vnode.state.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
-
-    // Reset pan position when zooming out to full size
-    if (vnode.state.currentScale === MIN_SCALE) {
+    // Zooming out to full size drops the pan position.
+    if (nextScale === MIN_SCALE) {
       currentMove.x = 0;
       currentMove.y = 0;
-    } else {
-      this.checkImgElFits(vnode);
+      vnode.state.currentScale = MIN_SCALE;
+      vnode.state.wasZoomed = false;
+      return;
     }
+
+    const rect = this.getCurrentImgEl(vnode).getBoundingClientRect();
+    const factor = nextScale / vnode.state.currentScale;
+    currentMove.x += (1 - factor) * (focalX - (rect.left + rect.width / 2));
+    currentMove.y += (1 - factor) * (focalY - (rect.top + rect.height / 2));
+    vnode.state.currentScale = nextScale;
+    // A zoomed image must not slide away on a horizontal swipe.
+    vnode.state.wasZoomed = true;
+    this.checkImgElFits(vnode);
   },
 
   // Settle the slide after a pointer is released: snap back or start a slide.
@@ -562,7 +633,7 @@ const ImageViewerModal = {
   },
 
   pointerUpEvent(vnode, ev) {
-    const {evCache} = vnode.state;
+    const {evCache, initialEvPos} = vnode.state;
     // Remove this event from the target's cache; a stray pointerup for an
     // unknown id must not evict another pointer's entry
     const index = evCache.findIndex(
@@ -583,6 +654,16 @@ const ImageViewerModal = {
       } else {
         this.settleImage(vnode);
       }
+    } else if (evCache.length === 0 && index !== -1) {
+      // A swipe that finished mid-slide queues its intent: during a slide the
+      // pan offset is the frozen riding offset, so judge by pointer travel.
+      // The trailing pointerleave of a touch (fired right after pointerup)
+      // and any stray event for an already released id must not queue a
+      // second slide for the same gesture.
+      const deltaX = ev.clientX - initialEvPos.x;
+      if (Math.abs(deltaX) > SLIDE_OFFSET) {
+        this.requestSlide(vnode, deltaX < 0);
+      }
     }
 
     // If the number of pointers down is less than two then reset diff tracker
@@ -591,13 +672,13 @@ const ImageViewerModal = {
     }
   },
 
-  // A short, near-stationary touch on a video slide toggles playback when the
-  // element has no native controls (coarse pointers): Firefox turns a touch on
-  // <video controls> into its own play/pause and hides the swipe from us.
+  // A short, near-stationary touch on a video slide toggles playback: the
+  // player has no native controls anywhere (they consume touches on some
+  // browsers and break the swipe), so the tap is the only quick toggle.
   // Only pointerup counts: the trailing pointerleave of a touch must not
   // toggle a second time.
   toggleVideoOnTap(vnode, ev) {
-    if (ev.type !== "pointerup" || hasNativeVideoControls()) {return}
+    if (ev.type !== "pointerup") {return}
     const {tapTime, tapX, tapY} = vnode.state;
     if (ev.timeStamp - tapTime > TAP_MAX_DURATION_MS ||
         Math.abs(ev.clientX - tapX) > TAP_MAX_MOVE_PX ||
@@ -622,17 +703,24 @@ const ImageViewerModal = {
   wheelEvent(vnode, ev) {
     // Mouse wheel event
     ev.preventDefault();
+    this.wakeOverlay(vnode);
     const {currentScale, currentImg} = vnode.state;
     // Videos are never zoomed: the poster is a still frame that the player
     // replaces 1:1 on play, so zooming it would only snap back.
     if (!currentImg.is_valid || currentImg.is_video) {return}
 
     if (!vnode.state.isSliding) {
-      this.setCurrentScale(vnode, ev.deltaY > 0 ? currentScale - WHEEL_ZOOM : currentScale + WHEEL_ZOOM)
+      this.setCurrentScale(
+        vnode,
+        ev.deltaY > 0 ? currentScale - WHEEL_ZOOM : currentScale + WHEEL_ZOOM,
+        ev.clientX,
+        ev.clientY,
+      )
     }
   },
 
   pointerDownEvent(vnode, ev) {
+    this.wakeOverlay(vnode);
     const {evCache, prevMove, initialEvPos, currentMove} = vnode.state;
     // A drag that starts outside a slide never inherits a stale baseline; a
     // finger already down during the slide keeps its flag for re-anchoring.
@@ -652,6 +740,7 @@ const ImageViewerModal = {
   },
 
   pointerMoveEvent(vnode, ev) {
+    this.wakeOverlay(vnode);
     const {evCache, currentScale, prevDiff, prevMove, initialEvPos, currentMove, currentImg} = vnode.state;
 
     // If one pointer is down - move image (a playing video excepted: only a
@@ -699,14 +788,17 @@ const ImageViewerModal = {
 
       if (prevDiff > 0) {
         const scaleFactor = curDiff / prevDiff;
-        this.setCurrentScale(vnode, currentScale * scaleFactor)
+        // Zoom around the midpoint of the two fingers, not the image centre.
+        this.setCurrentScale(
+          vnode,
+          currentScale * scaleFactor,
+          (evCache[0].clientX + evCache[1].clientX) / 2,
+          (evCache[0].clientY + evCache[1].clientY) / 2,
+        )
       }
 
       // Cache the distance for the next move event
       vnode.state.prevDiff = curDiff;
-      // Zooming back to fit must re-arm swipes: a stuck flag would block
-      // image switching after the pinch gesture ends.
-      vnode.state.wasZoomed = vnode.state.currentScale > MIN_SCALE;
     }
   },
 
@@ -714,6 +806,7 @@ const ImageViewerModal = {
     // If transform (sliding) is complete we should check if image has changed
     if (
       vnode.state.isSliding
+      && vnode.state.slideTarget === image
       && ev.propertyName === "transform"
       && ev.target.classList.contains("carousel-item")
     ) {
@@ -734,6 +827,23 @@ const ImageViewerModal = {
     vnode.state.currentMove.y = 0;
     vnode.state.currentScale = MIN_SCALE;
     vnode.state.wasZoomed = false;
+
+    // A queued slide starts as soon as this one completes: no dead time
+    // between animations. The drain waits for the next task so the finished
+    // slide's late transitionend events (the outgoing item fires one too)
+    // are flushed while isSliding is still false: a late event must not
+    // complete the fresh slide, whose target can be that same image (a
+    // two-image carousel). The redraw sync keeps the finished slide's
+    // transition classes out of the next slide's way.
+    if (vnode.state.pendingSlide !== null) {
+      const isNext = vnode.state.pendingSlide;
+      vnode.state.pendingSlide = null;
+      vnode.state.slideDrainTimer = setTimeout(() => {
+        vnode.state.slideDrainTimer = null;
+        m.redraw.sync();
+        this.requestSlide(vnode, isNext);
+      }, 0);
+    }
   },
 
   view(vnode) {
@@ -742,7 +852,8 @@ const ImageViewerModal = {
         m(".image-viewer-modal modal-dialog modal-fullscreen",
           m(".modal-content", [
             m(".modal-header position-absolute top-0 start-0 w-100 z-1 bg-white bg-opacity-75", {
-              class: vnode.state.currentScale > 1 ? "d-none" : null,
+              // Hidden while zoomed (the pan covers it anyway) or idle.
+              class: vnode.state.currentScale > 1 || vnode.state.overlayIdle ? "overlay-hidden" : null,
             }, [
               m("span.modal-title", vnode.state.isSliding && m.trust("&nbsp;") || vnode.state.currentImg.fs_node.name),
               m(Modal.modalCloseButton, vnode.attrs),
@@ -771,15 +882,17 @@ const ImageViewerModal = {
                       currentMove: vnode.state.currentMove,
                       currentScale: vnode.state.currentScale,
                       onUrlsExpired: vnode.attrs.onUrlsExpired,
+                      onActivity: () => this.wakeOverlay(vnode),
+                      overlayHidden: vnode.state.overlayIdle,
                     }))
                   )),
-                  m(ImageViewerButton, {slide: () => this.slide(vnode, false),
-                    isSliding: vnode.state.isSliding, class: "carousel-control-prev"}, [
+                  m(ImageViewerButton, {slide: () => this.requestSlide(vnode, false),
+                    class: "carousel-control-prev"}, [
                     m("span.carousel-control-prev-icon[aria-hidden=true]"),
                     m("span.visually-hidden", "Previous"),
                   ]),
-                  m(ImageViewerButton, {slide: () => this.slide(vnode, true),
-                    isSliding: vnode.state.isSliding, class: "carousel-control-next"}, [
+                  m(ImageViewerButton, {slide: () => this.requestSlide(vnode, true),
+                    class: "carousel-control-next"}, [
                     m("span.carousel-control-next-icon[aria-hidden=true]"),
                     m("span.visually-hidden", "Next"),
                   ]),

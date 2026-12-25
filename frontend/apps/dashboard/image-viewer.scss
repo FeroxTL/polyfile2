@@ -61,6 +61,16 @@ Explicitly sets all elements height to 100% (all elements have `position:relativ
 
 .image-viewer-modal .carousel-item {
   height: 100%;
+  /* Bootstrap's 0.6 s feels sluggish when paging fast; keep SLIDE_FALLBACK_MS
+     in sync (duration + 50 ms). */
+  transition: transform 0.4s ease-in-out;
+}
+
+/* Our override outranks Bootstrap's reduced-motion rule: keep it disabled. */
+@media (prefers-reduced-motion: reduce) {
+  .image-viewer-modal .carousel-item {
+    transition: none;
+  }
 }
 
 .image-viewer-modal .carousel-item img {
@@ -81,7 +91,21 @@ Explicitly sets all elements height to 100% (all elements have `position:relativ
   touch-action: none;
 }
 
-/* Transport bar of the custom player: touch devices have no native controls. */
+/* The overlay (header, transport bar) fades out while the viewer is
+   idle; pointer-events are off so a hidden element never eats clicks. */
+.image-viewer-modal .overlay-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-viewer-modal .overlay-hidden {
+    transition: none;
+  }
+}
+
+/* Transport bar of the unified video player (no native controls anywhere). */
 .image-viewer-modal .video-controls {
   display: flex;
   align-items: center;

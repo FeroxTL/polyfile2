@@ -108,7 +108,7 @@ describe("ImageViewerModal", () => {
 
       expect(ImageViewerModal.slide(vnode, true)).toBe(true);
 
-      // SLIDE_FALLBACK_MS (650) covers the 0.6 s transition plus padding.
+      // SLIDE_FALLBACK_MS (450) covers the 0.4 s slide plus padding.
       vi.advanceTimersByTime(700);
 
       expect(vnode.state.isSliding).toBe(false);
@@ -195,6 +195,151 @@ describe("ImageViewerModal", () => {
     });
   });
 
+  describe("queued slides", () => {
+    it("slides immediately while nothing is in flight", () => {
+      const vnode = createVnode(2, 0);
+
+      expect(ImageViewerModal.requestSlide(vnode, true)).toBe(true);
+      expect(vnode.state.isSliding).toBe(true);
+      expect(vnode.state.pendingSlide).toBe(null);
+    });
+
+    it("keeps only the latest direction in the single queue slot", () => {
+      const vnode = createVnode(3, 0);
+      ImageViewerModal.slide(vnode, true);
+
+      ImageViewerModal.requestSlide(vnode, true);
+      ImageViewerModal.requestSlide(vnode, false);
+
+      expect(vnode.state.isSliding).toBe(true);
+      expect(vnode.state.pendingSlide).toBe(false);
+    });
+
+    it("starts the queued slide as soon as the current one completes", () => {
+      vi.useFakeTimers();
+      const vnode = createVnode(3, 0);
+      ImageViewerModal.slide(vnode, true);
+      ImageViewerModal.requestSlide(vnode, true);
+      expect(vnode.state.pendingSlide).toBe(true);
+
+      ImageViewerModal.completeSlide(vnode, vnode.state.images[1]);
+
+      // The drain waits for the next task, not for a redraw frame.
+      expect(vnode.state.pendingSlide).toBe(null);
+      vi.advanceTimersByTime(0);
+
+      // No dead time between animations: the second slide is in flight.
+      expect(vnode.state.isSliding).toBe(true);
+      expect(vnode.state.slideTarget).toBe(vnode.state.images[2]);
+
+      vi.advanceTimersByTime(700);
+      expect(vnode.state.currentImg.fs_node.name).toBe("img2.png");
+      expect(vnode.state.isSliding).toBe(false);
+    });
+
+    it("ignores a stale transitionend from the outgoing item during the drain", () => {
+      vi.useFakeTimers();
+      const vnode = createVnode(2, 0);
+      ImageViewerModal.slide(vnode, true);
+      // Queue the reverse direction: the drained slide animates back toward
+      // the image the finished slide just sent out.
+      ImageViewerModal.requestSlide(vnode, false);
+
+      ImageViewerModal.completeSlide(vnode, vnode.state.images[1]);
+      expect(vnode.state.pendingSlide).toBe(null);
+
+      // The outgoing item's transitionend is still in flight. It must not
+      // complete the drained slide even though that slide targets the same
+      // image (a two-item carousel).
+      const target = document.createElement("div");
+      target.className = "carousel-item";
+      ImageViewerModal.imgTransitionEnd(
+        vnode,
+        vnode.state.images[0],
+        {propertyName: "transform", target},
+      );
+      expect(vnode.state.isSliding).toBe(false);
+      expect(vnode.state.currentImg.fs_node.name).toBe("img1.png");
+
+      vi.advanceTimersByTime(0);
+      expect(vnode.state.isSliding).toBe(true);
+      expect(vnode.state.slideTarget).toBe(vnode.state.images[0]);
+
+      vi.advanceTimersByTime(700);
+      expect(vnode.state.currentImg.fs_node.name).toBe("img0.png");
+      expect(vnode.state.isSliding).toBe(false);
+    });
+
+    it("ignores a transitionend from an image that is not the slide target", () => {
+      const vnode = createVnode(2, 0);
+      ImageViewerModal.slide(vnode, true);
+
+      const target = document.createElement("div");
+      target.className = "carousel-item";
+      const ev = {propertyName: "transform", target};
+
+      // The outgoing item's late event must not complete a different slide
+      // (isSliding is true again while a queued slide is draining).
+      ImageViewerModal.imgTransitionEnd(vnode, vnode.state.images[0], ev);
+      expect(vnode.state.isSliding).toBe(true);
+
+      ImageViewerModal.imgTransitionEnd(vnode, vnode.state.images[1], ev);
+      expect(vnode.state.isSliding).toBe(false);
+      expect(vnode.state.currentImg.fs_node.name).toBe("img1.png");
+    });
+
+    it("queues a swipe that finishes while a slide is in flight", () => {
+      const vnode = createVnode(3, 0);
+      const ev = (id, x) => ({pointerId: id, clientX: x, clientY: 0, timeStamp: 0});
+
+      // Swipe 1: img0 -> img1.
+      ImageViewerModal.pointerDownEvent(vnode, ev(1, 0));
+      ImageViewerModal.pointerMoveEvent(vnode, ev(1, -50));
+      ImageViewerModal.pointerUpEvent(vnode, ev(1, -50));
+      expect(vnode.state.isSliding).toBe(true);
+
+      // A second swipe in the same direction lands mid-slide.
+      ImageViewerModal.pointerDownEvent(vnode, ev(2, 0));
+      ImageViewerModal.pointerMoveEvent(vnode, ev(2, -80));
+      ImageViewerModal.pointerUpEvent(vnode, ev(2, -80));
+
+      expect(vnode.state.pendingSlide).toBe(true);
+    });
+
+    it("ignores the trailing pointerleave of a touch that already slid", () => {
+      const vnode = createVnode(3, 0);
+      const ev = (id, x, type = "pointerup") => ({
+        pointerId: id, clientX: x, clientY: 0, timeStamp: 0, type,
+      });
+
+      // Swipe 1: img0 -> img1, the finger lifts.
+      ImageViewerModal.pointerDownEvent(vnode, ev(1, 0));
+      ImageViewerModal.pointerMoveEvent(vnode, ev(1, -50));
+      ImageViewerModal.pointerUpEvent(vnode, ev(1, -50));
+      expect(vnode.state.isSliding).toBe(true);
+
+      // Touch pointers fire pointerleave right after pointerup: it must not
+      // queue a second slide for the same gesture.
+      ImageViewerModal.pointerUpEvent(vnode, ev(1, -50, "pointerleave"));
+      expect(vnode.state.pendingSlide).toBe(null);
+    });
+
+    it("queues a keyboard press that lands mid-slide", () => {
+      const vnode = createVnode(3, 0);
+      ImageViewerModal.oncreate(vnode);
+
+      try {
+        ImageViewerModal.arrowSlide(vnode, true, {preventDefault: vi.fn()});
+        expect(vnode.state.isSliding).toBe(true);
+
+        ImageViewerModal.arrowSlide(vnode, true, {preventDefault: vi.fn()});
+        expect(vnode.state.pendingSlide).toBe(true);
+      } finally {
+        ImageViewerModal.onremove(vnode);
+      }
+    });
+  });
+
   describe("video poster", () => {
     // Depth-first search for the first vnode carrying an inline transform.
     const findTransform = (vnode) => {
@@ -252,6 +397,111 @@ describe("ImageViewerModal", () => {
       expect(vnode.state.currentScale).toBe(1);
       // A stuck wasZoomed flag would block the next swipe-based slide.
       expect(vnode.state.wasZoomed).toBe(false);
+    });
+
+    it("zooms toward the midpoint of the fingers", () => {
+      const vnode = createVnode(1);
+      const imgEl = vnode.state.itemsEl[0].querySelector("img");
+      // Rendered box: centre at (500, 500) in the viewport.
+      imgEl.getBoundingClientRect = () => ({left: 0, top: 0, width: 1000, height: 1000});
+      const point = (id, x, y) => ({pointerId: id, clientX: x, clientY: y, timeStamp: 0});
+
+      // Fingers 200 px apart, their midpoint 50 px below the image centre.
+      ImageViewerModal.pointerDownEvent(vnode, point(1, 400, 550));
+      ImageViewerModal.pointerDownEvent(vnode, point(2, 600, 550));
+      // The first move only records the distance; the second one zooms.
+      ImageViewerModal.pointerMoveEvent(vnode, point(1, 400, 550));
+      ImageViewerModal.pointerMoveEvent(vnode, point(2, 600, 550));
+
+      // Spread 3x, midpoint still at (500, 550).
+      ImageViewerModal.pointerMoveEvent(vnode, point(1, 200, 550));
+      ImageViewerModal.pointerMoveEvent(vnode, point(2, 800, 550));
+
+      expect(vnode.state.currentScale).toBe(3);
+      // The image point under the midpoint stayed put: the pan shifted by
+      // (1 - 1.5) * 50 = -25 px vertically (the horizontal shift clamps to 0
+      // because at this scale the image exactly covers the container).
+      expect(vnode.state.currentMove.x).toBe(0);
+      expect(vnode.state.currentMove.y).toBe(-25);
+    });
+  });
+
+  describe("wheel zoom", () => {
+    it("zooms toward the cursor instead of the image centre", () => {
+      const vnode = createVnode(1);
+      const imgEl = vnode.state.itemsEl[0].querySelector("img");
+      // Rendered box: centre at (500, 500); the cursor sits 100 px right of it.
+      imgEl.getBoundingClientRect = () => ({left: 0, top: 0, width: 1000, height: 1000});
+      const wheel = (deltaY) => ImageViewerModal.wheelEvent(vnode, {
+        preventDefault: vi.fn(), deltaY, clientX: 600, clientY: 500,
+      });
+
+      // Steps 1 -> 1.5 -> 2 -> 2.5. The shifts of the first two steps are
+      // clamped away (the scaled image still fits the container), so the
+      // surviving move equals (1 - 2.5/2) * (600 - 500) = -25 px.
+      wheel(-1);
+      wheel(-1);
+      wheel(-1);
+
+      expect(vnode.state.currentScale).toBe(2.5);
+      expect(vnode.state.currentMove.x).toBe(-25);
+      expect(vnode.state.currentMove.y).toBe(0);
+      // A zoomed image must not slide away on a horizontal swipe.
+      expect(vnode.state.wasZoomed).toBe(true);
+    });
+  });
+
+  describe("overlay autohide", () => {
+    // OVERLAY_IDLE_MS lives in the component; the value is mirrored here.
+    const OVERLAY_IDLE_MS = 3000;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    it("hides the overlay after idle and restarts the timer on wake", () => {
+      const vnode = createVnode(1);
+      ImageViewerModal.restartOverlayTimer(vnode);
+
+      expect(vnode.state.overlayIdle).toBe(false);
+      vi.advanceTimersByTime(OVERLAY_IDLE_MS - 1);
+      expect(vnode.state.overlayIdle).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(vnode.state.overlayIdle).toBe(true);
+
+      // Pointer input wakes it and starts a fresh idle window.
+      ImageViewerModal.pointerDownEvent(vnode, {pointerId: 1, clientX: 0, clientY: 0, timeStamp: 0});
+      expect(vnode.state.overlayIdle).toBe(false);
+      vi.advanceTimersByTime(OVERLAY_IDLE_MS);
+      expect(vnode.state.overlayIdle).toBe(true);
+    });
+
+    it("wakes the overlay from wheel and slide input", () => {
+      const wheelVnode = createVnode(1);
+      wheelVnode.state.overlayIdle = true;
+      ImageViewerModal.wheelEvent(wheelVnode, {preventDefault: vi.fn(), deltaY: -1, clientX: 0, clientY: 0});
+      expect(wheelVnode.state.overlayIdle).toBe(false);
+
+      const slideVnode = createVnode(2);
+      slideVnode.state.overlayIdle = true;
+      ImageViewerModal.requestSlide(slideVnode, true);
+      expect(slideVnode.state.overlayIdle).toBe(false);
+    });
+
+    it("marks the header hidden while idle or zoomed", () => {
+      const vnode = createVnode(1);
+      const headerClassName = () => findVnode(
+        ImageViewerModal.view(vnode), byClass("modal-header"),
+      ).attrs.className;
+
+      expect(headerClassName()).not.toContain("overlay-hidden");
+
+      vnode.state.overlayIdle = true;
+      expect(headerClassName()).toContain("overlay-hidden");
+
+      vnode.state.overlayIdle = false;
+      vnode.state.currentScale = 2;
+      expect(headerClassName()).toContain("overlay-hidden");
     });
   });
 
@@ -312,19 +562,21 @@ describe("ImageViewerModal", () => {
       expect(vnode.state.images[0].is_video).toBe(false);
     });
 
-    const renderSlide = (image) => ImageViewerItem.view({
+    const renderSlide = (image, extraAttrs = {}) => ImageViewerItem.view({
       attrs: {
         image,
         currentMove: {x: 0, y: 0},
         currentScale: 1,
         isActive: true,
+        ...extraAttrs,
       },
     });
 
     const renderVideoSlide = (image) => renderSlide(image).children[0];
-    // The transport bar is pushed as the second slide child on touch devices
-    // only; absent (undefined) on fine pointers.
-    const renderVideoControls = (image) => renderSlide(image).children[1];
+    // The transport bar is the second slide child; it renders for every
+    // playing video (there are no native controls anywhere).
+    const renderVideoControls = (image, extraAttrs = {}) =>
+      renderSlide(image, extraAttrs).children[1];
 
     const createVideoImage = () => ({
       is_valid: true,
@@ -364,7 +616,8 @@ describe("ImageViewerModal", () => {
       const video = renderVideoSlide(image);
       expect(video.tag).toBe("video");
       expect(video.attrs.src).toBe("/download/clip.mp4");
-      expect(video.attrs.controls).toBe(true);
+      // No native controls anywhere: the custom transport bar is the only UI.
+      expect(video.attrs.controls).toBeUndefined();
       expect(video.attrs.autoplay).toBe(true);
     });
 
@@ -500,15 +753,13 @@ describe("ImageViewerModal", () => {
       });
     };
 
-    it("omits the native video controls on coarse pointers", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
+    it("never sets native video controls on the element", () => {
       const image = {...createVideoImage(), is_video_playing: true};
 
-      expect(renderVideoSlide(image).attrs.controls).toBe(false);
+      expect(renderVideoSlide(image).attrs.controls).toBeUndefined();
     });
 
-    it("pauses a playing video on tap when the native controls are absent", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
+    it("pauses a playing video on tap", () => {
       const vnode = createPlayingVideoVnode(false);
       const video = mountVideoEl(vnode, false);
 
@@ -518,8 +769,7 @@ describe("ImageViewerModal", () => {
       expect(video.play).not.toHaveBeenCalled();
     });
 
-    it("resumes a paused video on tap when the native controls are absent", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
+    it("resumes a paused video on tap", () => {
       const vnode = createPlayingVideoVnode(true);
       const video = mountVideoEl(vnode, true);
 
@@ -530,7 +780,6 @@ describe("ImageViewerModal", () => {
     });
 
     it("does not toggle playback for a drag instead of a tap", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       const vnode = createPlayingVideoVnode(false);
       const video = mountVideoEl(vnode, false);
 
@@ -541,7 +790,6 @@ describe("ImageViewerModal", () => {
     });
 
     it("does not toggle on a slow press", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       const vnode = createPlayingVideoVnode(false);
       const video = mountVideoEl(vnode, false);
 
@@ -551,19 +799,19 @@ describe("ImageViewerModal", () => {
       expect(video.play).not.toHaveBeenCalled();
     });
 
-    it("leaves playback to the native controls on fine pointers", () => {
-      // Default matchMedia stub: (pointer: coarse) does not match.
+    it("toggles playback on tap for fine pointers too", () => {
+      // Default matchMedia stub: (pointer: coarse) does not match. The tap
+      // toggle no longer depends on the pointer type.
       const vnode = createPlayingVideoVnode(false);
       const video = mountVideoEl(vnode, false);
 
       tapVideo(vnode);
 
-      expect(video.pause).not.toHaveBeenCalled();
+      expect(video.pause).toHaveBeenCalledTimes(1);
       expect(video.play).not.toHaveBeenCalled();
     });
 
     it("toggles only once when the touch ends with pointerup plus pointerleave", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       const vnode = createPlayingVideoVnode(false);
       const video = mountVideoEl(vnode, false);
 
@@ -581,21 +829,19 @@ describe("ImageViewerModal", () => {
       expect(video.play).not.toHaveBeenCalled();
     });
 
-    it("renders the transport bar on coarse pointers while playing", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
+    it("renders the transport bar while playing, on any pointer type", () => {
       const image = {...createVideoImage(), is_video_playing: true};
 
       expect(renderVideoControls(image).attrs.className).toContain("video-controls");
     });
 
-    it("leaves the transport bar away on fine pointers", () => {
-      const image = {...createVideoImage(), is_video_playing: true};
+    it("leaves the transport bar away before playback starts", () => {
+      const image = createVideoImage();
 
       expect(renderVideoControls(image)).toBeUndefined();
     });
 
     it("keeps transport bar gestures away from the carousel", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       const image = {...createVideoImage(), is_video_playing: true};
       const controls = renderVideoControls(image);
       const stopPropagation = vi.fn();
@@ -607,8 +853,17 @@ describe("ImageViewerModal", () => {
       expect(stopPropagation).toHaveBeenCalledTimes(3);
     });
 
+    it("wakes the overlay from a transport bar gesture", () => {
+      const onActivity = vi.fn();
+      const image = {...createVideoImage(), is_video_playing: true};
+      const controls = renderVideoControls(image, {onActivity});
+
+      controls.attrs.onpointerdown({stopPropagation: vi.fn()});
+
+      expect(onActivity).toHaveBeenCalledTimes(1);
+    });
+
     it("pauses playback from the transport bar button", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       vi.spyOn(m, "redraw").mockImplementation(() => null);
       // Real elements flip `paused` synchronously; the mock must too.
       const videoEl = {
@@ -626,7 +881,6 @@ describe("ImageViewerModal", () => {
     });
 
     it("resumes playback from the transport bar button when paused", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       vi.spyOn(m, "redraw").mockImplementation(() => null);
       const videoEl = {
         paused: true,
@@ -644,7 +898,6 @@ describe("ImageViewerModal", () => {
     });
 
     it("seeks the player from the progress bar", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       const videoEl = {currentTime: 0};
       const image = {...createVideoImage(), is_video_playing: true, video_el: videoEl, duration: 100};
       const bar = findVnode(renderVideoControls(image), byClass("video-progress"));
@@ -664,7 +917,6 @@ describe("ImageViewerModal", () => {
     });
 
     it("drives the player volume from the slider", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       vi.spyOn(m, "redraw").mockImplementation(() => null);
       const videoEl = {volume: 1, muted: false};
       const image = {...createVideoImage(), is_video_playing: true, video_el: videoEl};
@@ -677,7 +929,6 @@ describe("ImageViewerModal", () => {
     });
 
     it("mutes the player from the mute button", () => {
-      vi.stubGlobal("matchMedia", () => ({matches: true}));
       vi.spyOn(m, "redraw").mockImplementation(() => null);
       const videoEl = {muted: false, volume: 0.8};
       const image = {...createVideoImage(), is_video_playing: true, video_el: videoEl, volume: 0.8};
@@ -688,6 +939,48 @@ describe("ImageViewerModal", () => {
 
       expect(videoEl.muted).toBe(true);
       expect(image.muted).toBe(true);
+    });
+
+    it("fullscreens the slide from the transport bar button", () => {
+      const requestFullscreen = vi.fn();
+      const slideEl = {requestFullscreen};
+      const videoEl = {closest: vi.fn(() => slideEl)};
+      const image = {...createVideoImage(), is_video_playing: true, video_el: videoEl};
+      const button = findVnode(renderVideoControls(image),
+        (vnode) => byClass("video-ctrl-btn")(vnode) && vnode.attrs["aria-label"] === "Fullscreen");
+
+      button.attrs.onclick();
+
+      // The slide goes fullscreen, not the <video>: the transport bar is a
+      // sibling of the element and must stay visible.
+      expect(videoEl.closest).toHaveBeenCalledWith(".carousel-item");
+      expect(requestFullscreen).toHaveBeenCalledTimes(1);
+    });
+
+    it("exits fullscreen when the document is already fullscreen", () => {
+      const requestFullscreen = vi.fn();
+      // Fullscreen API is missing from jsdom: install the stubs the button reads.
+      const exitFullscreen = vi.fn(() => Promise.resolve());
+      Object.defineProperty(document, "exitFullscreen", {
+        value: exitFullscreen, configurable: true,
+      });
+      Object.defineProperty(document, "fullscreenElement", {
+        value: document.createElement("div"), configurable: true,
+      });
+      try {
+        const videoEl = {closest: vi.fn(() => ({requestFullscreen}))};
+        const image = {...createVideoImage(), is_video_playing: true, video_el: videoEl};
+        const button = findVnode(renderVideoControls(image),
+          (vnode) => byClass("video-ctrl-btn")(vnode) && vnode.attrs["aria-label"] === "Fullscreen");
+
+        button.attrs.onclick();
+
+        expect(exitFullscreen).toHaveBeenCalledTimes(1);
+        expect(requestFullscreen).not.toHaveBeenCalled();
+      } finally {
+        delete document.fullscreenElement;
+        delete document.exitFullscreen;
+      }
     });
   });
 
