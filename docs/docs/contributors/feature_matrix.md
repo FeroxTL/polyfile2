@@ -56,7 +56,7 @@ Everything else committed for this release is tracked in the
 | **File browsing** | PDF viewing | Done | Opens the signed download URL inline in a new browser tab; requires a signed public share or an authenticated session |
 | **File browsing** | Document (Office) previews and editing | Planned | Office documents fall back to a download card; online editors would be a separate integration |
 | **File browsing** | Preview cache cleanup | Done | `purge_expired_previews` command, TTL + LRU byte cap |
-| **File browsing** | Enhanced image zoom | Planned | |
+| **File browsing** | Enhanced image zoom | Done | Focal zoom: wheel and pinch zoom toward the cursor / gesture midpoint |
 | **File management** | Create directories | Done | |
 | **File management** | Upload files | Done | Upload queue with progress monitor |
 | **File management** | Download files | Done | Public shares with signed tokens |

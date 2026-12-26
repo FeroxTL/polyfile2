@@ -137,6 +137,52 @@ describe("ImageViewerModal", () => {
       expect(vnode.state.currentMove.x).toBe(DRAG_PAST_SLIDE_OFFSET);
       expect(vnode.state.isSliding).toBe(true);
     });
+
+    it("keeps the pan of a zoomed image that overflows horizontally but fits vertically", () => {
+      const vnode = createVnode(1);
+      // Landscape preview (800x300) in a 1000x1000 box: at scale 2 the scaled
+      // width overflows (1600 > 1000) while the height still fits (600 <= 1000).
+      // The pan is legitimate and must survive the release.
+      const img = vnode.state.itemsEl[0].querySelector("img");
+      Object.defineProperty(img, "offsetWidth", { value: 800, configurable: true });
+      Object.defineProperty(img, "offsetHeight", { value: 300, configurable: true });
+      vnode.state.currentScale = 2;
+      vnode.state.wasZoomed = true;
+
+      triggerPointerUpWithDrag(vnode, 200);
+
+      expect(vnode.state.currentMove.x).toBe(200);
+    });
+
+    it("re-centres a zoomed image that does not overflow horizontally", () => {
+      const vnode = createVnode(1);
+      // Default 500x500 stubs: at scale 1.5 both axes fit (750 <= 1000), so a
+      // leftover pan offset snaps back to center.
+      vnode.state.currentScale = 1.5;
+      vnode.state.wasZoomed = true;
+
+      triggerPointerUpWithDrag(vnode, 200);
+
+      expect(vnode.state.currentMove.x).toBe(0);
+    });
+
+    it("clamps a drag to the visible edge when the zoomed image overflows horizontally", () => {
+      const vnode = createVnode(1);
+      // Landscape preview (800x300) in a 1000x1000 box at scale 2: the scaled
+      // width overflows (1600 > 1000) while the height still fits, so the pan
+      // must not drag past the edge.
+      const img = vnode.state.itemsEl[0].querySelector("img");
+      Object.defineProperty(img, "offsetWidth", { value: 800, configurable: true });
+      Object.defineProperty(img, "offsetHeight", { value: 300, configurable: true });
+      vnode.state.currentScale = 2;
+
+      const ev = (id, x) => ({pointerId: id, clientX: x, clientY: 0, timeStamp: 0});
+      ImageViewerModal.pointerDownEvent(vnode, ev(1, 0));
+      ImageViewerModal.pointerMoveEvent(vnode, ev(1, 600));
+
+      // (1600 - 1000) / 2: the pan stops at the right edge.
+      expect(vnode.state.currentMove.x).toBe(300);
+    });
   });
 
   describe("drag interrupted by a slide", () => {
@@ -423,6 +469,39 @@ describe("ImageViewerModal", () => {
       // because at this scale the image exactly covers the container).
       expect(vnode.state.currentMove.x).toBe(0);
       expect(vnode.state.currentMove.y).toBe(-25);
+    });
+
+    it("re-anchors the remaining finger when a pinch ends with one still down", () => {
+      const vnode = createVnode(1);
+      const imgEl = vnode.state.itemsEl[0].querySelector("img");
+      // Rendered box: centre at (500, 500) in the viewport.
+      imgEl.getBoundingClientRect = () => ({left: 0, top: 0, width: 1000, height: 1000});
+      const point = (id, x, y) => ({pointerId: id, clientX: x, clientY: y, timeStamp: 0});
+
+      // Pinch out around an off-centre midpoint: the zoom moves the image to
+      // (-250, -100) at scale 3 (the pan clamps to the overflow edges).
+      ImageViewerModal.pointerDownEvent(vnode, point(1, 300, 550));
+      ImageViewerModal.pointerDownEvent(vnode, point(2, 700, 550));
+      ImageViewerModal.pointerMoveEvent(vnode, point(1, 300, 550));
+      ImageViewerModal.pointerMoveEvent(vnode, point(2, 1500, 550));
+      expect(vnode.state.currentScale).toBe(3);
+      expect(vnode.state.currentMove.x).toBe(-250);
+      expect(vnode.state.currentMove.y).toBe(-100);
+
+      // One finger lifts; the other stays down.
+      ImageViewerModal.pointerUpEvent(vnode, point(2, 1500, 550));
+      expect(vnode.state.dragInterrupted).toBe(true);
+
+      // The remaining finger's first move re-anchors instead of replaying the
+      // pre-pinch baseline: no jump, the image stays where the pinch left it.
+      ImageViewerModal.pointerMoveEvent(vnode, point(1, 710, 550));
+      expect(vnode.state.currentMove.x).toBe(-250);
+      expect(vnode.state.currentMove.y).toBe(-100);
+
+      // A small drag from the re-anchor point pans normally.
+      ImageViewerModal.pointerMoveEvent(vnode, point(1, 720, 550));
+      expect(vnode.state.currentMove.x).toBe(-240);
+      expect(vnode.state.currentMove.y).toBe(-100);
     });
   });
 

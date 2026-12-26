@@ -433,8 +433,7 @@ const ImageViewerModal = {
     vnode.state.prevMove = new Point(0, 0);
     vnode.state.initialEvPos = new Point(0, 0);
 
-    // Zoom detection (including multipoint configurations)
-    // TODO: maybe evCache is not needed
+    // Pinch detection: one entry per active pointer (id + latest coords).
     vnode.state.evCache = [];
     vnode.state.prevDiff = -1;
     vnode.state.wasZoomed = false;
@@ -617,18 +616,22 @@ const ImageViewerModal = {
     const {currentScale, currentMove} = vnode.state;
     const currentImgEl = this.getCurrentImgEl(vnode);
     if (!currentImgEl) {return}
-    const parentHeight = currentImgEl.parentElement.offsetHeight;
-    const currentHeight = currentImgEl.offsetHeight * currentScale;
+    const parentElementEl = currentImgEl.parentElement;
+    const currentWidth = currentImgEl.offsetWidth * currentScale;
 
-    if (currentHeight <= parentHeight) {
-      if (Math.abs(currentMove.x) > SLIDE_OFFSET && !vnode.state.wasZoomed) {
-        const hasSlid = this.slide(vnode, currentMove.x < 0);
-        if (!hasSlid) {
-          currentMove.x = 0;
-        }
-      } else {
+    // Judge the pan by horizontal overflow, not by height: a landscape image in
+    // a portrait box fits vertically while overflowing horizontally, and such a
+    // pan must survive the release.
+    if (currentWidth > parentElementEl.offsetWidth) {
+      return;
+    }
+    if (Math.abs(currentMove.x) > SLIDE_OFFSET && !vnode.state.wasZoomed) {
+      const hasSlid = this.slide(vnode, currentMove.x < 0);
+      if (!hasSlid) {
         currentMove.x = 0;
       }
+    } else {
+      currentMove.x = 0;
     }
   },
 
@@ -641,6 +644,13 @@ const ImageViewerModal = {
     );
     if (index !== -1) {
       evCache.splice(index, 1);
+    }
+
+    // A pinch that ends with one finger still down: its drag baseline
+    // predates the pinch, so the next move would replay a stale delta and
+    // jump the image. Re-anchor it on the next move, like a slide interrupt.
+    if (evCache.length === 1) {
+      vnode.state.dragInterrupted = true;
     }
 
     if (evCache.length === 0 && !vnode.state.isSliding) {
@@ -727,7 +737,7 @@ const ImageViewerModal = {
     if (!vnode.state.isSliding) {
       vnode.state.dragInterrupted = false;
     }
-    evCache.push(ev);
+    evCache.push({pointerId: ev.pointerId, clientX: ev.clientX, clientY: ev.clientY});
     if (evCache.length === 1) {
       vnode.state.tapTime = ev.timeStamp;
       vnode.state.tapX = ev.clientX;
@@ -761,18 +771,28 @@ const ImageViewerModal = {
 
       const currentHeight = currentImgEl.offsetHeight * currentScale;
       const parentHeight = parentElementEl.offsetHeight;
+      const currentWidth = currentImgEl.offsetWidth * currentScale;
+      const parentWidth = parentElementEl.offsetWidth;
 
       currentMove.y = prevMove.y + (ev.clientY - initialEvPos.y);
       currentMove.x = prevMove.x + (ev.clientX - initialEvPos.x);
-      const readyForSlide = currentHeight > parentHeight;
-      this.checkImgElFits(vnode, !readyForSlide);
+      // The x pan rides free only while the image fits the box on both axes
+      // (the swipe gesture); a pan of an overflowing axis stays inside the
+      // visible area.
+      this.checkImgElFits(
+        vnode,
+        currentHeight <= parentHeight && currentWidth <= parentWidth,
+      );
     }
 
-    // Find this event in the cache and update its record with this event
-    const index = evCache.findIndex(
-      (cachedEv) => cachedEv.pointerId === ev.pointerId,
+    // Refresh this pointer's cached coordinates for the pinch calculation.
+    const cachedEntry = evCache.find(
+      (entry) => entry.pointerId === ev.pointerId,
     );
-    evCache[index] = ev;
+    if (cachedEntry) {
+      cachedEntry.clientX = ev.clientX;
+      cachedEntry.clientY = ev.clientY;
+    }
 
     // Multitouch handling
     if (evCache.length === 2 && !vnode.state.isSliding) {
