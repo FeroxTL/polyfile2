@@ -236,11 +236,11 @@ describe("DashboardMobileNavBarView navigation", () => {
     expect(brand.getAttribute("href")).toContain("/files");
   });
 
-  it("contains navigation links with icons", () => {
+  it("contains navigation links with icons in the offcanvas", () => {
     Quota.data = { enabled: false, source: null, limits: [] };
     const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
-    const collapse = element.querySelector(".navbar-collapse");
-    const links = collapse.querySelectorAll(".nav-link");
+    const offcanvas = element.querySelector(".offcanvas.offcanvas-end");
+    const links = offcanvas.querySelectorAll(".offcanvas-body ul.navbar-nav:not(.mt-auto) .nav-link");
 
     expect(links.length).toBe(2);
     expect(links[0].textContent).toContain("Files");
@@ -252,11 +252,11 @@ describe("DashboardMobileNavBarView navigation", () => {
   it("no longer contains Upload or Create controls", () => {
     Quota.data = { enabled: false, source: null, limits: [] };
     const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
-    const collapse = element.querySelector(".navbar-collapse");
+    const offcanvas = element.querySelector(".offcanvas");
 
-    expect(collapse.querySelector("input[type='file']")).toBeNull();
-    expect(collapse.querySelector("button[aria-label='Create folder']")).toBeNull();
-    expect(collapse.querySelector("button[aria-label='Upload queue']")).toBeNull();
+    expect(offcanvas.querySelector("input[type='file']")).toBeNull();
+    expect(offcanvas.querySelector("button[aria-label='Create folder']")).toBeNull();
+    expect(offcanvas.querySelector("button[aria-label='Upload queue']")).toBeNull();
   });
 
   it("marks the active navigation link", () => {
@@ -269,5 +269,99 @@ describe("DashboardMobileNavBarView navigation", () => {
 
     expect(links[0].className).not.toContain("active");
     expect(links[1].className).toContain("active");
+  });
+
+  it("opens and closes the drawer from the toggler", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    const attrs = { items: NAV_ITEMS };
+    const element = render(DashboardMobileNavBarView, attrs);
+    const redraw = () => m.render(element, m(DashboardMobileNavBarView, attrs));
+    const toggler = element.querySelector(".navbar-toggler");
+    const panel = element.querySelector(".offcanvas");
+
+    expect(panel.classList.contains("show")).toBe(false);
+    expect(toggler.getAttribute("aria-controls")).toBe(panel.id);
+    expect(toggler.getAttribute("aria-expanded")).toBe("false");
+
+    toggler.click();
+    redraw();
+    expect(panel.classList.contains("show")).toBe(true);
+    expect(toggler.getAttribute("aria-expanded")).toBe("true");
+    expect(element.querySelector(".offcanvas-backdrop")).not.toBeNull();
+
+    toggler.click();
+    redraw();
+    expect(panel.classList.contains("show")).toBe(false);
+    expect(toggler.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("closes the drawer from the backdrop, close button and a navigation link", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    vi.spyOn(m.route, "set").mockReturnValue(null);
+    const attrs = { items: NAV_ITEMS };
+    const element = render(DashboardMobileNavBarView, attrs);
+    const redraw = () => m.render(element, m(DashboardMobileNavBarView, attrs));
+    const panel = element.querySelector(".offcanvas");
+
+    const open = () => {
+      element.querySelector(".navbar-toggler").click();
+      redraw();
+      expect(panel.classList.contains("show")).toBe(true);
+    };
+
+    open();
+    element.querySelector(".offcanvas-backdrop").click();
+    redraw();
+    expect(panel.classList.contains("show")).toBe(false);
+
+    open();
+    element.querySelector(".offcanvas .btn-close").click();
+    redraw();
+    expect(panel.classList.contains("show")).toBe(false);
+
+    open();
+    element.querySelector(".offcanvas .nav-link").click();
+    redraw();
+    expect(panel.classList.contains("show")).toBe(false);
+  });
+
+  it("renders Settings and Logout at the bottom of the drawer", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+    const bottom = element.querySelector(".offcanvas-body .mt-auto");
+    const settings = bottom.querySelector("a.nav-link");
+    const logoutButton = bottom.querySelector("button.nav-link");
+
+    expect(settings.textContent).toContain("Settings");
+    expect(settings.getAttribute("href")).toContain("/settings");
+    expect(settings.querySelector(".fa-gear")).not.toBeNull();
+    expect(settings.className).not.toContain("active");
+    expect(logoutButton.textContent).toContain("Logout");
+    expect(logoutButton.type).toBe("button");
+    expect(logoutButton.className).toContain("text-danger");
+    expect(logoutButton.querySelector(".fa-right-from-bracket")).not.toBeNull();
+  });
+
+  it("marks Settings active on settings pages", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    const element = render(DashboardMobileNavBarView, {
+      items: NAV_ITEMS,
+      activeId: "settings",
+    });
+    const settings = element.querySelector(".offcanvas-body .mt-auto a.nav-link");
+
+    expect(settings.className).toContain("active");
+  });
+
+  it("logs out through the API from the drawer", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    const request = vi.spyOn(m, "request").mockImplementation(() => new Promise(() => {
+      // Never resolves: keeps the logout redirect away from jsdom navigation.
+    }));
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+
+    element.querySelector(".offcanvas-body .mt-auto button.nav-link").click();
+
+    expect(request).toHaveBeenCalledWith("/api/v1/user/logout/", { method: "POST" });
   });
 });

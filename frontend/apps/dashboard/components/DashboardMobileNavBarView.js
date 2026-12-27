@@ -1,6 +1,6 @@
 import m from "mithril";
 import { NavLink } from "@polyfile/core/ui-kit/navlink";
-import { Collapse } from "@polyfile/core/ui-kit/collapse";
+import { Offcanvas } from "@polyfile/core/ui-kit/offcanvas";
 import { DashboardFsNodeList } from "../services/DashboardFsNodeList";
 import { uploadFile } from "../modals/Uploader";
 import { showModal } from "@polyfile/core/ui-kit/modal";
@@ -8,7 +8,13 @@ import { CreateDirectoryModal } from "../modals/CreateDirectoryModal";
 import { UploadMonitorModal } from "../modals/UploadMonitor";
 import { UploadManager } from "../services/UploadManager";
 import { QuotaIndicator } from "./QuotaWidget";
-import { DEFAULT_ROOT_URL, SEARCH_DASHBOARD_URL } from "../constants/endpoints";
+import { apiRequest } from "@polyfile/core/services/apiRequest";
+import {
+  API_V1_LOGOUT,
+  DEFAULT_ROOT_URL,
+  SEARCH_DASHBOARD_URL,
+  SETTINGS_DASHBOARD_URL,
+} from "../constants/endpoints";
 
 /**
  * Color for the mobile action group, mirroring the states of the monitor header.
@@ -27,10 +33,19 @@ const uploadQueueStateClass = () => {
     : "";
 };
 
+const logout = () => {
+  apiRequest(API_V1_LOGOUT, { method: "POST" })
+    .then(() => { window.location.href = "/"; })
+    .catch((error) => {
+      // eslint-disable-next-line no-console
+      console.error("Logout failed", error);
+    });
+};
+
 // Navbar on the top - only for mobile (xs) devices
 export const DashboardMobileNavBarView = {
   oninit(vnode) {
-    vnode.state.collapsed = true;
+    vnode.state.open = false;
   },
 
   view(vnode) {
@@ -38,7 +53,7 @@ export const DashboardMobileNavBarView = {
     const { canWrite } = DashboardFsNodeList;
     const readOnlyHint = canWrite ? null : "This folder is read-only";
 
-    return (
+    return [
       m("nav.navbar.bg-body.border-bottom.d-md-none", [
         m(m.route.Link, { href: DEFAULT_ROOT_URL, class: "navbar-brand" }, "Polyfile"),
         m(".d-flex.align-items-center.ms-auto", [
@@ -87,25 +102,53 @@ export const DashboardMobileNavBarView = {
           }, m("span.fa.fa-search[aria-hidden=true]")),
           m(QuotaIndicator),
           m("button[type=button][aria-label=Toggle navigation].navbar-toggler", {
-            onclick: () => { state.collapsed = !state.collapsed },
+            "aria-controls": "mobile-navbar",
+            "aria-expanded": String(state.open),
+            onclick: () => { state.open = !state.open },
           }, m("span.navbar-toggler-icon")),
         ]),
-        m(Collapse, { collapsed: state.collapsed, class: "navbar-collapse" },
-          m("ul.navbar-nav me-auto mb-2 mb-lg-0", [
-            (attrs.items || []).map((item) => (
-              m("li.nav-item", { key: item.id }, m(NavLink, {
-                class: attrs.activeId === item.id ? "active" : "",
-                // Every entry is an app route except the Django admin page.
-                internal: item.id !== "admin",
-                href: item.url,
-              }, [
-                item.icon && m("i.fa", { class: `${item.icon} me-2` }),
-                m("span", item.name),
-              ]))
-            ))
-          ])
-        )
-      ])
-    )
+      ]),
+      m(Offcanvas, {
+        id: "mobile-navbar",
+        title: "Polyfile",
+        placement: "end",
+        open: state.open,
+        onclose: () => { state.open = false; },
+      }, m(".d-flex.flex-column.h-100", [
+        m("ul.navbar-nav", {
+          onclick: () => { state.open = false; },
+        }, [
+          (attrs.items || []).map((item) => (
+            m("li.nav-item", { key: item.id }, m(NavLink, {
+              class: attrs.activeId === item.id ? "active" : "",
+              // Every entry is an app route except the Django admin page.
+              internal: item.id !== "admin",
+              href: item.url,
+            }, [
+              item.icon && m("i.fa", { class: `${item.icon} me-2` }),
+              m("span", item.name),
+            ]))
+          ))
+        ]),
+        m("ul.navbar-nav.mt-auto.pt-3.border-top", [
+          m("li.nav-item", {
+            onclick: () => { state.open = false; },
+          }, m(NavLink, {
+            internal: true,
+            href: SETTINGS_DASHBOARD_URL,
+            class: attrs.activeId === "settings" ? "active" : "",
+          }, [
+            m("i.fa.fa-gear.me-2[aria-hidden=true]"),
+            m("span", "Settings"),
+          ])),
+          m("li.nav-item", m("button.nav-link.w-100.text-start.text-danger[type=button]", {
+            onclick: logout,
+          }, [
+            m("i.fa.fa-right-from-bracket.me-2[aria-hidden=true]"),
+            m("span", "Logout"),
+          ])),
+        ]),
+      ])),
+    ];
   }
 };
