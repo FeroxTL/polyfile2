@@ -1,7 +1,9 @@
 import json
+from datetime import timedelta
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from polyfile.apps.accounts.factories import UserFactory
 from polyfile.apps.storage.factories import (
@@ -265,3 +267,24 @@ class FsNodeCreateByNameApiTests(TestCase):
             storage_key=self.storage,
             object_key=old_object_key,
         ).exists())
+
+    def test_upload_replace_refreshes_modified_at(self) -> None:
+        """Replacing content must bump modified_at so conditional GETs revalidate.
+
+        save_upload persists metadata via update_fields; if modified_at is left
+        out, the auto_now column stays stale and serve_file keeps answering 304,
+        so clients (e.g. the text editor) keep serving old bytes.
+        """
+        stale = timezone.now() - timedelta(hours=1)
+        FsNode.objects.filter(pk=self.file.pk).update(modified_at=stale)
+
+        temp_upload = TempUpload.objects.create(fs_node=self.file)
+        response = self.client.post(
+            reverse("upload_file", kwargs={"token": temp_upload.token}),
+            data=b"replacement content",
+            content_type="application/octet-stream",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.file.refresh_from_db()
+        self.assertGreater(self.file.modified_at, stale)

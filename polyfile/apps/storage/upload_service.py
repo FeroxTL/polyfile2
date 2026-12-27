@@ -124,7 +124,10 @@ def save_upload(fs_node: FsNode, request: HttpRequest) -> None:
             fs_node.size = size
             fs_node.md5 = md5
             fs_node.mime_type = mime_type
-            fs_node.save(update_fields=("object_key", "size", "md5", "mime_type"))
+            # ``modified_at`` is auto_now: it must be listed here explicitly, or
+            # _save_table skips the column and the timestamp stays stale. A stale
+            # timestamp makes serve_file answer 304 and clients keep old bytes.
+            fs_node.save(update_fields=("object_key", "size", "md5", "mime_type", "modified_at"))
 
             # A successful replacement that shrinks the file returns the freed
             # bytes, so an over-limit user can free space by uploading a smaller

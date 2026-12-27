@@ -10,6 +10,7 @@ from polyfile.apps.storage.views import (
     archive_job_status_view,
     archive_job_wait_view,
     download_file_view,
+    editor_view,
     upload_file_view,
 )
 from polyfile.core import api
@@ -43,6 +44,7 @@ public_page_patterns = [
         name="index",
     ),
     path("files<path:path>", fs_node_browse_view, name="fs_node_browse"),
+    path("editor/<uuid:node_id>/", editor_view, name="editor_page"),
     path(
         "shares",
         RedirectView.as_view(pattern_name="sharing_dashboard_links"),
@@ -61,6 +63,7 @@ public_page_patterns = [
     path("settings", dashboard_view, name="settings_index"),
     path("settings/appearance", dashboard_view, name="settings_appearance_dashboard"),
     path("settings/security", dashboard_view, name="settings_security_dashboard"),
+    path("settings/viewer", dashboard_view, name="settings_viewer_dashboard"),
 ]
 
 urlpatterns: list[URLPattern | URLResolver] = [

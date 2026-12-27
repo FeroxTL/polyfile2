@@ -19,6 +19,9 @@ export class DashboardFsNodeListService extends FsNodeList {
     super(DashboardFsNode);
     // Path the route is expected to show after a UUID preload.
     this.pendingPath = null;
+    // Double-click on a text file opens the standalone editor page; only the
+    // dashboard opts in (public shares keep the viewer card).
+    this.openInEditor = true;
   }
 
   /**

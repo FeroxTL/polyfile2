@@ -54,6 +54,7 @@ Everything else committed for this release is tracked in the
 | **File browsing** | Video thumbnails | Done | Optional; requires ffmpeg (`POLYFILE_PREVIEW_VIDEO_ENABLED`) |
 | **File browsing** | Video playback in the file viewer | Done | Poster frame from the video preview + play button; the player is created lazily on play. Poster generation requires ffmpeg; playback itself does not |
 | **File browsing** | PDF viewing | Done | Opens the signed download URL inline in a new browser tab; requires a signed public share or an authenticated session |
+| **File browsing** | Text file editor | Done | Double-clicking a text file in the dashboard opens `/editor/<uuid>/` (CodeMirror 6: syntax highlighting, Ctrl/Cmd+S to save); Save is disabled while there are no unsaved changes and shows a brief "Saved" hint afterwards, and is hidden without write access; files over 5 MB still open as a download card |
 | **File browsing** | Document (Office) previews and editing | Planned | Office documents fall back to a download card; online editors would be a separate integration |
 | **File browsing** | Preview cache cleanup | Done | `purge_expired_previews` command, TTL + LRU byte cap |
 | **File browsing** | Enhanced image zoom | Done | Focal zoom: wheel and pinch zoom toward the cursor / gesture midpoint |

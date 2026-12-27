@@ -10,7 +10,8 @@ from django.http import (
 from django.http.response import HttpResponseBase
 from django.shortcuts import render
 from django.urls import reverse
-from django.views.decorators.csrf import csrf_exempt
+from django.utils.translation import gettext as _
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django_hint import RequestType
 
 from polyfile.apps.quota import services as quota_services
@@ -85,6 +86,40 @@ def download_file_view(
         request=request,
         fs_node=fs_node,
         skip_permission_check=False,
+    )
+
+
+@login_required
+@ensure_csrf_cookie
+@catch_storage_exceptions
+def editor_view(request: RequestType, node_id: uuid.UUID) -> HttpResponse:
+    """Standalone page for viewing and editing one active file node."""
+    try:
+        fs_node: FsNode = FsNode.active.get(id=node_id)
+    except FsNode.DoesNotExist:
+        raise NotFound('File not found')
+
+    if not fs_node.is_file:
+        # Directories and symlinks have nothing to edit; answer the same 404
+        # as a missing node so their existence stays private.
+        raise NotFound('File not found')
+
+    if not services.has_download_access(request.user, fs_node):
+        # 403, like the download endpoint: the node may exist behind a grant
+        # the actor cannot use.
+        raise exceptions.PermissionDenied(_('You do not have access to this file'))
+
+    return render(
+        request,
+        "storage/editor.html",
+        context={
+            "editor_data": {
+                "node_id": str(fs_node.pk),
+                "name": fs_node.name,
+                "size": fs_node.size,
+                "download_url": fs_node.file.download_url(),
+            },
+        },
     )
 
 

@@ -1,0 +1,19 @@
+<!doctype html>
+{% load render_bundle from webpack_loader %}
+{% load i18n theme_tags %}
+{% get_current_language as LANGUAGE_CODE %}
+{% get_user_color_mode as user_color_mode %}
+<html lang="{{ LANGUAGE_CODE }}" {% if user_color_mode != 'auto' %}data-bs-theme="{{ user_color_mode }}"{% endif %} translate="no">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ editor_data.name }}</title>
+    {{ editor_data|json_script:"editor-data" }}
+    {% render_bundle 'vendor' 'css' %}
+    {% render_bundle 'editor' 'css' %}
+  </head>
+  <body>
+    {% render_bundle 'vendor' 'js' %}
+    {% render_bundle 'editor' 'js' %}
+  </body>
+</html>

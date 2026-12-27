@@ -42,6 +42,13 @@ module.exports = (env, argv) => {
         ],
         dependOn: "vendor",
       },
+      editor: {
+        import: [
+          path.resolve(rootDir, "apps/editor/index.js"),
+          path.resolve(rootDir, "apps/editor/editor.scss"),
+        ],
+        dependOn: "vendor",
+      },
       vendor: ["mithril", path.resolve(srcDir, "styles/vendor.scss")],
       blockForm: [path.resolve(srcDir, 'styles/block-form.scss')],
     },

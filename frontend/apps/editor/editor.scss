@@ -1,0 +1,50 @@
+// Syntax palette for the editor's HighlightStyle (`editorTheme.js`); CSS
+// variables so one style serves both themes. Chrome colors come straight from
+// Bootstrap's `--bs-*` variables and follow `data-bs-theme` on their own.
+.editor-app {
+  --pf-syntax-comment: #6a737d;
+  --pf-syntax-string: #0a3069;
+  --pf-syntax-number: #005cc5;
+  --pf-syntax-keyword: #cf222e;
+  --pf-syntax-function: #8250df;
+  --pf-syntax-type: #1163a2;
+  --pf-syntax-link: #0969da;
+}
+
+[data-bs-theme="dark"] .editor-app {
+  --pf-syntax-comment: #5c6370;
+  --pf-syntax-string: #98c379;
+  --pf-syntax-number: #d19a66;
+  --pf-syntax-keyword: #c678dd;
+  --pf-syntax-function: #61afef;
+  --pf-syntax-type: #e5c07b;
+  --pf-syntax-link: #56b6c2;
+}
+
+.editor-app {
+  height: 100vh;
+  // When the mobile keyboard opens, dvh shrinks the page so the caret area
+  // stays visible; with 100vh the bottom of the editor hides behind it.
+  height: 100dvh;
+}
+
+.editor-header {
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-bottom: var(--bs-border-width) solid var(--bs-border-color);
+  background-color: var(--bs-body-bg);
+}
+
+.editor-size {
+  white-space: nowrap;
+}
+
+// The CodeMirror view fills the host; the host fills the remaining page height.
+.editor-host {
+  min-height: 0;
+
+  .cm-editor {
+    height: 100%;
+  }
+}

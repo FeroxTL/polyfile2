@@ -17,6 +17,11 @@ Remaining work for this release is tracked in the [Feature Matrix](../contributo
   copied into any writable folder (own root or an editor share). Copies run one node at a time
   in the file-upload monitor, which shows per-item progress and lets failed items be retried;
   the copy charges the destination owner's quota and storage.
+- Text file editor: double-clicking a text file in the dashboard opens a standalone editor page
+  (`/editor/<uuid>/`) powered by CodeMirror 6 — syntax highlighting for common languages,
+  theme follows the page theme, Ctrl/Cmd+S (or the Save button) saves via a replace-upload;
+  the Save button is disabled while the document is clean and flashes a "Saved" hint afterwards.
+  Files over 5 MB still open as a download card, and non-UTF-8 files warn before editing.
 
 ## Changed
 

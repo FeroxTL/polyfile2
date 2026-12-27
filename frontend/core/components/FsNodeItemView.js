@@ -4,7 +4,7 @@ import { ImageViewerModal } from "./ImageViewerModal";
 import {validateAttributes} from "@polyfile/core/utils/validation";
 import {getFsNodeIconClass} from "@polyfile/core/utils/fileIcons";
 import {PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt} from "../utils/previewRetry";
-import {isPdf, isViewerMedia} from "../utils/mediaTypes";
+import {EDITOR_MAX_FILE_SIZE, isPdf, isTextFile, isViewerMedia} from "../utils/mediaTypes";
 
 /**
  * Focus the row when the service asked for it (arrow key navigation).
@@ -88,6 +88,14 @@ export const navigateFsNode = (fsNode, event, fsnodeList, navigationHandler, onU
       // The browser's PDF viewer renders the download URL inline; share
       // links are signed, so the URL works in public shares too.
       window.open(fsNode.download_url);
+    } else if (
+      // Only the dashboard opts in (`openInEditor` on the list service);
+      // public shares keep the viewer card for text files.
+      fsnodeList.openInEditor
+      && isTextFile(fsNode)
+      && (fsNode.size ?? 0) <= EDITOR_MAX_FILE_SIZE
+    ) {
+      window.open(`/editor/${fsNode.id}/`);
     } else {
       // The carousel holds viewer media only; an unviewable clicked file
       // stays as the "Preview is not available" card. Missing from the

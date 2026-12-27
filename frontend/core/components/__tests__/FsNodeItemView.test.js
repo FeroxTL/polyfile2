@@ -340,4 +340,64 @@ describe("navigateFsNode", () => {
       onUrlsExpired,
     });
   });
+
+  describe("text editor branch", () => {
+    const notes = makeFsNode("10", {
+      name: "notes.txt",
+      mime_type: "text/plain",
+      size: 1024,
+    });
+
+    it("opens the standalone editor for a text file on the dashboard", () => {
+      const fsnodeList = {openInEditor: true, elements: [notes]};
+
+      navigateFsNode(notes, null, fsnodeList);
+
+      expect(window.open).toHaveBeenCalledWith("/editor/10/");
+      expect(showModal).not.toHaveBeenCalled();
+    });
+
+    it("keeps the viewer card outside the dashboard (public shares)", () => {
+      const fsnodeList = {elements: [notes]};
+
+      navigateFsNode(notes, null, fsnodeList);
+
+      expect(window.open).not.toHaveBeenCalled();
+      expect(showModal).toHaveBeenCalledWith(ImageViewerModal, {
+        currentImg: notes,
+        items: [notes],
+      });
+    });
+
+    it("falls back to the viewer card for files bigger than 5 MB", () => {
+      const big = makeFsNode("11", {
+        name: "big.txt",
+        mime_type: "text/plain",
+        size: 5 * 1024 * 1024 + 1,
+      });
+      const fsnodeList = {openInEditor: true, elements: [big]};
+
+      navigateFsNode(big, null, fsnodeList);
+
+      expect(window.open).not.toHaveBeenCalled();
+      expect(showModal).toHaveBeenCalledWith(ImageViewerModal, {
+        currentImg: big,
+        items: [big],
+      });
+    });
+
+    it("opens the editor at exactly the 5 MB boundary", () => {
+      const exact = makeFsNode("12", {
+        name: "exact.txt",
+        mime_type: "text/plain",
+        size: 5 * 1024 * 1024,
+      });
+      const fsnodeList = {openInEditor: true, elements: [exact]};
+
+      navigateFsNode(exact, null, fsnodeList);
+
+      expect(window.open).toHaveBeenCalledWith("/editor/12/");
+      expect(showModal).not.toHaveBeenCalled();
+    });
+  });
 });
