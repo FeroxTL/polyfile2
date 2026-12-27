@@ -91,6 +91,18 @@ Explicitly sets all elements height to 100% (all elements have `position:relativ
   touch-action: none;
 }
 
+/* A long file name truncates instead of pushing the close button out. */
+.image-viewer-modal .modal-header .modal-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-viewer-modal .modal-header .btn-close {
+  flex-shrink: 0;
+}
+
 /* The overlay (header, transport bar) fades out while the viewer is
    idle; pointer-events are off so a hidden element never eats clicks. */
 .image-viewer-modal .overlay-hidden {
