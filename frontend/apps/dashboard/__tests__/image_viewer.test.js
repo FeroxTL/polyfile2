@@ -4,6 +4,8 @@ import m from "mithril";
 
 import { ImageViewerItem, ImageViewerModal } from "@polyfile/core/components/ImageViewerModal";
 import { PREVIEW_RETRY_DELAYS_MS } from "@polyfile/core/utils/previewRetry";
+import { readImageUrl } from "@polyfile/core/utils/imageViewerUrl";
+import { ModalsAndBackdrop, isModalOpen, showModal } from "@polyfile/core/ui-kit/modal";
 
 const createFsNode = (name = "image.png") => ({
   name,
@@ -1458,6 +1460,159 @@ describe("ImageViewerModal", () => {
         },
       }));
       expect(root.textContent).toContain("Preview is not available");
+    });
+  });
+
+  describe("URL sync (?image=<uuid>)", () => {
+    const IMAGE_NODE_ID = "11111111-1111-1111-1111-111111111111";
+    const NEXT_NODE_ID = "22222222-2222-2222-2222-222222222222";
+
+    beforeEach(() => {
+      window.history.replaceState(null, "", "/files/notes");
+      // Spy on back(): jsdom navigation is not observable, so the spy proves
+      // restoreHistory pops without actually moving the URL.
+      vi.spyOn(window.history, "back").mockReturnValue();
+    });
+
+    const createVnodeWithIds = (imageCount = 1) => createVnode(
+      imageCount,
+      0,
+      (name) => ({
+        ...createFsNode(name),
+        id: name === "img0.png" ? IMAGE_NODE_ID : NEXT_NODE_ID,
+      }),
+    );
+
+    describe("open", () => {
+      it("pushes a history entry pointing at the open file", () => {
+        const vnode = createVnodeWithIds();
+
+        expect(readImageUrl()).toBe(IMAGE_NODE_ID);
+        expect(vnode.state.historyPushed).toBe(true);
+      });
+
+      it("leaves a deep-linked URL untouched", () => {
+        window.history.replaceState(null, "", `/files/notes?image=${IMAGE_NODE_ID}`);
+        const lengthBefore = window.history.length;
+
+        const vnode = createVnodeWithIds();
+
+        expect(readImageUrl()).toBe(IMAGE_NODE_ID);
+        expect(vnode.state.historyPushed).toBe(false);
+        expect(window.history.length).toBe(lengthBefore);
+      });
+
+      it("does nothing for nodes without an id", () => {
+        const vnode = createVnode();
+
+        expect(readImageUrl()).toBeNull();
+        expect(vnode.state.historyPushed).toBe(false);
+      });
+    });
+
+    describe("slide", () => {
+      it("points the URL at the completed slide without a history entry", () => {
+        const vnode = createVnodeWithIds(2);
+        const lengthBefore = window.history.length;
+        vnode.state.isSliding = true;
+
+        ImageViewerModal.completeSlide(vnode, vnode.state.images[1]);
+
+        expect(readImageUrl()).toBe(NEXT_NODE_ID);
+        expect(window.history.length).toBe(lengthBefore);
+      });
+
+      it("points the URL at the slide when animations are disabled", () => {
+        vi.stubGlobal("matchMedia", () => ({ matches: true }));
+        const vnode = createVnodeWithIds(2);
+
+        expect(ImageViewerModal.slide(vnode, true)).toBe(true);
+
+        expect(readImageUrl()).toBe(NEXT_NODE_ID);
+      });
+    });
+
+    describe("popstate", () => {
+      const openWithRegistry = () => {
+        const vnode = createVnodeWithIds();
+        const options = { modalShow: true, modalClosing: false };
+        vnode.attrs.modalId = [ImageViewerModal, options];
+        ImageViewerModal.oncreate(vnode);
+        return { vnode, options };
+      };
+
+      it("closes the viewer when Back moves the URL away from the file", () => {
+        const { vnode, options } = openWithRegistry();
+
+        window.history.replaceState(null, "", "/files/notes");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+
+        expect(options.modalClosing).toBe(true);
+        expect(options.modalShow).toBe(false);
+
+        ImageViewerModal.onremove(vnode);
+      });
+
+      it("keeps the viewer open when the URL still shows its file", () => {
+        const { vnode, options } = openWithRegistry();
+
+        window.dispatchEvent(new PopStateEvent("popstate"));
+
+        expect(options.modalClosing).toBe(false);
+
+        ImageViewerModal.onremove(vnode);
+      });
+    });
+
+    describe("close", () => {
+      it("pops the pushed entry when the viewer closes by itself", () => {
+        const vnode = createVnodeWithIds();
+
+        ImageViewerModal.onremove(vnode);
+
+        expect(window.history.back).toHaveBeenCalledTimes(1);
+        // The URL is untouched: the pop restores the folder entry, not a
+        // param rewrite.
+        expect(readImageUrl()).toBe(IMAGE_NODE_ID);
+      });
+
+      it("drops the param of a deep-linked entry without touching history", () => {
+        window.history.replaceState(null, "", `/files/notes?image=${IMAGE_NODE_ID}`);
+        const vnode = createVnodeWithIds();
+
+        ImageViewerModal.onremove(vnode);
+
+        expect(window.history.back).not.toHaveBeenCalled();
+        expect(readImageUrl()).toBeNull();
+      });
+
+      it("does nothing when the URL was already handled by popstate", () => {
+        const vnode = createVnodeWithIds();
+        vnode.state.historyHandled = true;
+
+        ImageViewerModal.onremove(vnode);
+
+        expect(window.history.back).not.toHaveBeenCalled();
+        expect(readImageUrl()).toBe(IMAGE_NODE_ID);
+      });
+
+      it("pops the pushed entry when the modal close button closes the viewer", () => {
+        const root = document.createElement("div");
+        document.body.appendChild(root);
+        const items = [{ ...createFsNode("img0.png"), id: IMAGE_NODE_ID }];
+        m.mount(root, { view: () => m(ModalsAndBackdrop) });
+        showModal(ImageViewerModal, { currentImg: items[0], items });
+        m.redraw.sync();
+
+        root.querySelector(".btn-close").click();
+        m.redraw.sync();
+        m.redraw.sync();
+
+        expect(window.history.back).toHaveBeenCalledTimes(1);
+        expect(isModalOpen()).toBe(false);
+        m.mount(root, null);
+        root.remove();
+      });
     });
   });
 });

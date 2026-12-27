@@ -1,8 +1,9 @@
 import m from "mithril";
 import { tinykeys } from "tinykeys";
-import { Modal } from "../ui-kit/modal";
+import { Modal, closeModal } from "../ui-kit/modal";
 
 import { checkAnimationsDisabled, reflow } from "../utils/animations";
+import { clearImageUrl, pushImageUrl, readImageUrl, replaceImageUrl } from "../utils/imageViewerUrl";
 import { isViewerMedia } from "../utils/mediaTypes";
 import { PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt } from "../utils/previewRetry";
 import { loadOriginalOnZoom } from "../utils/imageViewerSettings";
@@ -469,6 +470,16 @@ const ImageViewerModal = {
     vnode.state.images = items.map((item) => new ImageViewerImage(item));
     vnode.state.currentImg = vnode.state.images.find(item => item.fs_node === vnode.attrs.currentImg);
     vnode.state.itemsEl = [];
+
+    // URL sync: `?image=<uuid>` records the open file so browser Back closes
+    // the viewer and a copied link reopens it. A deep-linked URL already names
+    // the file and owns no history entry to pop on close.
+    vnode.state.historyPushed = false;
+    vnode.state.historyHandled = false;
+    if (vnode.attrs.currentImg.id && readImageUrl() !== vnode.attrs.currentImg.id) {
+      pushImageUrl(vnode.attrs.currentImg.id);
+      vnode.state.historyPushed = true;
+    }
     // Per-device preference, read once per open: settings is a separate route.
     vnode.state.loadOriginalOnZoom = loadOriginalOnZoom();
 
@@ -505,6 +516,10 @@ const ImageViewerModal = {
       "ArrowRight": (event) => this.arrowSlide(vnode, true, event),
     });
     this.restartOverlayTimer(vnode);
+    if (vnode.attrs.currentImg.id) {
+      vnode.state.onPopstate = () => this.handlePopstate(vnode);
+      window.addEventListener("popstate", vnode.state.onPopstate);
+    }
   },
 
   onremove(vnode) {
@@ -513,6 +528,36 @@ const ImageViewerModal = {
     clearTimeout(vnode.state.overlayTimer);
     if (vnode.state.unsubscribeShortcuts) {
       vnode.state.unsubscribeShortcuts();
+    }
+    if (vnode.state.onPopstate) {
+      window.removeEventListener("popstate", vnode.state.onPopstate);
+      vnode.state.onPopstate = null;
+    }
+    this.restoreHistory(vnode);
+  },
+
+  // The URL moved on its own (browser Back/Forward): it is the source of truth
+  // now, so closing must not rewrite history — only drop the viewer if the URL
+  // no longer shows its file.
+  handlePopstate(vnode) {
+    vnode.state.historyHandled = true;
+    if (readImageUrl() !== vnode.state.currentImg.fs_node.id) {
+      closeModal(vnode.attrs.modalId);
+    }
+  },
+
+  // Undo the viewer's own history entry on close: pop the pushed entry (the
+  // browser is already at the folder), or drop the param of a deep-linked
+  // entry that belongs to the folder.
+  restoreHistory(vnode) {
+    const nodeId = vnode.attrs.currentImg.id;
+    if (vnode.state.historyHandled || !nodeId) {
+      return;
+    }
+    if (vnode.state.historyPushed) {
+      window.history.back();
+    } else if (readImageUrl() === nodeId) {
+      clearImageUrl();
     }
   },
 
@@ -597,6 +642,7 @@ const ImageViewerModal = {
       currentMove.x = 0;
       vnode.state.wasZoomed = false;
       vnode.state.currentImg = images[nextIndex];
+      this.syncSlideUrl(vnode);
       return true;
     }
 
@@ -898,6 +944,15 @@ const ImageViewerModal = {
     }
   },
 
+  // Keep `?image=<uuid>` on the visible slide. Replace, not push: a slide is
+  // not a history step, Back must still land on the folder.
+  syncSlideUrl(vnode) {
+    const nodeId = vnode.state.currentImg.fs_node.id;
+    if (nodeId) {
+      replaceImageUrl(nodeId);
+    }
+  },
+
   // Adopt the slide target and reset pan/zoom state. Idempotent: the fallback
   // timer from slide() may fire after the real transitionend.
   completeSlide(vnode, image) {
@@ -911,6 +966,7 @@ const ImageViewerModal = {
     vnode.state.currentMove.y = 0;
     vnode.state.currentScale = MIN_SCALE;
     vnode.state.wasZoomed = false;
+    this.syncSlideUrl(vnode);
 
     // A queued slide starts as soon as this one completes: no dead time
     // between animations. The drain waits for the next task so the finished

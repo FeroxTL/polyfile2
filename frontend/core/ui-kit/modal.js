@@ -290,7 +290,11 @@ const Modal = {
           // Guard against removing the wrong modal when Mithril recreates a
           // surviving modal in a different array position while the previous
           // one is fading out (the stale instance must not delete the live one).
-          if (vnode.attrs.modalShow === false) {
+          // Read the live options from the modalId tuple: a component that
+          // copies its attrs (e.g. ImageViewerModal adds `fade: false`) passes
+          // a stale snapshot of modalShow into vnode.attrs.
+          const [, options] = vnode.attrs.modalId;
+          if (options.modalShow === false) {
             removeModal(vnode.attrs.modalId);
           }
         },

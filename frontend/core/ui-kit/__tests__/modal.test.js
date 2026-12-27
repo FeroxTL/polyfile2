@@ -195,6 +195,31 @@ describe("modal removal with animations", () => {
 
   const flush = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
+  it("runs onremove when the component copies its attrs (e.g. adds fade: false)", () => {
+    // ImageViewerModal renders m(Modal, {fade: false, ...attrs}): the copied
+    // attrs snapshot keeps modalShow=true, so the live options must be read.
+    const onremove = vi.fn();
+    const CopiedAttrsModal = {
+      onremove,
+      view(vnode) {
+        return m(Modal, { fade: false, ...vnode.attrs },
+          m(".modal-dialog", m(".modal-content", [
+            m(".modal-header", m(Modal.modalCloseButton, vnode.attrs)),
+            m(".modal-body", "copied"),
+          ])));
+      },
+    };
+
+    const modalId = showModal(CopiedAttrsModal, {});
+    renderModals();
+    closeModal(modalId);
+    renderModals();
+    renderModals();
+
+    expect(onremove).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".modal")).toBe(null);
+  });
+
   it("removes the dialog and the backdrop once the fade ends", async () => {
     const modalId = showModal(TestModal, { onSubmit: vi.fn() });
     renderModals();

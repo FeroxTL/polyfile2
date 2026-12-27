@@ -64,7 +64,9 @@ document.body.appendChild(mountRoot);
 m.route(mountRoot, DEFAULT_ROOT_URL, {
   [FILES_DASHBOARD_URL]: {
     onmatch: (args) => {
-      loadDashboardRoute(args.path, initialFsNode);
+      // Mithril parses the query string into the route args: `image` is the
+      // file the deep link asks the viewer to reopen.
+      loadDashboardRoute(args.path, initialFsNode, args.image ?? null);
       initialFsNode = null;
       return DashboardView;
     }
