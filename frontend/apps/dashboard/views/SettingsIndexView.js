@@ -16,9 +16,9 @@ export const SettingsIndexView = {
       // All sections are app routes; keep clicks inside the SPA.
       internal: true,
       href: section.url,
-      class: "d-flex.align-items-center.gap-2.py-3.px-4",
+      class: "d-flex align-items-center gap-2 py-3 px-4",
     }, [
-      m("i.fa", { class: `${section.icon} me-1[aria-hidden=true]` }),
+      m("i.fa.me-1[aria-hidden=true]", { class: section.icon }),
       m("div.flex-grow-1", [m("div.fw-semibold", section.name), m("small.text-body-secondary", section.description)]),
       m("i.fa.fa-chevron-right.text-body-tertiary[aria-hidden=true]"),
     ]));

@@ -66,7 +66,7 @@ export const SettingsSidebar = {
       href: section.url,
       class: isActive ? "bg-primary-subtle text-primary-emphasis" : "",
     }, [
-      m("i.fa", { class: `${section.icon} me-2[aria-hidden=true]` }),
+      m("i.fa.me-2[aria-hidden=true]", { class: section.icon }),
       m("span", section.name),
     ]));
   },

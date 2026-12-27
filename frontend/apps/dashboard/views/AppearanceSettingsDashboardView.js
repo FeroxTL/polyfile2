@@ -99,7 +99,7 @@ export const AppearanceSettingsDashboardView = {
         onchange: () => this.saveColorMode(vnode, option.id),
       }),
       m("label.form-check-label.d-flex", { for: id }, [
-        m("i.fa", { class: `${option.icon} me-2[aria-hidden=true]` }),
+        m("i.fa.me-2[aria-hidden=true]", { class: option.icon }),
         m("div", [m("div.fw-semibold", option.label), m("small.text-body-secondary", option.description)]),
       ]),
     ]);

@@ -37,4 +37,21 @@ describe("SettingsIndexView", () => {
     const links = [...root.querySelectorAll("a.nav-link")];
     expect(links.length).toBeGreaterThanOrEqual(3);
   });
+
+  it("lays each row out horizontally with properly separated classes", () => {
+    const root = mount();
+    // Scope to the index rows: SettingsShell also renders the sidebar's nav links.
+    const link = root.querySelector("ul.list-group a.nav-link");
+    // Dot-joined classes in a `class` attribute form one invalid token, so
+    // Bootstrap utilities (d-flex, py-3, ...) never apply and the row stacks.
+    for (const cls of ["d-flex", "align-items-center", "gap-2", "py-3", "px-4"]) {
+      expect(link.classList.contains(cls)).toBe(true);
+    }
+    // The section icon must carry its Font Awesome class and be hidden from
+    // screen readers; `[aria-hidden=...]` only parses in Mithril selectors.
+    const icon = link.querySelector("i.fa");
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.classList.contains("me-1")).toBe(true);
+    expect([...icon.classList].some((c) => c.startsWith("fa-") && c !== "fa")).toBe(true);
+  });
 });
