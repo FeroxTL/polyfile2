@@ -8,7 +8,7 @@ import { CreateDirectoryModal } from "../modals/CreateDirectoryModal";
 import { UploadMonitorModal } from "../modals/UploadMonitor";
 import { UploadManager } from "../services/UploadManager";
 import { QuotaIndicator } from "./QuotaWidget";
-import { SEARCH_DASHBOARD_URL } from "../constants/endpoints";
+import { DEFAULT_ROOT_URL, SEARCH_DASHBOARD_URL } from "../constants/endpoints";
 
 /**
  * Color for the mobile action group, mirroring the states of the monitor header.
@@ -40,7 +40,7 @@ export const DashboardMobileNavBarView = {
 
     return (
       m("nav.navbar.bg-body.border-bottom.d-md-none", [
-        m("a.navbar-brand[href=#]", "Polyfile"),
+        m(m.route.Link, { href: DEFAULT_ROOT_URL, class: "navbar-brand" }, "Polyfile"),
         m(".d-flex.align-items-center.ms-auto", [
           m(".btn-group.me-2[role=group][aria-label=File actions]", {
             class: uploadQueueStateClass(),

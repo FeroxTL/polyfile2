@@ -5,7 +5,12 @@ import { Collapse } from "@polyfile/core/ui-kit/collapse";
 import {showModal} from "@polyfile/core/ui-kit/modal";
 import { uploadFile } from "./modals/Uploader";
 import { DashboardFsNodeList } from "./services/DashboardFsNodeList";
-import { API_V1_LOGOUT, SEARCH_DASHBOARD_URL, SETTINGS_APPEARANCE_DASHBOARD_URL } from "./constants/endpoints";
+import {
+  API_V1_LOGOUT,
+  DEFAULT_ROOT_URL,
+  SEARCH_DASHBOARD_URL,
+  SETTINGS_APPEARANCE_DASHBOARD_URL,
+} from "./constants/endpoints";
 import { QuotaWidget } from "./components/QuotaWidget";
 import { FavoriteSection } from "./components/FavoriteSection";
 import Button from "@polyfile/core/ui-kit/button";
@@ -86,9 +91,10 @@ export const DashboardSideBar = {
       m(".app-sidebar vh-100 overflow-y-auto p-3 d-md-flex d-none flex-column border-end bg-body-tertiary", [
         // Title
         m(".d-flex align-items-center justify-content-between mb-3 mb-md-0", [
-          m("a[href=/].text-body-emphasis.text-decoration-none",
-            m("span.fs-4", "Polyfile"),
-          ),
+          m(m.route.Link, {
+            href: DEFAULT_ROOT_URL,
+            class: "text-body-emphasis text-decoration-none",
+          }, m("span.fs-4", "Polyfile")),
           m("button.btn btn-outline-secondary p-1", {
             type: "button",
             "aria-label": "Search",

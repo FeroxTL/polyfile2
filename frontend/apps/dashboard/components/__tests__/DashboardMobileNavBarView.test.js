@@ -227,6 +227,15 @@ describe("DashboardMobileNavBarView navigation", () => {
   beforeEach(setupMocks);
   afterEach(teardownMocks);
 
+  it("links the Polyfile brand to the home page", () => {
+    Quota.data = { enabled: false, source: null, limits: [] };
+    const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
+    const brand = element.querySelector(".navbar-brand");
+
+    expect(brand.textContent).toBe("Polyfile");
+    expect(brand.getAttribute("href")).toContain("/files");
+  });
+
   it("contains navigation links with icons", () => {
     Quota.data = { enabled: false, source: null, limits: [] };
     const element = render(DashboardMobileNavBarView, { items: NAV_ITEMS });
