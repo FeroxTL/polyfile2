@@ -3,6 +3,7 @@ import {
   FILES_DASHBOARD_URL,
   SETTINGS_APPEARANCE_DASHBOARD_URL,
   SETTINGS_SECURITY_DASHBOARD_URL,
+  SETTINGS_VIEWER_DASHBOARD_URL,
 } from "../constants/endpoints";
 import { NavLink } from "@polyfile/core/ui-kit/navlink";
 
@@ -10,7 +11,7 @@ import { NavLink } from "@polyfile/core/ui-kit/navlink";
  * Settings sections shown in the settings sidebar.
  *
  * The order matches the index page and the mobile top bar: security first,
- * appearance second. `id` doubles as the active-section key so a view can tell
+ * appearance second, viewer third. `id` doubles as the active-section key so a view can tell
  * which link is current without comparing URLs by hand.
  */
 export const SETTINGS_SECTIONS = [
@@ -27,6 +28,13 @@ export const SETTINGS_SECTIONS = [
     url: SETTINGS_APPEARANCE_DASHBOARD_URL,
     icon: "fa-palette",
     description: "Light, dark or follow the system theme.",
+  },
+  {
+    id: "viewer",
+    name: "Viewer",
+    url: SETTINGS_VIEWER_DASHBOARD_URL,
+    icon: "fa-image",
+    description: "How the image viewer loads media.",
   },
 ];
 
@@ -53,7 +61,7 @@ export const SettingsSidebar = {
     const isActive = activeId === section.id;
 
     return m("li.nav-item", { key: section.id }, m(NavLink, {
-      // Both sections are app routes; keep clicks inside the SPA.
+      // All sections are app routes; keep clicks inside the SPA.
       internal: true,
       href: section.url,
       class: isActive ? "bg-primary-subtle text-primary-emphasis" : "",

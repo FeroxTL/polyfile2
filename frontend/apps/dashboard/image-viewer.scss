@@ -164,3 +164,31 @@ Explicitly sets all elements height to 100% (all elements have `position:relativ
   position: absolute;
   inset: -1.5rem;
 }
+
+/* Indeterminate "original image is loading" bar along the bottom edge
+   (YouTube-style): a sliding segment, no percentage. The viewer is fullscreen,
+   so the viewport edge is the viewer edge. */
+.image-viewer-modal .image-viewer-loading-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  overflow: hidden;
+}
+
+.image-viewer-modal .image-viewer-loading-bar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: var(--bs-primary);
+  animation: image-viewer-loading 1.1s ease-in-out infinite;
+}
+
+@keyframes image-viewer-loading {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}

@@ -118,6 +118,59 @@ describe("ImageViewerModal", () => {
     });
   });
 
+  describe("slide window", () => {
+    // Media child of a .carousel-item; null when the slide sits outside the
+    // current ±1 window and renders as an empty placeholder.
+    const mediaOf = (slide) => {
+      const children = Array.isArray(slide.children) ? slide.children : [slide.children];
+      return children.find((child) => child !== null) ?? null;
+    };
+
+    const renderSlides = (vnode) => findVnode(
+      ImageViewerModal.view(vnode), byClass("carousel-inner"),
+    ).children;
+
+    it("renders media only for the current slide and its neighbours", () => {
+      const vnode = createVnode(5);
+
+      const slides = renderSlides(vnode);
+      expect(slides).toHaveLength(5);
+      // Current img0: the window wraps around to {img4, img0, img1}.
+      expect(mediaOf(slides[0]).tag).toBe(ImageViewerItem);
+      expect(mediaOf(slides[1]).attrs.image.fs_node.name).toBe("img1.png");
+      expect(mediaOf(slides[2])).toBeNull();
+      expect(mediaOf(slides[3])).toBeNull();
+      expect(mediaOf(slides[4]).attrs.image.fs_node.name).toBe("img4.png");
+    });
+
+    it("renders every slide when the listing fits the window", () => {
+      const vnode = createVnode(3);
+
+      expect(renderSlides(vnode).every((slide) => mediaOf(slide) !== null)).toBe(true);
+    });
+
+    it("keeps the incoming slide loaded while the animation runs", () => {
+      const vnode = createVnode(5);
+      expect(ImageViewerModal.slide(vnode, true)).toBe(true);
+
+      // Mid-slide currentImg is still img0: img1 stays inside its window.
+      expect(mediaOf(renderSlides(vnode)[1])).not.toBeNull();
+    });
+
+    it("shifts the window with the completed slide", () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      const vnode = createVnode(5);
+      ImageViewerModal.slide(vnode, true);
+
+      // Reduced motion makes the slide synchronous: current img1 -> {img0..img2}.
+      const slides = renderSlides(vnode);
+      expect(mediaOf(slides[0])).not.toBeNull();
+      expect(mediaOf(slides[2])).not.toBeNull();
+      expect(mediaOf(slides[3])).toBeNull();
+      expect(mediaOf(slides[4])).toBeNull();
+    });
+  });
+
   describe("pointerUpEvent", () => {
     it("resets horizontal move when a single image is dragged past the slide offset", () => {
       const vnode = createVnode(1);
@@ -527,6 +580,161 @@ describe("ImageViewerModal", () => {
       expect(vnode.state.currentMove.y).toBe(0);
       // A zoomed image must not slide away on a horizontal swipe.
       expect(vnode.state.wasZoomed).toBe(true);
+    });
+  });
+
+  describe("load original on zoom", () => {
+    // The stub imgs have no currentSrc, so the gate falls back to the widest
+    // preview (`medium`, 1920 px): the 500 px layout renders 2000 px at
+    // MAX_SCALE, past it, and 1500 px at scale 3, still inside it.
+    const createPreviewNode = (name = "image.png") => ({
+      ...createFsNode(name),
+      preview_urls: {small: `/p/${name}/small`, medium: `/p/${name}/medium`},
+    });
+
+    const zoomTo = (vnode, scale) => ImageViewerModal.setCurrentScale(vnode, scale, 0, 0);
+
+    const renderImageItem = (image) => ImageViewerItem.view({
+      attrs: {
+        image,
+        currentMove: {x: 0, y: 0},
+        currentScale: 1,
+        isActive: true,
+      },
+    }).children[0];
+
+    it("upgrades to the original when the zoom passes the widest preview", () => {
+      const vnode = createVnode(1, 0, createPreviewNode);
+
+      zoomTo(vnode, 4);
+
+      expect(vnode.state.currentImg.original_state).toBe("loading");
+    });
+
+    it("keeps the preview while the rendered width stays inside it", () => {
+      const vnode = createVnode(1, 0, createPreviewNode);
+
+      zoomTo(vnode, 3);
+
+      expect(vnode.state.currentImg.original_state).toBeNull();
+    });
+
+    // The gate reads the picked candidate from currentSrc; real preview URLs
+    // end with /preview/<variant>/.
+    const pickedSmall = (img) => Object.defineProperty(img, "currentSrc", {
+      value: "/api/v1/fs-node/img0/preview/small/",
+      configurable: true,
+    });
+
+    it("upgrades when the zoom passes the preview the browser picked", () => {
+      const vnode = createVnode(1, 0, createPreviewNode);
+      pickedSmall(vnode.state.itemsEl[0].querySelector("img"));
+
+      // `small` (960 px) was picked; at scale 3 the 500 px layout is already
+      // upscaled, even though 1500 px stays below the widest preview.
+      zoomTo(vnode, 3);
+
+      expect(vnode.state.currentImg.original_state).toBe("loading");
+    });
+
+    it("counts device pixels, not CSS pixels, on a high-density screen", () => {
+      vi.stubGlobal("devicePixelRatio", 2);
+      const vnode = createVnode(1, 0, createPreviewNode);
+      pickedSmall(vnode.state.itemsEl[0].querySelector("img"));
+
+      // 500 layout px * scale 2 * dpr 2 = 2000 device px, past the picked 960 px.
+      zoomTo(vnode, 2);
+
+      expect(vnode.state.currentImg.original_state).toBe("loading");
+    });
+
+    it("respects a disabled preference", () => {
+      // The toggle is read by oninit when the viewer opens.
+      vi.stubGlobal("localStorage", {
+        getItem: () => "false",
+        setItem: () => null,
+      });
+      const vnode = createVnode(1, 0, createPreviewNode);
+
+      zoomTo(vnode, 4);
+
+      expect(vnode.state.currentImg.original_state).toBeNull();
+    });
+
+    it("never upgrades a video slide", () => {
+      // The video node's widest preview is `small` (960 px); scale 4 renders
+      // 2000 px, well past it, but videos are never zoomed or upgraded.
+      const vnode = createVnode(1, 0, createVideoNode);
+
+      zoomTo(vnode, 4);
+
+      expect(vnode.state.currentImg.original_state).toBeNull();
+    });
+
+    it("never cancels an in-flight upgrade and never retries a settled one", () => {
+      const vnode = createVnode(1, 0, createPreviewNode);
+      zoomTo(vnode, 4);
+      expect(vnode.state.currentImg.original_state).toBe("loading");
+
+      // Zooming back out never cancels an in-flight original download.
+      zoomTo(vnode, 1);
+      expect(vnode.state.currentImg.original_state).toBe("loading");
+
+      // A settled upgrade is never re-triggered, in either direction.
+      vnode.state.currentImg.original_state = "loaded";
+      zoomTo(vnode, 4);
+      expect(vnode.state.currentImg.original_state).toBe("loaded");
+
+      vnode.state.currentImg.original_state = "failed";
+      zoomTo(vnode, 4);
+      expect(vnode.state.currentImg.original_state).toBe("failed");
+    });
+
+    it("shows the loading bar only while the current image upgrades", () => {
+      const vnode = createVnode(1, 0, createPreviewNode);
+      const barOf = () => findVnode(
+        ImageViewerModal.view(vnode), byClass("image-viewer-loading-bar"),
+      );
+
+      expect(barOf()).toBeNull();
+      zoomTo(vnode, 4);
+      expect(barOf()).not.toBeNull();
+    });
+
+    it("empties srcset while the original is loading or already loaded", () => {
+      for (const state of ["loading", "loaded"]) {
+        const img = renderImageItem({
+          is_valid: true,
+          original_state: state,
+          fs_node: createPreviewNode(),
+        });
+
+        expect(img.attrs.src).toBe("/download/image.png");
+        // Empty string, not null: Mithril stringifies null on reflected
+        // properties (srcset="null" would make the browser fetch it).
+        expect(img.attrs.srcset).toBe("");
+        expect(img.attrs.sizes).toBe("");
+      }
+    });
+
+    it("marks the original loaded when the image loads", () => {
+      const image = {is_valid: true, original_state: "loading", fs_node: createPreviewNode()};
+
+      renderImageItem(image).attrs.onload();
+
+      expect(image.original_state).toBe("loaded");
+    });
+
+    it("falls back to the preview silently when the original fails", () => {
+      const image = {is_valid: true, original_state: "loading", fs_node: createPreviewNode()};
+      const img = renderImageItem(image);
+
+      img.attrs.onerror();
+
+      expect(image.original_state).toBe("failed");
+      // The failure must not burn a preview retry attempt.
+      expect(image.is_valid).toBe(true);
+      expect(renderImageItem(image).attrs.srcset).toContain("960w");
     });
   });
 
@@ -1180,7 +1388,7 @@ describe("ImageViewerModal", () => {
       expect(img.attrs.sizes).toBe("100vw");
     });
 
-    it("omits srcset when the node has no previews", () => {
+    it("uses an empty srcset when the node has no previews", () => {
       const img = renderImage({
         name: "img.png",
         mime_type: "image/png",
@@ -1189,8 +1397,10 @@ describe("ImageViewerModal", () => {
       });
 
       expect(img.attrs.src).toBe("/download/img.png");
-      expect(img.attrs.srcset).toBeNull();
-      expect(img.attrs.sizes).toBeNull();
+      // Empty string, never null: null becomes the literal "null" on this
+      // reflected property and the browser fetches it as a relative URL.
+      expect(img.attrs.srcset).toBe("");
+      expect(img.attrs.sizes).toBe("");
     });
 
     it("retries a locked preview with growing delays before falling back", () => {

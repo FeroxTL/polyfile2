@@ -28,12 +28,13 @@ describe("SettingsIndexView", () => {
     const names = [...root.querySelectorAll(".fw-semibold")].map((n) => n.textContent);
     expect(names).toContain("Security");
     expect(names).toContain("Appearance");
+    expect(names).toContain("Viewer");
   });
 
   it("links each section to its own app route", () => {
     const root = mount();
     // These are internal route links, so clicks stay in the SPA.
     const links = [...root.querySelectorAll("a.nav-link")];
-    expect(links.length).toBeGreaterThanOrEqual(2);
+    expect(links.length).toBeGreaterThanOrEqual(3);
   });
 });

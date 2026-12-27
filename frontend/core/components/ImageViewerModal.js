@@ -5,6 +5,7 @@ import { Modal } from "../ui-kit/modal";
 import { checkAnimationsDisabled, reflow } from "../utils/animations";
 import { isViewerMedia } from "../utils/mediaTypes";
 import { PREVIEW_RETRY_DELAYS_MS, withPreviewAttempt } from "../utils/previewRetry";
+import { loadOriginalOnZoom } from "../utils/imageViewerSettings";
 import Card from "@polyfile/core/ui-kit/card";
 
 const WHEEL_ZOOM = 0.5
@@ -53,6 +54,9 @@ function ImageViewerImage(fs_node) {
   this.is_video_paused = false;
   this.preview_attempt = 0;
   this.retry_timer = null;
+  // Zoom-upgrade state: null | "loading" | "loaded" | "failed" (silent
+  // preview fallback, never retried).
+  this.original_state = null;
   // Signed share URLs expire mid-session: the viewer refetches the listing
   // once (attrs.onUrlsExpired) and bumps url_version to rebuild the <video>
   // element with a fresh src, resuming playback at resume_time.
@@ -76,6 +80,62 @@ const buildSrcSet = (fsNode, attempt = 0) => {
     .filter(([variant]) => previewUrls[variant])
     .map(([variant, width]) => `${withPreviewAttempt(previewUrls[variant], attempt)} ${width}w`)
     .join(", ");
+};
+
+// Widest available preview width; the fallback when the picked entry is unknown.
+const largestPreviewWidth = (fsNode) => {
+  const previewUrls = fsNode.preview_urls || {};
+  const widths = Object.keys(PREVIEW_WIDTHS)
+    .filter((variant) => previewUrls[variant])
+    .map((variant) => PREVIEW_WIDTHS[variant]);
+  return widths.length ? Math.max(...widths) : PREVIEW_WIDTHS.large;
+};
+
+// The still-image slide. While the original is loading/loaded, srcset is
+// emptied so the browser shows src; a failed fetch falls back to the preview.
+const buildImageMedia = (image, isActive, currentMove, currentScale) => {
+  const attempt = image.preview_attempt || 0;
+  const srcset = buildSrcSet(image.fs_node, attempt);
+  const showOriginal = image.original_state === "loading" || image.original_state === "loaded";
+  // Empty string, never null: Mithril assigns null to reflected properties
+  // when removing them, and srcset stringifies that to the literal "null" —
+  // the browser fetches it as a relative URL. Empty srcset = no candidates.
+  const effectiveSrcset = showOriginal ? "" : srcset;
+  return m("img.d-block", {
+    draggable: false,
+    src: image.fs_node.download_url,
+    srcset: effectiveSrcset,
+    sizes: effectiveSrcset ? "100vw" : "",
+    alt: image.fs_node.name,
+    style: isActive && {
+      transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,
+    } || null,
+    onload: () => {
+      if (image.original_state === "loading") {
+        image.original_state = "loaded";
+        m.redraw();
+      }
+    },
+    onerror: () => {
+      if (image.original_state === "loading") {
+        image.original_state = "failed";
+        m.redraw();
+        return;
+      }
+      if (attempt < PREVIEW_RETRY_DELAYS_MS.length && buildSrcSet(image.fs_node)) {
+        if (image.retry_timer) {
+          clearTimeout(image.retry_timer);
+        }
+        image.retry_timer = setTimeout(() => {
+          image.retry_timer = null;
+          image.preview_attempt = attempt + 1;
+          m.redraw();
+        }, PREVIEW_RETRY_DELAYS_MS[attempt]);
+        return;
+      }
+      image.is_valid = false;
+    }
+  });
 };
 
 // Video slide before play: a poster frame with a play button. The <video>
@@ -253,8 +313,6 @@ export const ImageViewerItem = {
 
   view(vnode) {
     const {image, currentMove, currentScale, isActive, onActivity, overlayHidden} = vnode.attrs;
-    const attempt = image.preview_attempt || 0;
-    const srcset = image.is_valid && buildSrcSet(image.fs_node, attempt);
     const previewUrls = image.fs_node.preview_urls || {};
 
     let media = null;
@@ -267,7 +325,8 @@ export const ImageViewerItem = {
         // player UI (see buildVideoControls).
         autoplay: true,
         src: image.fs_node.download_url,
-        poster: previewUrls.small || previewUrls.thumb || null,
+        // Empty, not null: Mithril stringifies null on reflected properties.
+        poster: previewUrls.small || previewUrls.thumb || "",
         // Follows the swipe drag while paused; identity (move 0, scale 1)
         // during playback, where panning is disabled.
         style: isActive && {
@@ -335,30 +394,7 @@ export const ImageViewerItem = {
     } else if (image.is_valid && image.is_video) {
       media = buildVideoPoster(image, previewUrls, isActive, currentMove, currentScale);
     } else if (image.is_valid) {
-      media = m("img.d-block", {
-        draggable: false,
-        src: image.fs_node.download_url,
-        srcset: srcset || null,
-        sizes: srcset ? "100vw" : null,
-        alt: image.fs_node.name,
-        style: isActive && {
-          transform: `translate(${currentMove.x}px, ${currentMove.y}px) scale(${currentScale})`,
-        } || null,
-        onerror: () => {
-          if (attempt < PREVIEW_RETRY_DELAYS_MS.length && buildSrcSet(image.fs_node)) {
-            if (image.retry_timer) {
-              clearTimeout(image.retry_timer);
-            }
-            image.retry_timer = setTimeout(() => {
-              image.retry_timer = null;
-              image.preview_attempt = attempt + 1;
-              m.redraw();
-            }, PREVIEW_RETRY_DELAYS_MS[attempt]);
-            return;
-          }
-          image.is_valid = false;
-        }
-      });
+      media = buildImageMedia(image, isActive, currentMove, currentScale);
     }
 
     const slideChildren = [media || buildDownloadCard(image, isActive, currentMove)];
@@ -373,6 +409,13 @@ export const ImageViewerItem = {
 /*
 * Return the previous/next element of a list.
 */
+// The carousel keeps media only for the current slide and its immediate
+// neighbors (wrapping): three previews at a time, never an empty frame.
+const isWithinSlideWindow = (currentIndex, imagesLength, index) => {
+  const distance = (index - currentIndex + imagesLength) % imagesLength;
+  return distance <= 1 || distance >= imagesLength - 1;
+};
+
 const getNextElementIndex = (itemsLength, currentIndex, isNext) => {
   let nextIndex = (currentIndex + (isNext ? 1 : -1)) % itemsLength;
   if (nextIndex < 0) {nextIndex = itemsLength - 1}
@@ -426,6 +469,8 @@ const ImageViewerModal = {
     vnode.state.images = items.map((item) => new ImageViewerImage(item));
     vnode.state.currentImg = vnode.state.images.find(item => item.fs_node === vnode.attrs.currentImg);
     vnode.state.itemsEl = [];
+    // Per-device preference, read once per open: settings is a separate route.
+    vnode.state.loadOriginalOnZoom = loadOriginalOnZoom();
 
     // Image transform
     vnode.state.currentScale = MIN_SCALE;
@@ -609,6 +654,25 @@ const ImageViewerModal = {
     // A zoomed image must not slide away on a horizontal swipe.
     vnode.state.wasZoomed = true;
     this.checkImgElFits(vnode);
+    this.upgradeToOriginalOnZoom(vnode);
+  },
+
+  // Zooming past the displayed preview would only upscale: fetch the original,
+  // when the per-device preference allows. One-shot per image; a failed fetch
+  // falls back silently; zooming back out never cancels it.
+  upgradeToOriginalOnZoom(vnode) {
+    const image = vnode.state.currentImg;
+    if (!vnode.state.loadOriginalOnZoom || !image.is_valid || image.is_video || image.original_state !== null) {
+      return;
+    }
+    const imgEl = this.getCurrentImgEl(vnode);
+    // Device pixels (layout * scale * dpr) vs the srcset entry actually picked.
+    const variant = (imgEl.currentSrc || "").match(/preview\/(?<variant>\w+)\//u)?.groups?.variant;
+    const displayedWidth = (variant && PREVIEW_WIDTHS[variant]) || largestPreviewWidth(image.fs_node);
+    if (imgEl.offsetWidth * vnode.state.currentScale * window.devicePixelRatio > displayedWidth) {
+      image.original_state = "loading";
+      m.redraw();
+    }
   },
 
   // Settle the slide after a pointer is released: snap back or start a slide.
@@ -867,6 +931,8 @@ const ImageViewerModal = {
   },
 
   view(vnode) {
+    const {images, currentImg} = vnode.state;
+    const currentIndex = images.indexOf(currentImg);
     return (
       m(Modal, {fade: false, ...vnode.attrs},
         m(".image-viewer-modal modal-dialog modal-fullscreen",
@@ -889,22 +955,24 @@ const ImageViewerModal = {
                   onpointerleave: this.pointerUpEvent.bind(this, vnode),
                   onpointermove: this.pointerMoveEvent.bind(this, vnode),
                 }, [
-                  m(".carousel-inner", vnode.state.images.map(
+                  m(".carousel-inner", images.map(
                     (image, index) => m(".carousel-item", {
-                      class: vnode.state.currentImg === image ? "active" : "",
+                      class: currentImg === image ? "active" : "",
                       oncreate(v) {
                         vnode.state.itemsEl[index] = v.dom;
                       },
                       ontransitionend: this.imgTransitionEnd.bind(this, vnode, image),
-                    }, m(ImageViewerItem, {
-                      image,
-                      isActive: vnode.state.currentImg === image,
-                      currentMove: vnode.state.currentMove,
-                      currentScale: vnode.state.currentScale,
-                      onUrlsExpired: vnode.attrs.onUrlsExpired,
-                      onActivity: () => this.wakeOverlay(vnode),
-                      overlayHidden: vnode.state.overlayIdle,
-                    }))
+                    }, isWithinSlideWindow(currentIndex, images.length, index)
+                      ? m(ImageViewerItem, {
+                          image,
+                          isActive: currentImg === image,
+                          currentMove: vnode.state.currentMove,
+                          currentScale: vnode.state.currentScale,
+                          onUrlsExpired: vnode.attrs.onUrlsExpired,
+                          onActivity: () => this.wakeOverlay(vnode),
+                          overlayHidden: vnode.state.overlayIdle,
+                        })
+                      : null)
                   )),
                   m(ImageViewerButton, {slide: () => this.requestSlide(vnode, false),
                     class: "carousel-control-prev"}, [
@@ -918,7 +986,10 @@ const ImageViewerModal = {
                   ]),
                 ]
               )
-            )
+            ),
+            // Indeterminate "original is loading" bar along the bottom edge.
+            vnode.state.currentImg.original_state === "loading" &&
+              m(".image-viewer-loading-bar[role=progressbar][aria-label=Loading original image]"),
           ])
         )
       )

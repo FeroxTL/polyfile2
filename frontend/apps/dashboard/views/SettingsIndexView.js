@@ -13,7 +13,7 @@ import { SettingsShell } from "../components/SettingsShell";
 export const SettingsIndexView = {
   renderSectionRow(section) {
     return m("li.list-group-item.p-0", { key: section.id }, m(NavLink, {
-      // Both sections are app routes; keep clicks inside the SPA.
+      // All sections are app routes; keep clicks inside the SPA.
       internal: true,
       href: section.url,
       class: "d-flex.align-items-center.gap-2.py-3.px-4",
